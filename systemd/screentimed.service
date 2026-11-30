@@ -1,0 +1,12 @@
+[Unit]
+Description=Screen time tracker (focused apps, audio, Zoom, shell commands)
+PartOf=graphical-session.target
+After=graphical-session.target pipewire.service
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/lib/screentime/screentimed.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen time</title>
+<style>
+  :root {
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --bar: #cf6f9e; --bar-soft: rgba(207,111,158,0.16); --bad: #c62a2a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --bar: #e69dc2; --bar-soft: rgba(230,157,194,0.18); --bad: #ff6b6b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .tabs { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 3px; }
+  .tabs button { border: 0; background: none; color: var(--ink-2); font: inherit; padding: 6px 14px; border-radius: 7px; cursor: pointer; }
+  .tabs button[aria-pressed="true"] { background: var(--bar-soft); color: var(--ink); font-weight: 600; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; }
+  .hero { display: flex; flex-wrap: wrap; gap: 28px; align-items: baseline; margin-bottom: 16px; }
+  .hero .big { font-size: 40px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .hero .sub { color: var(--ink-2); }
+  .hero .stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .hero .stat span { color: var(--ink-2); font-size: 12px; }
+  h2 { font-size: 13px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; margin: 0 0 12px; }
+  .chart { position: relative; height: 200px; margin-top: 6px; }
+  .cols { position: absolute; inset: 0 0 22px 36px; display: flex; align-items: flex-end; gap: 2px;
+          border-bottom: 1px solid var(--axis); }
+  .gridline { position: absolute; left: 36px; right: 0; border-top: 1px solid var(--grid); }
+  .gridline span { position: absolute; left: -36px; top: -8px; width: 30px; text-align: right; font-size: 11px; color: var(--ink-2); }
+  .col { flex: 1; height: 100%; display: flex; align-items: flex-end; position: relative; cursor: default; }
+  .col i { display: block; width: 100%; background: var(--bar); border-radius: 4px 4px 0 0; min-height: 0; }
+  .col:hover i { filter: brightness(1.12); }
+  .col.future i { background: transparent; }
+  .col em { position: absolute; bottom: -20px; left: 0; right: 0; text-align: center; font-style: normal; font-size: 11px; color: var(--ink-2); white-space: nowrap; }
+  .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--surface); padding: 6px 9px; border-radius: 6px;
+         font-size: 12px; white-space: nowrap; opacity: 0; transition: opacity .08s; z-index: 10; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } }
+  .rank { list-style: none; margin: 0; padding: 0; }
+  .rank li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 6px 0; }
+  .rank .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rank .v { color: var(--ink-2); font-variant-numeric: tabular-nums; text-align: right; }
+  .rank .track { grid-column: 1 / -1; height: 6px; background: var(--grid); border-radius: 3px; overflow: hidden; }
+  .rank .track i { display: block; height: 100%; background: var(--bar); border-radius: 3px; }
+  .empty { color: var(--ink-2); padding: 8px 0; }
+  .cmds { margin-top: 16px; }
+  .cmds table { width: 100%; border-collapse: collapse; }
+  .cmds td { padding: 6px 0; border-top: 1px solid var(--grid); vertical-align: top; }
+  .cmds tr:first-child td { border-top: 0; }
+  .cmds code { font: 13px ui-monospace, "JetBrains Mono", monospace; word-break: break-all; }
+  .cmds .d { text-align: right; white-space: nowrap; padding-left: 16px; font-variant-numeric: tabular-nums; }
+  .cmds .when { color: var(--ink-2); font-size: 12px; }
+  .fail { color: var(--bad); font-size: 12px; }
+  footer { margin-top: 18px; color: var(--ink-2); font-size: 12px; display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+  .reset { border: 1px solid var(--border); background: var(--surface); color: var(--bad); font: inherit; font-size: 12px;
+           padding: 5px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+  .reset:hover { border-color: var(--bad); }
+  .reset[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Screen time</h1>
+    <div class="tabs" role="group" aria-label="Time range">
+      <button data-r="today">Today</button>
+      <button data-r="yesterday">Yesterday</button>
+      <button data-r="week">This week</button>
+      <button data-r="last-week">Last week</button>
+      <button data-r="month">This month</button>
+      <button data-r="last-month">Last month</button>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="hero">
+      <div><div class="big" id="total">–</div><div class="sub" id="sub"></div></div>
+      <div class="stat"><b id="avg">–</b><span id="avgLabel">daily average</span></div>
+      <div class="stat"><b id="ncmd">–</b><span>commands run</span></div>
+    </div>
+    <h2 id="chartTitle">By hour</h2>
+    <div class="chart" id="chart" role="img"></div>
+  </section>
+
+  <div class="grid2">
+    <section class="card"><h2>Apps</h2><ul class="rank" id="apps"></ul></section>
+    <section class="card"><h2>Websites with sound</h2><ul class="rank" id="sites"></ul></section>
+  </div>
+
+  <section class="card cmds"><h2>Top commands</h2><div id="cmds"></div></section>
+  <footer><span>Counts focused apps (until 5 min without input), anything playing sound, Zoom meetings, and always-on apps like Clawd while you're here. Overlaps are counted once in the total. Apps used under 15 s aren't listed. Keeps this month and last month. Refreshes every minute.</span>
+    <button class="reset" id="reset">Reset</button></footer>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const tip = $("tip");
+let range = new URLSearchParams(location.hash.slice(1)).get("r") || "today";
+
+function fmt(s) {
+  s = Math.round(s);
+  if (s < 60) return s + " s";
+  if (s < 3600) return Math.floor(s / 60) + " m";
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return h + " h " + String(m).padStart(2, "0") + " m";
+}
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+
+function niceMax(v) {
+  // Axis max in whole hours (or 15-min steps when small).
+  if (v <= 0) return 3600;
+  const step = v > 4 * 3600 ? 3600 * 2 : v > 3600 ? 3600 : 900;
+  return Math.ceil(v / step) * step;
+}
+
+function drawChart(d) {
+  const el = $("chart"), daily = !["today", "yesterday"].includes(d.range);
+  $("chartTitle").textContent = daily ? "By day" : "By hour";
+  const max = niceMax(Math.max(...d.buckets.map(b => b.seconds)));
+  let html = "";
+  for (let i = 1; i <= 2; i++) {
+    const v = max * i / 2;
+    html += `<div class="gridline" style="bottom:calc(22px + ${(i / 2) * 100}% - ${(i / 2) * 22}px)"><span>${fmt(v)}</span></div>`;
+  }
+  const every = d.buckets.length > 24 ? 3 : daily ? 1 : 3;
+  html += `<div class="cols">` + d.buckets.map((b, i) => {
+    const pct = (b.seconds / max) * 100;
+    const label = b.label;
+    const name = /month/.test(d.range) ? "Day " + b.label : daily ? b.label : b.label + ":00";
+    return `<div class="col${b.future ? " future" : ""}" data-t="${esc(name)}: ${b.future ? "—" : fmt(b.seconds)}">` +
+      `<i style="height:${pct}%"></i>${i % every === 0 ? `<em>${esc(label)}</em>` : ""}</div>`;
+  }).join("") + `</div>`;
+  el.innerHTML = html;
+  el.setAttribute("aria-label", d.buckets.map(b => `${b.label}: ${fmt(b.seconds)}`).join(", "));
+  el.querySelectorAll(".col").forEach(c => {
+    c.addEventListener("mousemove", e => {
+      tip.textContent = c.dataset.t; tip.style.opacity = 1;
+      tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + "px";
+      tip.style.top = (e.clientY - 34) + "px";
+    });
+    c.addEventListener("mouseleave", () => tip.style.opacity = 0);
+  });
+}
+
+function drawRank(el, items, emptyText) {
+  if (!items.length) { el.innerHTML = `<li class="empty">${emptyText}</li>`; return; }
+  const max = items[0].seconds;
+  el.innerHTML = items.map(i =>
+    `<li><span class="nm" title="${esc(i.name)}">${esc(i.name)}</span><span class="v">${fmt(i.seconds)}</span>` +
+    `<span class="track"><i style="width:${(i.seconds / max) * 100}%"></i></span></li>`).join("");
+}
+
+function drawCmds(c) {
+  if (!c.top.length) { $("cmds").innerHTML = `<div class="empty">No commands logged yet.</div>`; return; }
+  $("cmds").innerHTML = "<table>" + c.top.map(x => {
+    const when = new Date(x.last * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    const runs = x.runs > 1 ? `${x.runs} runs · last ${when}` : when;
+    const codes = (x.exit_codes || []).join(", ");
+    const fail = x.failed ? ` · <span class="fail">${x.runs > 1 ? x.failed + " failed" : "failed"}, exit ${codes}</span>` : "";
+    return `<tr><td><code>${esc(x.cmd)}</code><div class="when">${runs}${fail}</div></td>` +
+      `<td class="d">${fmt(x.seconds)}</td></tr>`;
+  }).join("") + "</table>";
+}
+
+const RANGE_LABEL = { today: "today", week: "this week", month: "this month" };
+
+$("reset").addEventListener("click", async () => {
+  if (!RANGE_LABEL[range]) return;
+  if (!confirm(`Delete all screen time and commands for ${RANGE_LABEL[range]}? This can't be undone.`)) return;
+  const r = await fetch("/api/reset?range=" + range, { method: "POST", headers: { "X-Screentime": "1" } });
+  if (!r.ok) alert("Reset failed — is the screentime daemon running?");
+  load();
+});
+
+async function load() {
+  document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === range));
+  $("reset").hidden = !RANGE_LABEL[range];
+  $("reset").textContent = RANGE_LABEL[range] ? "Reset " + RANGE_LABEL[range] : "Reset";
+  let d;
+  try {
+    d = await (await fetch("/api/summary?range=" + range)).json();
+  } catch (e) {
+    $("sub").textContent = "Can't reach the screentime daemon — is it running?";
+    return;
+  }
+  $("total").textContent = fmt(d.total);
+  const labels = { today: "today", yesterday: "yesterday", week: "this week", "last-week": "last week",
+                   month: "this month", "last-month": "last month" };
+  $("sub").textContent = "screen time " + labels[d.range];
+  const days = d.buckets.filter(b => !b.future && b.seconds > 0).length;
+  const multi = !["today", "yesterday"].includes(d.range);
+  $("avg").textContent = multi ? fmt(d.total / Math.max(days, 1)) : fmt(d.commands.total);
+  $("avgLabel").textContent = multi ? "daily average" : "spent in commands";
+  $("ncmd").textContent = d.commands.count;
+  drawChart(d);
+  drawRank($("apps"), d.apps, "Nothing tracked yet.");
+  drawRank($("sites"), d.sites, "No audible tabs yet — is the Zen extension installed?");
+  drawCmds(d.commands);
+}
+
+document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
+  range = b.dataset.r; history.replaceState(null, "", "#r=" + range); load();
+}));
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
