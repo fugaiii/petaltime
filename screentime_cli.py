@@ -67,14 +67,18 @@ def bar(v, vmax, cells):
     return "█" * (eighths // 8) + ("", "▏", "▎", "▍", "▌", "▋", "▊", "▉")[eighths % 8]
 
 
-def compact(seconds):
-    """Short duration for narrow calendar cells: 9h36, 50m, 45s."""
+def compact(seconds, minutes_unit=True):
+    """Short duration for narrow calendar cells: 9h36m (or 9h36 when even tighter), 50m, 45s."""
     seconds = int(round(seconds))
     if seconds < 60:
         return f"{seconds}s"
     if seconds < 3600:
         return f"{seconds // 60}m"
-    return f"{seconds // 3600}h{seconds // 60 % 60:02d}"
+    return f"{seconds // 3600}h{seconds // 60 % 60:02d}" + ("m" if minutes_unit else "")
+
+
+def tightest(seconds):
+    return compact(seconds, minutes_unit=False)
 
 
 # ---------------------------------------------------------------- layout
@@ -115,9 +119,11 @@ def month_grid(d, lay):
         weeks.append([(day, b) for day, b in days if week <= day < week + dt.timedelta(days=7)])
         week += dt.timedelta(days=7)
     totals = [sum(b["seconds"] for _, b in w if not b["future"]) for w in weeks]
-    full = all(len(store.fmt(b["seconds"])) + 2 <= cell for _, b in days if b["seconds"]) \
-        and all(len(store.fmt(t)) + 2 <= week_w for t in totals)
-    show = store.fmt if full else compact
+    def fits(f):
+        return all(len(f(b["seconds"])) + 2 <= cell for _, b in days if b["seconds"]) \
+            and all(len(f(t)) + 2 <= week_w for t in totals if t)
+    # Widest format that fits everywhere: '9 h 36 m', then '9h36m', then '9h36'.
+    show = next((f for f in (store.fmt, compact) if fits(f)), tightest)
 
     lines = [[], [("By week", "head")],
              [("  " + " " * label_w, None)] + [(f"{w:>{cell}}", "dim") for w in WEEKDAYS]
