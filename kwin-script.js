@@ -16,7 +16,8 @@ function report() {
         w ? String(w.resourceClass || "") : "",
         w ? String(w.desktopFileName || "") : "",
         zoomMeeting,
-        [...open].join("\n"));
+        [...open].join("\n"),
+        w ? Number(w.pid || 0) : 0);
 }
 
 function watch(w) {

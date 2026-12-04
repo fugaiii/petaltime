@@ -67,11 +67,8 @@ def bar(v, vmax, cells):
     return "█" * (eighths // 8) + ("", "▏", "▎", "▍", "▌", "▋", "▊", "▉")[eighths % 8]
 
 
-def short(seconds, cells):
-    """Duration for a calendar cell: the normal '2 h 35 m' when it fits, else compact '2h35'."""
-    full = store.fmt(seconds)
-    if len(full) <= cells - 1:
-        return full
+def compact(seconds):
+    """Short duration for narrow calendar cells: 9h36, 50m, 45s."""
     seconds = int(round(seconds))
     if seconds < 60:
         return f"{seconds}s"
@@ -104,36 +101,42 @@ def ranked(title, items, lay):
 
 
 def month_grid(d, lay):
-    """Month as a calendar: one row per week, Mon–Sun columns, week total at the end."""
+    """Month as a calendar: one row per week, Mon–Sun columns, week total at the end.
+    The grid fills the width. Every cell uses the same format: the normal '9 h 36 m' when all
+    values fit with room to spare, otherwise the compact '9h36' — never a mix of the two."""
     start = dt.datetime.fromisoformat(d["start"])
     days = [(start + dt.timedelta(days=i), b) for i, b in enumerate(d["buckets"])]
-    label_w = 14
-    cell = max(6, (lay.cols - 2 - label_w - 2) // 8)        # 7 days + week total share the width
-    lines = [[], [("By week", "head")],
-             [("  " + " " * label_w, None)] + [(f"{w:>{cell}}", "dim") for w in WEEKDAYS] + [(f"{'Week':>{cell + 2}}", "dim")]]
-    first_monday = start - dt.timedelta(days=start.weekday())
-    week = first_monday
+    label_w = 12
+    cell = max(6, (lay.cols - 2 - label_w - 3) // 8)          # 7 days + week total share the width
+    week_w = cell + 2                                          # week totals are a digit longer
+    weeks = []
+    week = start - dt.timedelta(days=start.weekday())
     while week < start + dt.timedelta(days=len(days)):
-        in_week = [(day, b) for day, b in days if week <= day < week + dt.timedelta(days=7)]
+        weeks.append([(day, b) for day, b in days if week <= day < week + dt.timedelta(days=7)])
+        week += dt.timedelta(days=7)
+    totals = [sum(b["seconds"] for _, b in w if not b["future"]) for w in weeks]
+    full = all(len(store.fmt(b["seconds"])) + 2 <= cell for _, b in days if b["seconds"]) \
+        and all(len(store.fmt(t)) + 2 <= week_w for t in totals)
+    show = store.fmt if full else compact
+
+    lines = [[], [("By week", "head")],
+             [("  " + " " * label_w, None)] + [(f"{w:>{cell}}", "dim") for w in WEEKDAYS]
+             + [(f"{'Week':>{week_w}}", "dim")]]
+    for in_week, total in zip(weeks, totals):
         first, last = in_week[0][0], in_week[-1][0]
         label = f"{first.day}–{last.day} {last:%b}" if first.day != last.day else f"{first.day} {last:%b}"
         line = [("  " + clip(label, label_w), None)]
         by_day = {day.weekday(): b for day, b in in_week}
-        total = 0
         for wd in range(7):
             b = by_day.get(wd)
-            if b is None or b["future"]:
-                line.append((" " * cell, None))                       # outside the month / not yet
-            elif b["seconds"] == 0:
-                line.append((f"{'·':>{cell}}", "dim"))
+            if b is None:
+                line.append((" " * cell, None))                       # day outside this month
+            elif b["future"] or not b["seconds"]:
+                line.append((f"{'·':>{cell}}", "dim"))                # nothing (yet)
             else:
-                total += b["seconds"]
-                line.append((f"{short(b['seconds'], cell):>{cell}}", None))
-        future_week = all(b["future"] for _, b in in_week)
-        week_total = "" if future_week else store.fmt(total) if total else "·"
-        line.append((f"{week_total:>{cell + 2}}", "bold" if total else "dim"))
+                line.append((f"{show(b['seconds']):>{cell}}", None))
+        line.append((f"{show(total) if total else '·':>{week_w}}", "bold" if total else "dim"))
         lines.append(line)
-        week += dt.timedelta(days=7)
     return lines
 
 
@@ -148,20 +151,27 @@ def report(d, live=True, cols=None, max_cmd=None):
         title.append(("  (daemon not running — showing saved data)", "dim"))
     lines.append(title)
 
-    # Column header, with the total on the right.
     days_so_far = [b for b in d["buckets"] if not b["future"]]
     right = store.fmt(d["total"]) + " total"
     if daily:
         used = [b for b in days_so_far if b["seconds"] > 0]   # average over days you actually used
         right += f"  ·  {store.fmt(d['total'] / max(1, len(used)))} a day"
     left = f"  {clip('Name', lay.name)}  {'Time spent':>{TIME_W}}"
-    gap = max(2, lay.cols - 1 - width(left) - width(right))
-    lines.append([(left, "dim"), (" " * gap, None), (right, "bold")])
+    header = [(left, "dim")]
 
     if rng in ("month", "last-month"):
+        # Months: totals centred on their own line, the calendar, then the column names for the
+        # lists below (they don't describe the calendar).
+        pad = max(0, (lay.cols - width(right)) // 2)
+        lines.append([(" " * pad, None), (right, "bold")])
         lines += month_grid(d, lay)
-    elif daily:
-        lines += ranked("By day", [{"name": b["label"], "seconds": b["seconds"]} for b in days_so_far], lay)
+        lines += [[], header]
+    else:
+        # Column header, with the total on the right.
+        gap = max(2, lay.cols - 1 - width(left) - width(right))
+        lines.append(header + [(" " * gap, None), (right, "bold")])
+        if daily:
+            lines += ranked("By day", [{"name": b["label"], "seconds": b["seconds"]} for b in days_so_far], lay)
     lines += ranked("Apps", d["apps"], lay)
     lines += ranked("Websites with sound", d["sites"], lay)
 

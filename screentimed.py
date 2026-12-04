@@ -28,6 +28,9 @@ GAP = 20            # a gap longer than this starts a new interval (e.g. after s
 FLUSH = 60          # seconds between database writes
 IDLE_SECS = 300     # 5 minutes without keyboard/mouse = idle
 WEB_FRESH = 20      # extension report older than this = extension not running
+AUDIO_LISTEN = 0.4  # seconds spent listening to each audio stream per sample
+AUDIO_HOLD = 15     # a stream counts this long after its last sound (pauses between songs)
+SILENCE = 30        # peak sample level (of 32767) below which a stream counts as silent
 BROWSER_IDS = {"app.zen_browser.zen", "zen", "zen-bin"}
 KWIN_SCRIPT = os.path.join(HERE, "kwin-script.js")
 IDLE_BIN = os.path.join(HERE, "idle", "screentime-idle")
@@ -49,14 +52,37 @@ class Names:
 
     def __init__(self):
         self.idx = None
-
-    def _build(self):
+        self.stamp = None
+        self.checked = 0.0
         dirs = [os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")]
         dirs += (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
         dirs += ["/var/lib/flatpak/exports/share", os.path.expanduser("~/.local/share/flatpak/exports/share")]
+        self.app_dirs = [os.path.join(d, "applications") for d in dirs]
+
+    def _stamp(self):
+        out = []
+        for d in self.app_dirs:
+            try:
+                out.append(os.stat(d).st_mtime)
+            except OSError:
+                out.append(None)
+        return out
+
+    def _maybe_rebuild(self):
+        """Rebuild when an applications folder changes (e.g. a newly installed game's shortcut)."""
+        now = time.time()
+        if self.idx is not None and now - self.checked < 30:
+            return
+        self.checked = now
+        stamp = self._stamp()
+        if self.idx is None or stamp != self.stamp:
+            self.stamp = stamp
+            self._build()
+
+    def _build(self):
         exact, by_exec = {}, {}
-        for d in dirs:
-            for path in sorted(glob.glob(os.path.join(d, "applications", "*.desktop"))):
+        for d in self.app_dirs:
+            for path in sorted(glob.glob(os.path.join(d, "*.desktop"))):
                 entry = self._parse(path)
                 name = entry.get("Name")
                 if not name:
@@ -102,8 +128,7 @@ class Names:
         return out
 
     def lookup(self, *candidates):
-        if self.idx is None:
-            self._build()
+        self._maybe_rebuild()
         cands = [str(c) for c in candidates if c]
         for c in cands:
             hit = self.idx.get(c.lower()) or self.idx.get(c.lower().removesuffix(".desktop"))
@@ -189,13 +214,16 @@ class Tracker:
         self.open = {}      # (kind, name) -> [rowid|None, start, end]
         self.closed = []    # intervals closed since last flush
         self._audio = (0.0, [])
+        self.last_loud = {}  # audio stream serial -> last time it made actual sound
         self.last_prune = 0.0
 
     # --- inputs
-    def set_window(self, rclass, desktop, zoom, windows=""):
+    def set_window(self, rclass, desktop, zoom, windows="", pid=0):
         with self.lock:
             if (rclass or desktop) and not self.rules.is_hidden(rclass, desktop):
-                self.focus = self.names.lookup(desktop, rclass)
+                # Steam games: name them by their Steam app id, not their window class
+                # (CS:GO's window is just "csgo_linux64").
+                self.focus = self.names.lookup(steam_app_of(pid), desktop, rclass)
             else:
                 self.focus = None
             self.zoom_meeting = bool(zoom)
@@ -231,20 +259,56 @@ class Tracker:
         except Exception as e:  # pw-dump missing/hung: just skip audio this tick
             log("pw-dump failed:", e)
             return []
-        apps = set()
+        clients = {o.get("id"): (o.get("info") or {}).get("props") or {}
+                   for o in objs if o.get("type") == "PipeWire:Interface:Client"}
+        ext_alive = time.time() - self.web_seen < WEB_FRESH
+        streams = []
         for o in objs:
             info = o.get("info") or {}
             p = info.get("props") or {}
             if p.get("media.class") != "Stream/Output/Audio" or info.get("state") != "running":
                 continue
-            app_id = p.get("pipewire.access.portal.app_id")
-            binary = p.get("application.process.binary")
-            if self.rules.is_hidden(app_id, binary, p.get("application.name")):
+            # Some apps (Telegram, via OpenAL) only name themselves on their PipeWire client.
+            c = clients.get(p.get("client.id")) or {}
+            get = lambda k: p.get(k) or c.get(k)
+            app_id = get("pipewire.access.portal.app_id")
+            binary = get("application.process.binary")
+            app_name = get("application.name") or p.get("node.name")
+            if self.rules.is_hidden(app_id, binary, app_name):
                 continue
             is_browser = app_id in BROWSER_IDS or binary in BROWSER_IDS
-            steam = steam_app_of(p.get("application.process.id"))
-            apps.add((self.names.lookup(steam, app_id, binary, p.get("application.name")) or "Unknown", is_browser))
-        return list(apps)
+            if is_browser and ext_alive:
+                continue  # the extension logs these by website
+            steam = steam_app_of(get("application.process.id"))
+            name = self.names.lookup(steam, app_id, binary, app_name) or "Unknown"
+            streams.append((p.get("object.serial"), name, is_browser))
+        loud = self._audible({serial for serial, _, _ in streams})
+        return list({(name, b) for serial, name, b in streams if serial in loud})
+
+    def _audible(self, serials):
+        """Streams that actually made sound in the last AUDIO_HOLD seconds. Many apps keep a
+        stream "running" while silent (Telegram keeps one open all the time), so listen to
+        each one for a moment, the way a volume meter does."""
+        now = time.time()
+        procs = {}
+        for serial in serials:
+            try:
+                procs[serial] = subprocess.Popen(
+                    ["parec", f"--monitor-stream={serial}", "--format=s16le", "--rate=8000",
+                     "--channels=1", "--latency-msec=50", "--raw"],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            except OSError:  # parec missing: can't tell silence apart, so count it
+                self.last_loud[serial] = now
+        if procs:
+            time.sleep(AUDIO_LISTEN)
+            for serial, proc in procs.items():
+                proc.kill()
+                data = proc.communicate()[0]
+                samples = memoryview(data[: len(data) // 2 * 2]).cast("h")
+                if any(abs(x) > SILENCE for x in samples):
+                    self.last_loud[serial] = now
+        self.last_loud = {k: t for k, t in self.last_loud.items() if now - t < AUDIO_HOLD}
+        return set(self.last_loud) & serials
 
     # --- sampling
     def active_keys(self, now):
@@ -369,8 +433,8 @@ class Service(dbus.service.Object):
         self.tracker = tracker
 
     @dbus.service.method("org.screentime.Daemon")
-    def Window(self, rclass, desktop, zoom, windows=""):
-        self.tracker.set_window(str(rclass), str(desktop), bool(zoom), str(windows))
+    def Window(self, rclass, desktop, zoom, windows="", pid=0):
+        self.tracker.set_window(str(rclass), str(desktop), bool(zoom), str(windows), int(pid))
 
 
 def load_kwin_script(bus):

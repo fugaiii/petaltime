@@ -9,6 +9,8 @@
     --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
     --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
     --bar: #cf6f9e; --bar-soft: rgba(207,111,158,0.16); --bad: #c62a2a;
+    --outline: #d787af;   /* the darker pink of the terminal totals (colour 175) */
+    --gap: 22px;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -19,14 +21,14 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--page); color: var(--ink);
-         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
-  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+         font: 13px/1.5 "JetBrains Mono", ui-monospace, monospace; }
+  main { margin: 0 auto; padding: 14px 14px 40px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: var(--gap); }
   h1 { font-size: 20px; margin: 0; font-weight: 650; }
   .tabs { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 3px; }
   .tabs button { border: 0; background: none; color: var(--ink-2); font: inherit; padding: 6px 14px; border-radius: 7px; cursor: pointer; }
   .tabs button[aria-pressed="true"] { background: var(--bar-soft); color: var(--ink); font-weight: 600; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; }
+  .card { background: var(--surface); border: 6px solid var(--outline); border-radius: 16px; padding: 16px 20px; }
   .hero { display: flex; flex-wrap: wrap; gap: 28px; align-items: baseline; margin-bottom: 16px; }
   .hero .big { font-size: 40px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   .hero .sub { color: var(--ink-2); }
@@ -45,7 +47,7 @@
   .col em { position: absolute; bottom: -20px; left: 0; right: 0; text-align: center; font-style: normal; font-size: 11px; color: var(--ink-2); white-space: nowrap; }
   .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--surface); padding: 6px 9px; border-radius: 6px;
          font-size: 12px; white-space: nowrap; opacity: 0; transition: opacity .08s; z-index: 10; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); margin-top: var(--gap); }
   @media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } }
   .rank { list-style: none; margin: 0; padding: 0; }
   .rank li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 6px 0; }
@@ -54,11 +56,11 @@
   .rank .track { grid-column: 1 / -1; height: 6px; background: var(--grid); border-radius: 3px; overflow: hidden; }
   .rank .track i { display: block; height: 100%; background: var(--bar); border-radius: 3px; }
   .empty { color: var(--ink-2); padding: 8px 0; }
-  .cmds { margin-top: 16px; }
+  .cmds { margin-top: var(--gap); }
   .cmds table { width: 100%; border-collapse: collapse; }
   .cmds td { padding: 6px 0; border-top: 1px solid var(--grid); vertical-align: top; }
   .cmds tr:first-child td { border-top: 0; }
-  .cmds code { font: 13px ui-monospace, "JetBrains Mono", monospace; word-break: break-all; }
+  .cmds code { font: inherit; word-break: break-all; }
   .cmds .d { text-align: right; white-space: nowrap; padding-left: 16px; font-variant-numeric: tabular-nums; }
   .cmds .when { color: var(--ink-2); font-size: 12px; }
   .fail { color: var(--bad); font-size: 12px; }
