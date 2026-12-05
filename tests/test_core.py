@@ -118,7 +118,7 @@ class TrackerTests(unittest.TestCase):
 
     def test_commands_grouped(self):
         t = self.tracker
-        start = int(time.time() * 1e6)
+        start = int((time.time() - 5) * 1e6)  # (Windows' clock for "now" is coarser than time.time())
         with open(self.platform.cmd_log, "w") as f:
             for ec in (0, 1, 0):
                 f.write(f"{start}\t2000000\t{ec}\t/home\tmake\n")

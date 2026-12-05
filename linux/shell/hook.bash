@@ -23,7 +23,7 @@ __st_precmd() {
     if [[ $__st_running == 1 ]]; then
         __st_running=0
         local end=${EPOCHREALTIME/[.,]/} h num text
-        h=$(HISTTIMEFORMAT= builtin history 1)
+        h=$(HISTTIMEFORMAT='' builtin history 1)
         [[ $h =~ ^[[:space:]]*([0-9]+)\*?[[:space:]]+(.*)$ ]] && num=${BASH_REMATCH[1]} text=${BASH_REMATCH[2]}
         if [[ $num != "$__st_lasthist" || $text == "$__st_first"* ]]; then
             # New history entry, or a repeat that ignoredups folded into the last one.
@@ -39,6 +39,6 @@ __st_precmd() {
 
 __st_arm() { __st_ready=1; }
 
-__st_lasthist=$(HISTTIMEFORMAT= builtin history 1 | sed -E 's/^ *([0-9]+).*/\1/')
+__st_lasthist=$(HISTTIMEFORMAT='' builtin history 1 | sed -E 's/^ *([0-9]+).*/\1/')
 trap '__st_preexec' DEBUG
 PROMPT_COMMAND=(__st_precmd "${PROMPT_COMMAND[@]}" __st_arm)

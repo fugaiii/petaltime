@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y xvfb openbox xterm sway foot zsh fish dbus-x11
+      - run: sudo apt-get update && sudo apt-get install -y xvfb openbox xterm xdotool sway foot zsh fish dbus-x11
       - run: ./install.sh --deps-only --yes
       - run: make
       - name: Shell hooks
@@ -47,6 +47,7 @@ jobs:
           Xvfb :99 -screen 0 1280x800x24 & sleep 2
           openbox & sleep 1
           xterm & sleep 2
+          xdotool search --class xterm windowactivate --sync   # nothing clicks in a virtual screen
           dbus-run-session -- python3 tests/integration_linux.py x11 x11 xterm
       - name: Sway (headless)
         run: |
