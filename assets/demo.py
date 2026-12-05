@@ -12,6 +12,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import core  # noqa: E402
 import store  # noqa: E402
 
+# Never write made-up data into a real database (this happens if something imported `store`
+# before this file set the folders above).
+if not os.path.realpath(store.DB_PATH).startswith(os.path.realpath(TMP) + os.sep):
+    sys.exit(f"demo: refusing to write demo data to {store.DB_PATH}; run this file directly")
+
 random.seed(7)
 db = store.connect()
 now = dt.datetime.now()
