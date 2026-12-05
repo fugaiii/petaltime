@@ -23,7 +23,8 @@ for a in "$@"; do
     esac
 done
 
-if [[ -t 1 ]]; then B=$'\e[1m' P=$'\e[1;38;5;218m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' N=$'\e[0m'; else B="" P="" G="" Y="" R="" N=""; fi
+B="" P="" G="" Y="" R="" N=""
+if [[ -t 1 ]]; then B=$'\e[1m' P=$'\e[1;38;5;218m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' N=$'\e[0m'; fi
 step() { echo; echo "${P}==>${N} ${B}$*${N}"; }
 ok()   { echo "  ${G}✓${N} $*"; }
 warn() { echo "  ${Y}!${N} $*"; }
@@ -39,7 +40,6 @@ SESSION="${XDG_SESSION_TYPE:-}"
 [[ -z $SESSION && -n ${WAYLAND_DISPLAY:-} ]] && SESSION=wayland
 [[ -z $SESSION && -n ${DISPLAY:-} ]] && SESSION=x11
 IS_GNOME=0; [[ ${DESKTOP,,} == *gnome* || ${DESKTOP,,} == *unity* ]] && IS_GNOME=1
-IS_KDE=0;   [[ ${DESKTOP,,} == *kde* ]] && IS_KDE=1
 # The Wayland idle helper is needed on Wayland, except on GNOME (which has its own idle monitor).
 NEED_IDLE_HELPER=0; [[ $SESSION != x11 && $IS_GNOME == 0 ]] && NEED_IDLE_HELPER=1
 [[ $DEPS_ONLY == 1 ]] && NEED_IDLE_HELPER=1   # (CI / containers: install everything)
@@ -97,14 +97,15 @@ if [[ $SKIP_DEPS == 0 ]]; then
         fi
         pkgs=(); for m in "${missing[@]}"; do pkgs+=("$(pkg_for "$m")"); done
         mapfile -t pkgs < <(printf '%s\n' "${pkgs[@]}" | sort -u)
-        SUDO=""; [[ $EUID != 0 ]] && SUDO=sudo
+        SUDO=(); [[ $EUID != 0 ]] && SUDO=(sudo)
+        pre=()
         case $PM in
-            apt-get) cmd=($SUDO apt-get install -y "${pkgs[@]}"); pre=($SUDO apt-get update) ;;
-            dnf) cmd=($SUDO dnf install -y "${pkgs[@]}"); pre=() ;;
-            zypper) cmd=($SUDO zypper --non-interactive install "${pkgs[@]}"); pre=() ;;
-            pacman) cmd=($SUDO pacman -S --needed --noconfirm "${pkgs[@]}"); pre=() ;;
-            xbps-install) cmd=($SUDO xbps-install -Sy "${pkgs[@]}"); pre=() ;;
-            apk) cmd=($SUDO apk add "${pkgs[@]}"); pre=() ;;
+            apt-get) cmd=("${SUDO[@]}" apt-get install -y "${pkgs[@]}"); pre=("${SUDO[@]}" apt-get update) ;;
+            dnf) cmd=("${SUDO[@]}" dnf install -y "${pkgs[@]}") ;;
+            zypper) cmd=("${SUDO[@]}" zypper --non-interactive install "${pkgs[@]}") ;;
+            pacman) cmd=("${SUDO[@]}" pacman -S --needed --noconfirm "${pkgs[@]}") ;;
+            xbps-install) cmd=("${SUDO[@]}" xbps-install -Sy "${pkgs[@]}") ;;
+            apk) cmd=("${SUDO[@]}" apk add "${pkgs[@]}") ;;
         esac
         echo
         echo "  To install them I'll run:  ${B}${cmd[*]}${N}"

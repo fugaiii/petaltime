@@ -124,6 +124,9 @@ class TrackerTests(unittest.TestCase):
                 f.write(f"{start}\t2000000\t{ec}\t/home\tmake\n")
         t.flush()
         top = t.summary("today")["commands"]["top"]
+        rows = t.db.execute("SELECT * FROM commands").fetchall()
+        self.assertTrue(top, f"no commands; rows in db: {rows}; range: {store.range_bounds('today')}; "
+                             f"log exists: {os.path.exists(self.platform.cmd_log)}; start: {start}")
         self.assertEqual(top[0]["cmd"], "make")
         self.assertEqual(top[0]["runs"], 3)
         self.assertEqual(top[0]["exit_codes"], [1])

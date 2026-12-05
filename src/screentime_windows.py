@@ -418,6 +418,11 @@ def main():
     if getattr(sys, "frozen", False) or not sys.stderr:
         core.log_to_file(os.path.join(store.DATA_DIR, "screentime.log"))
     first_run_setup()
+    try:  # keep "Start with Windows" pointing at this .exe (e.g. after downloading a new version)
+        if autostart_enabled():
+            set_autostart(True)
+    except OSError:
+        pass
     runner = Runner()
     core.start_server(runner.tracker)
     threading.Thread(target=runner.loop, daemon=True).start()
