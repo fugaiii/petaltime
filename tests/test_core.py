@@ -168,6 +168,17 @@ class TrackerTests(unittest.TestCase):
         cmds = {c["cmd"] for c in t.summary("today")["commands"]["top"]}
         self.assertEqual(cmds, {"leftover", "new"})
 
+    def test_junk_characters_are_removed_from_commands(self):
+        t = self.tracker
+        start = int((time.time() - 5) * 1e6)
+        with open(self.platform.cmd_log, "wb") as f:
+            f.write(f"{start}\t1000000\t0\t/home\t".encode() + b"ls\x1b[A \xff\x1bOB-la\x01\n")
+            f.write(f"{start}\t1000000\t0\t/home\t".encode() + b"\x1b[1;5D\x07\n")
+        t.flush()
+        cmds = [c["cmd"] for c in t.summary("today")["commands"]["top"]]
+        self.assertEqual(cmds, ["ls -la"])
+        self.assertEqual(store.clean_text("echo 👩\u200d💻\u0000"), "echo 👩\u200d💻")
+
     def test_timer_errors_dont_cancel_timers(self):
         self.assertTrue(core.safe(lambda: 1 / 0)())
 

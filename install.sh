@@ -240,15 +240,26 @@ else
 fi
 
 # ------------------------------------------------------------------ done
+# Put the Firefox/Zen extension in Downloads: browsers installed as Flatpak or Snap can only open
+# files from there, and it's where people look first.
+DL=$(xdg-user-dir DOWNLOAD 2>/dev/null || true)
+[[ -n $DL && $DL != "$HOME" ]] || DL="$HOME/Downloads"
+XPI="$DIR/dist/screentime-firefox.xpi"
+if [[ -f $XPI ]] && mkdir -p "$DL" 2>/dev/null && cp "$XPI" "$DL/screentime-firefox.xpi" 2>/dev/null; then
+    XPI="$DL/screentime-firefox.xpi"
+fi
+
 step "Done!"
 cat <<EOF
   ${B}screentime${N}             live view in the terminal
   ${B}screentime status${N}      check what's being tracked
   ${B}http://127.0.0.1:7777${N}  web dashboard
 
-  To count ${B}websites with sound${N}, add the browser extension (see README):
-    Firefox / Zen / LibreWolf:  $DIR/dist/screentime-firefox.xpi
-    Chrome / Brave / Edge:      load the folder $DIR/dist/chromium (Developer mode → Load unpacked)
+  To count ${B}websites with sound${N}, add the browser extension (steps in the README):
+    Firefox / Zen / LibreWolf:  ${B}$XPI${N}
+                                (you can delete this file once it's added)
+    Chrome / Brave / Edge:      Developer mode → Load unpacked → choose the folder
+                                ${B}$DIR/dist/chromium${N}
 EOF
 [[ $IS_GNOME == 1 ]] && echo "  ${Y}GNOME:${N} log out and back in once so the extension starts."
 exit 0

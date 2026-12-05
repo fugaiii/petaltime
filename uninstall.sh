@@ -88,6 +88,14 @@ if [[ -d $DATA/gnome-shell/extensions/$UUID ]]; then
     echo "✓ GNOME extension removed"
 fi
 
+# The extension copy the installer put in Downloads (only if it's still the same file).
+DL=$(xdg-user-dir DOWNLOAD 2>/dev/null || true)
+[[ -n $DL && $DL != "$HOME" ]] || DL="$HOME/Downloads"
+if [[ -f $DL/screentime-firefox.xpi && -f $DIR/dist/screentime-firefox.xpi ]] \
+   && cmp -s "$DL/screentime-firefox.xpi" "$DIR/dist/screentime-firefox.xpi"; then
+    rm -f "$DL/screentime-firefox.xpi"
+fi
+
 # 6. Data and settings.
 if [[ $KEEP == 0 ]]; then
     rm -rf "$DATA/screentime" "$CONF/screentime"

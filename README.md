@@ -27,6 +27,7 @@ Nothing ever leaves your computer.
 - [Privacy and how it works](#privacy-and-how-it-works)
 - [Updating](#updating) · [Uninstalling](#uninstalling)
 - [Troubleshooting](#troubleshooting)
+- [All options](#all-options): every command, option, key and setting in one place
 - [For developers](#for-developers)
 
 ---
@@ -153,33 +154,56 @@ systemd, the installer adds an autostart entry instead; for Sway/Hyprland add
 
 The extension tells Screentime which **websites** are playing sound, so you see "youtube.com: 2 h" instead of "Firefox: 2 h".
 It only talks to Screentime on your own computer (127.0.0.1) and never sends anything anywhere else.
-
 Without it, browser sound is still counted, just under the browser's name.
 
-Get the extension file from the [Releases page](https://github.com/fugaiii/screentime/releases/latest)
-(on Linux it's also in the `dist/` folder after running `./install.sh`).
+### Step 1: get the file
 
-### Zen, LibreWolf, Floorp, Firefox Developer Edition / Nightly / ESR
+There are two extension files. Which one you need depends on your browser:
+
+| Your browser | File you need |
+|---|---|
+| Firefox, Zen, LibreWolf, Floorp, Waterfox | **`screentime-firefox.xpi`** |
+| Chrome, Brave, Edge, Vivaldi, Opera, Chromium | **`screentime-chromium.zip`** |
+
+**Where to find it:**
+
+- **Linux, Firefox-type browsers:** the installer already put **`screentime-firefox.xpi` in your Downloads folder**.
+  (Its last lines also print the exact path.)
+- **Windows, or if you can't find it:** open the [Releases page](https://github.com/fugaiii/screentime/releases/latest),
+  scroll down to **Assets**, and click the file to download it. It goes to your Downloads folder.
+
+> The extension isn't a folder or command you need to find inside Screentime. It's a single file, and the steps
+> below tell your browser where it is.
+
+### Step 2: add it to your browser
+
+#### Zen, LibreWolf, Floorp, Firefox Developer Edition / Nightly / ESR
 
 These browsers let you install extensions that aren't from Mozilla's add-on store:
 
-1. Type **`about:config`** in the address bar, accept the warning, search for
-   **`xpinstall.signatures.required`** and set it to **`false`** (double-click it).
-2. Open **`about:addons`**, click the **⚙ gear** → **Install Add-on From File…**, and pick **`screentime-firefox.xpi`**.
-3. Click **Add**.
+1. Type **`about:config`** in the address bar and press Enter. Accept the warning. Search for
+   **`xpinstall.signatures.required`** and double-click it so it says **`false`**.
+2. Type **`about:addons`** in the address bar, click the **⚙ gear** → **Install Add-on From File…**.
+3. Go to your **Downloads** folder, pick **`screentime-firefox.xpi`**, and click **Add**.
+4. Done. You can delete the `.xpi` file from Downloads now.
 
-### Regular Firefox
+#### Regular Firefox
 
 Regular Firefox only allows extensions signed by Mozilla, and this one isn't published there yet. You can load it until
-Firefox restarts: open **`about:debugging#/runtime/this-firefox`** → **Load Temporary Add-on…** → pick `screentime-firefox.xpi`.
+Firefox restarts: type **`about:debugging#/runtime/this-firefox`** in the address bar → **Load Temporary Add-on…** →
+pick `screentime-firefox.xpi` from Downloads.
 
-### Chrome, Brave, Edge, Vivaldi, Opera
+#### Chrome, Brave, Edge, Vivaldi, Opera
 
-1. Unzip **`screentime-chromium.zip`** into a folder you'll keep (e.g. `Documents\screentime-extension`).
-   On Linux you can use the ready folder `dist/chromium` instead.
-2. Open the extensions page: `chrome://extensions` (Brave: `brave://extensions`, Edge: `edge://extensions`).
+Chrome-type browsers need a **folder**, not a single file, and that folder must stay where it is afterwards:
+
+1. **Windows:** right-click **`screentime-chromium.zip`** in Downloads → **Extract All…** → extract it to a folder you'll
+   keep, e.g. `Documents\screentime-extension`.
+   **Linux:** the folder is already made for you: `~/.local/share/screentime-app/dist/chromium`.
+   (In the file picker, press **Ctrl+H** to show hidden folders like `.local`, or **Ctrl+L** and paste the path.)
+2. Type **`chrome://extensions`** in the address bar (Brave: `brave://extensions`, Edge: `edge://extensions`).
 3. Turn on **Developer mode** (top right; on Edge it's on the left).
-4. Click **Load unpacked** and choose the folder.
+4. Click **Load unpacked** and choose that folder.
 
 To check it's working, play a YouTube video for a minute and look at **Websites with sound** on the dashboard.
 
@@ -318,6 +342,10 @@ git pull
 ./install.sh
 ```
 
+**Updating never touches your tracked time or settings.** `git pull` only changes the program files in
+`screentime-app`. Your data lives in a separate folder (`~/.local/share/screentime`), and your settings
+are in `~/.config/screentime`. The installer keeps your existing `apps.conf` and colours.
+
 ---
 
 ## Uninstalling
@@ -395,6 +423,114 @@ Open a **new** terminal after installing. Commands starting with a space are del
 
 Screentime always uses port 7777 (the browser extension expects it). Stop the other program, or open an issue.
 </details>
+
+---
+
+## All options
+
+Everything you can type, press or set, in one place.
+
+### `screentime` command (Linux)
+
+| Command | What it does |
+|---|---|
+| `screentime` (or `screentime live`) | Live full-screen view |
+| `screentime today` · `yesterday` · `week` · `last-week` · `month` · `last-month` | Print a report (`lastweek`, `last_week` and so on also work) |
+| `screentime status` | What's counted right now, and which methods Screentime uses on your desktop |
+| `screentime color` | Show the current colours and the ready-made ones (`colour` and `theme` work too) |
+| `screentime color MAIN` | Set the main colour; the accent becomes a darker shade of it |
+| `screentime color MAIN ACCENT` | Set both colours |
+| `screentime color reset` | Back to pink (`default` works too) |
+| `screentime dashboard` | Open the web dashboard |
+| `screentime reset today` · `week` · `month` | Delete tracked time and commands for that period (asks first) |
+| `screentime --version` | Show the version |
+| `screentime --help` | Show the command list |
+
+Colours can be a name (`pink` `red` `orange` `yellow` `green` `teal` `cyan` `blue` `purple` `lavender` `gray`)
+or a hex code: `#87afff`, `87afff` or the short `#8af`.
+
+### Live view keys
+
+| Key | What it does |
+|---|---|
+| **1**–**6**, or click a tab | Today, Yesterday, This week, Last week, This month, Last month |
+| **→** **Tab** **l** / **←** **Shift+Tab** **h** | Next / previous tab |
+| **↓** **j** / **↑** **k**, mouse wheel | Scroll |
+| **PgDn** / **PgUp** | Scroll a page |
+| **c** | Open the colour picker |
+| **?** | Show the key help |
+| **q** or **Esc** | Quit |
+
+**In the colour picker:** **↑/↓** (or **j/k**) to move · **Enter**, **Space** or a click to choose · **a** to switch between the main
+and accent colour · "automatic" (accent only) makes it a darker shade of the main colour · "custom…" lets you type a hex
+code · **Esc**, **c** or **q** to close.
+
+### Dashboard
+
+| What | How |
+|---|---|
+| Address | http://127.0.0.1:7777 |
+| Open straight on a tab | add `#r=` and the tab: `#r=today`, `yesterday`, `week`, `last-week`, `month`, `last-month` (e.g. http://127.0.0.1:7777/#r=week) |
+| Colours | the round button at the top right |
+| Delete tracked time | **Reset** button at the bottom: today, this week or this month |
+
+### `install.sh` (Linux)
+
+| Option | What it does |
+|---|---|
+| *(none)* | Install everything, asking before installing system packages |
+| `--yes` (`-y`) | Don't ask before installing packages |
+| `--skip-deps` | Don't check or install system packages |
+| `--deps-only` | Only install system packages, then stop |
+| `--no-shell-hook` | Don't time terminal commands |
+| `--no-autostart` | Don't start the tracker automatically at login |
+| `--help` (`-h`) | Show these options |
+
+Running `./install.sh` again is safe: it updates everything and keeps your data, `apps.conf` and colours.
+
+### `uninstall.sh` (Linux)
+
+| Option | What it does |
+|---|---|
+| *(none)* | Remove everything (asks first). See [Uninstalling](#uninstalling) |
+| `--keep-data` | Keep your tracked time and settings |
+| `--yes` (`-y`) | Don't ask |
+| `--help` (`-h`) | Show these options |
+
+### Windows app
+
+| Where | Options |
+|---|---|
+| Tray icon (click) | Opens the dashboard |
+| Tray icon (right-click) | **Open dashboard** · **Start with Windows** (on/off) · **Quit Screentime** |
+| Command line | `Screentime.exe --background` starts without opening the dashboard (that's what "Start with Windows" uses) · `--version` shows the version |
+
+### `apps.conf`
+
+| Section | Line format | Meaning |
+|---|---|---|
+| `[hidden]` | `appname` | Never count this app |
+| `[always]` | `appname` or `appname = Name` | Count it whenever it's open and you're at the computer |
+| `[names]` | `appname = Name` | Show it under a different name |
+
+Lines starting with `#` are comments. Changes apply within a few seconds, without restarting. See [Settings](#settings-appsconf).
+
+### Files
+
+| What | Linux | Windows |
+|---|---|---|
+| Tracked time (database) | `~/.local/share/screentime/screentime.db` | `%LOCALAPPDATA%\screentime\screentime.db` |
+| App rules | `~/.config/screentime/apps.conf` | `%APPDATA%\screentime\apps.conf` |
+| Colours | `~/.config/screentime/theme.json` | `%APPDATA%\screentime\theme.json` |
+| The program | `~/.local/share/screentime-app` (where you cloned it) | wherever you put the .exe |
+
+### Environment variables (advanced)
+
+| Variable | What it does |
+|---|---|
+| `SCREENTIME_FOCUS` | Force how the focused window is found: `kwin`, `gnome`, `sway`, `hyprland`, `niri`, `x11`, or `none`. See [Troubleshooting](#troubleshooting) |
+| `SCREENTIME_DEBUG=1` | Log every web request the tracker gets |
+| `COLORTERM=truecolor` | Use exact colours in the terminal (most terminals set this already; otherwise the nearest of 256 colours is used) |
 
 ---
 

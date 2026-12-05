@@ -105,6 +105,26 @@ def buckets_for(name, start, end):
     return out
 
 
+def clean_text(text):
+    """Make text safe to show: drop control characters (from mistyped keys like arrows or Ctrl+…),
+    broken bytes (shown as � or ¤) and other invisible characters; tabs/newlines become spaces."""
+    import re
+    import unicodedata
+    # Whole key codes first (arrow keys arrive as ESC [ A), so no stray "[A" is left behind.
+    text = re.sub(r"\x1b(\[[0-?]*[ -/]*[@-~]|O.|.)?", "", str(text))
+    out = []
+    for ch in text:
+        if ch in "\t\n\r":
+            out.append(" ")
+        elif ch == "\u200d":   # (joins emoji like 👩‍💻)
+            out.append(ch)
+        elif ch == "\ufffd" or unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Co", "Cn"):
+            continue
+        else:
+            out.append(ch)
+    return " ".join("".join(out).split())
+
+
 def summarize(db, name, top_commands=15, extra_intervals=(), extra_commands=()):
     """extra_intervals / extra_commands: data the daemon holds in memory and hasn't written yet,
     so live views stay current without writing to disk every second."""
@@ -146,6 +166,9 @@ def summarize(db, name, top_commands=15, extra_intervals=(), extra_commands=()):
     crows += [c for c in extra_commands if s <= c[3] < e]
     groups = {}
     for cmd, dur, ex, st in crows:
+        cmd = clean_text(cmd)   # (also tidies commands saved by older versions)
+        if not cmd:
+            continue
         g = groups.setdefault(cmd, {"cmd": cmd, "seconds": 0.0, "runs": 0, "failed": 0, "exit_codes": set(), "last": 0})
         g["seconds"] += dur
         g["runs"] += 1

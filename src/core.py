@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import store
 
-VERSION = "2.1.1"
+VERSION = "2.1.2"
 PORT = 7777
 TICK = 5            # seconds between samples
 GAP = 20            # a gap longer than this starts a new interval (e.g. after suspend)
@@ -357,7 +357,10 @@ class Tracker:
                     if len(parts) != 5:
                         continue
                     try:
-                        rows.append((int(parts[0]) / 1e6, int(parts[1]) / 1e6, int(parts[2]), parts[3], parts[4]))
+                        cmd = store.clean_text(parts[4])
+                        if cmd:
+                            rows.append((int(parts[0]) / 1e6, int(parts[1]) / 1e6, int(parts[2]),
+                                         store.clean_text(parts[3]), cmd))
                     except ValueError:
                         continue
         except FileNotFoundError:
