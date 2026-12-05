@@ -362,6 +362,7 @@ class Tracker:
             cmds = [(cmd, dur, ex, st) for st, dur, ex, _cwd, cmd in self.read_cmd_log(self.platform.cmd_log)]
             out = store.summarize(self.db, rng, extra_intervals=extra, extra_commands=cmds)
         out["commands_supported"] = self.platform.commands_supported
+        out["theme"] = store.load_theme()
         return out
 
     def status(self):
@@ -424,6 +425,8 @@ def make_handler(tracker):
             if url.path == "/":
                 with open(resource("dashboard.html"), "rb") as f:
                     self._send(200, f.read(), "text/html; charset=utf-8")
+            elif url.path == "/api/theme":
+                self._send(200, store.load_theme())
             elif url.path == "/api/status":
                 self._send(200, tracker.status())
             elif url.path == "/api/summary":
@@ -471,6 +474,13 @@ def make_handler(tracker):
                 if rng not in ("today", "week", "month"):
                     return self._send(400, {"error": "bad range"})
                 self._send(200, {"ok": True, "deleted": tracker.reset(rng)})
+            elif url.path == "/api/theme":
+                try:
+                    data = json.loads(body)
+                    theme = store.save_theme(data.get("primary"), data.get("secondary") or None)
+                except (ValueError, AttributeError) as e:
+                    return self._send(400, {"error": str(e)})
+                self._send(200, theme)
             elif url.path == "/api/flush":
                 tracker.flush()
                 self._send(200, {"ok": True})

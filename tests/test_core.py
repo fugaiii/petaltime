@@ -61,6 +61,29 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(store.exit_note({"failed": 2, "runs": 5, "exit_codes": [1, 130]}), "(2 failed, exit 1, 130)")
 
 
+class ThemeTests(unittest.TestCase):
+    def tearDown(self):
+        if os.path.exists(store.THEME_PATH):
+            os.remove(store.THEME_PATH)
+
+    def test_colours(self):
+        self.assertEqual(store.parse_color("Blue"), "#87afff")
+        self.assertEqual(store.parse_color("#8af"), "#88aaff")
+        self.assertIsNone(store.parse_color("nope"))
+        self.assertEqual(store.xterm256(store.PRESETS["pink"]), 218)
+        self.assertEqual(store.xterm256(store.darker(store.PRESETS["pink"])), 175)  # the original look
+
+    def test_default_save_and_auto_accent(self):
+        t = store.load_theme()
+        self.assertEqual((t["primary"], t["auto"]), ("#ffafd7", True))
+        t = store.save_theme("green")
+        self.assertEqual((t["primary"], t["secondary"], t["auto"]), ("#87d787", store.darker("#87d787"), True))
+        t = store.save_theme("#112233", "purple")
+        self.assertEqual((t["secondary"], t["auto"]), ("#af87ff", False))
+        with self.assertRaises(ValueError):
+            store.save_theme("notacolour")
+
+
 class TrackerTests(unittest.TestCase):
     def setUp(self):
         self.platform = FakePlatform()
@@ -168,7 +191,7 @@ class ReportTests(unittest.TestCase):
 class ServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        core.PORT = 47777
+        core.PORT = 47778
         cls.tracker = core.Tracker(FakePlatform(), store.CONFIG_PATH)
         cls.server = core.start_server(cls.tracker)
 
@@ -177,8 +200,8 @@ class ServerTests(unittest.TestCase):
         cls.server.shutdown()
 
     def req(self, path, method="GET", headers=None, body=None):
-        r = urllib.request.Request(f"http://127.0.0.1:47777{path}", method=method, data=body,
-                                   headers={"Host": "127.0.0.1:47777", **(headers or {})})
+        r = urllib.request.Request(f"http://127.0.0.1:47778{path}", method=method, data=body,
+                                   headers={"Host": "127.0.0.1:47778", **(headers or {})})
         try:
             with urllib.request.urlopen(r, timeout=5) as resp:
                 return resp.status, resp.read()
@@ -194,10 +217,18 @@ class ServerTests(unittest.TestCase):
 
     def test_post_needs_header_and_right_host(self):
         self.assertEqual(self.req("/api/web", "POST", body=b'{"sites":[]}')[0], 403)
-        self.assertEqual(self.req("/", headers={"Host": "evil.example:47777"})[0], 403)
+        self.assertEqual(self.req("/", headers={"Host": "evil.example:47778"})[0], 403)
         code, _ = self.req("/api/web", "POST", {"X-Screentime": "1"}, b'{"sites":["a.com"],"browser":"chromium"}')
         self.assertEqual(code, 200)
         self.assertIn("chromium", self.tracker.web)
+
+    def test_theme_api(self):
+        code, body = self.req("/api/theme", "POST", {"X-Screentime": "1"}, b'{"primary":"teal"}')
+        self.assertEqual((code, json.loads(body)["primary"]), (200, "#5fd7af"))
+        self.assertEqual(json.loads(self.req("/api/summary?range=today")[1])["theme"]["primary"], "#5fd7af")
+        self.assertEqual(self.req("/api/theme", "POST", {"X-Screentime": "1"}, b'{"primary":"zzz"}')[0], 400)
+        self.assertEqual(self.req("/api/theme", "POST", body=b'{"primary":"red"}')[0], 403)
+        os.remove(store.THEME_PATH)
 
     def test_preflight_only_for_extensions(self):
         self.assertEqual(self.req("/api/web", "OPTIONS", {"Origin": "https://evil.example"})[0], 403)

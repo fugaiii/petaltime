@@ -21,6 +21,9 @@ class Live:
         self.tab_spans = []          # (x_start, x_end, index) for mouse clicks
         self.lines, self.live, self.updated = [], True, ""
         self.hint_until = time.monotonic() + 5   # the key help shows for 5 s (press ? to see it again)
+        self.theme = None
+        self.picker = None           # colour picker: {"sel": index, "target": "main"|"accent", "rows": [...]}
+        self.message = ("", 0.0)
 
     # --- drawing helpers
     def put(self, y, x, text, attr=0):
@@ -64,19 +67,140 @@ class Live:
             for text, style in line:
                 x = self.put(row + 2, x, text, self.styles.get(style, 0))
 
+        if self.picker:
+            self.draw_picker()
+
         # Footer
         more = "  ↓ more" if self.scroll + room < len(body) else ""
         state = "" if self.live else "  daemon not running — saved data"
-        hint = " click a tab or press 1–6 · ←/→ switch · ↑/↓ or wheel scroll · q quit" \
+        hint = " click a tab or press 1–6 · ←/→ switch · ↑/↓ or wheel scroll · c colours · q quit" \
             if time.monotonic() < self.hint_until else ""
+        if time.monotonic() < self.message[1]:
+            hint = " " + self.message[0]
         foot = f"{hint}{more}{state}"
         self.put(h - 1, 0, foot, curses.A_DIM)
         self.put(h - 1, max(0, w - len(self.updated) - 2), self.updated, curses.A_DIM)
         scr.refresh()
 
+    # --- colours
+    def apply_theme(self, theme):
+        """Main colour for headings, accent for totals. Follows changes made on the dashboard too."""
+        if theme == self.theme:
+            return
+        self.theme = theme
+        if curses.COLORS >= 256:
+            curses.init_pair(1, store.xterm256(theme["primary"]), -1)
+            curses.init_pair(3, store.xterm256(theme["secondary"]), -1)
+
+    def picker_rows(self):
+        rows = [(name, hex_) for name, hex_ in store.PRESETS.items()]
+        if self.picker["target"] == "accent":
+            rows.insert(0, ("automatic", store.darker(self.theme["primary"])))
+        return rows + [("custom…", None)]
+
+    def draw_picker(self):
+        h, w = self.scr.getmaxyx()
+        p = self.picker
+        rows = p["rows"] = self.picker_rows()
+        bw, bh = 46, len(rows) + 5
+        top, left = max(2, (h - bh) // 2), max(0, (w - bw) // 2)
+        title = " Main colour " if p["target"] == "main" else " Accent colour "
+        for y in range(bh):
+            edge = "│" if 0 < y < bh - 1 else ("╭" if y == 0 else "╰")
+            right = "│" if 0 < y < bh - 1 else ("╮" if y == 0 else "╯")
+            fill = " " if 0 < y < bh - 1 else "─"
+            self.put(top + y, left, edge + fill * (bw - 2) + right, self.styles["bold"])
+        self.put(top, left + 2, title, self.styles["head"])
+        current = self.theme["primary"] if p["target"] == "main" else self.theme["secondary"]
+        p["spans"] = []
+        for i, (name, hex_) in enumerate(rows):
+            y = top + 1 + i
+            attr = curses.A_REVERSE if i == p["sel"] else 0
+            x = left + 2
+            if hex_ and curses.COLORS >= 256:
+                pair = 20 + i
+                curses.init_pair(pair, -1, store.xterm256(hex_))
+                x = self.put(y, x, "    ", curses.color_pair(pair))
+            else:
+                x = self.put(y, x, "    ")
+            if p["target"] == "main":
+                chosen = hex_ == current
+            elif name == "automatic":
+                chosen = self.theme["auto"]
+            else:
+                chosen = not self.theme["auto"] and hex_ == current
+            mark = " ✓" if chosen else ""
+            self.put(y, x, f" {name:<12}{hex_ or '':<9}{mark}".ljust(bw - 8), attr)
+            p["spans"].append((y, i))
+        other = "a: pick the accent colour" if p["target"] == "main" else "a: back to the main colour"
+        self.put(top + bh - 3, left + 2, "Enter/click apply · Esc close", curses.A_DIM)
+        self.put(top + bh - 2, left + 2, other, curses.A_DIM)
+
+    def ask_hex(self):
+        h, w = self.scr.getmaxyx()
+        prompt = " colour (#rrggbb or name): "
+        self.put(h - 1, 0, " " * (w - 1))
+        self.put(h - 1, 0, prompt, self.styles["head"])
+        curses.echo()
+        curses.curs_set(1)
+        self.scr.timeout(-1)
+        try:
+            raw = self.scr.getstr(h - 1, len(prompt), 20).decode(errors="ignore")
+        except curses.error:
+            raw = ""
+        finally:
+            curses.noecho()
+            curses.curs_set(0)
+            self.scr.timeout(250)
+        return raw.strip()
+
+    def choose(self, i):
+        name, hex_ = self.picker["rows"][i]
+        if hex_ is None:
+            hex_ = store.parse_color(self.ask_hex())
+            if not hex_:
+                self.message = ("not a colour — try something like #87afff", time.monotonic() + 4)
+                return
+        try:
+            if self.picker["target"] == "main":
+                accent = None if self.theme["auto"] else self.theme["secondary"]
+                theme = cli.set_theme(hex_, accent)
+            else:
+                theme = cli.set_theme(self.theme["primary"], None if name == "automatic" else hex_)
+        except (ValueError, OSError) as e:
+            self.message = (f"couldn't save: {e}", time.monotonic() + 4)
+            return
+        self.apply_theme(theme)
+        self.message = ("colours saved — the dashboard uses them too", time.monotonic() + 4)
+
+    def picker_key(self, key):
+        p = self.picker
+        n = len(p.get("rows") or self.picker_rows())
+        if key in (27, ord("c"), ord("q")):
+            self.picker = None
+        elif key in (curses.KEY_DOWN, ord("j")):
+            p["sel"] = (p["sel"] + 1) % n
+        elif key in (curses.KEY_UP, ord("k")):
+            p["sel"] = (p["sel"] - 1) % n
+        elif key == ord("a"):
+            p["target"] = "accent" if p["target"] == "main" else "main"
+            p["sel"] = 0
+        elif key in (curses.KEY_ENTER, 10, 13, ord(" ")):
+            self.choose(p["sel"])
+        elif key == curses.KEY_MOUSE:
+            try:
+                _, mx, my, _, bstate = curses.getmouse()
+            except curses.error:
+                return
+            for y, i in p.get("spans", []):
+                if y == my and bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+                    p["sel"] = i
+                    self.choose(i)
+
     # --- data
     def refresh_data(self):
         d, self.live = cli.fetch(TABS[self.tab])
+        self.apply_theme(d.get("theme") or store.load_theme())
         self.lines = cli.report(d, self.live, cols=self.scr.getmaxyx()[1] - 1)
         self.updated = time.strftime("%H:%M:%S")
 
@@ -91,9 +215,9 @@ class Live:
         curses.start_color()
         curses.use_default_colors()
         many = curses.COLORS >= 256
-        curses.init_pair(1, 218 if many else curses.COLOR_MAGENTA, -1)   # light pink headings
+        curses.init_pair(1, curses.COLOR_MAGENTA, -1)                    # headings (theme main colour)
         curses.init_pair(2, 244 if many else curses.COLOR_WHITE, -1)     # grey bars
-        curses.init_pair(3, 175 if many else curses.COLOR_MAGENTA, -1)   # darker pink for bold text
+        curses.init_pair(3, curses.COLOR_MAGENTA, -1)                    # totals (theme accent colour)
         self.styles = {
             # Explicit color: Konsole's theme otherwise draws bold text blue.
             "bold": curses.color_pair(3) | curses.A_BOLD,
@@ -113,6 +237,16 @@ class Live:
                 last = time.monotonic()
             self.draw()
             key = self.scr.getch()
+            if self.picker is not None:
+                if key == curses.KEY_RESIZE:
+                    curses.update_lines_cols()
+                    self.refresh_data()
+                elif key != -1:
+                    self.picker_key(key)
+                continue
+            if key == ord("c"):
+                self.picker = {"sel": 0, "target": "main"}
+                continue
             if key in (ord("q"), ord("Q"), 27):
                 return
             if key == ord("?"):

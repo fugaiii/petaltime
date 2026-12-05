@@ -4,6 +4,7 @@
   screentime                  live full-screen view (clickable tabs, updates every second)
   screentime today            print a report (also: yesterday, week, last-week, month, last-month)
   screentime status           what is being tracked right now, and how
+  screentime color [C1 [C2]]  show or change the colours (terminal and dashboard)
   screentime dashboard        open the web dashboard (http://127.0.0.1:7777)
   screentime reset RANGE      delete tracked time for today, week or month
   screentime --version        show the version
@@ -26,14 +27,29 @@ ALIASES = {"lastweek": "last-week", "last_week": "last-week", "lastmonth": "last
 TIME_W = 10          # width of the "Time spent" column
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
-# Styles used in report lines. ANSI codes for printed output; the live view maps them to curses colors.
-ANSI = {
-    "bold": "\033[1;38;5;175m",     # darker pink (set explicitly: some themes turn plain bold blue)
-    "dim": "\033[2m",
-    "head": "\033[1;38;5;218m",     # light pink section headings
-    "bar": "",                       # default (white) bars ...
-    "bar2": "\033[38;5;244m",       # ... alternating with grey bars
-}
+# Styles used in report lines: ANSI codes for printed output (the live view maps them to curses
+# colours). "head" uses the theme's main colour, "bold" its accent; see `screentime color`.
+TRUECOLOR = os.environ.get("COLORTERM", "").lower() in ("truecolor", "24bit")
+
+
+def fg(hex_color):
+    if TRUECOLOR:
+        r, g, b = store.rgb(hex_color)
+        return f"38;2;{r};{g};{b}"
+    return f"38;5;{store.xterm256(hex_color)}"
+
+
+def ansi_styles(theme=None):
+    theme = theme or store.load_theme()
+    return {
+        "bold": f"\033[1;{fg(theme['secondary'])}m",   # accent (explicit: some themes turn plain bold blue)
+        "dim": "\033[2m",
+        "head": f"\033[1;{fg(theme['primary'])}m",     # section headings
+        "bar": "",                                      # default (white) bars ...
+        "bar2": "\033[38;5;244m",                      # ... alternating with grey bars
+        "swatch1": f"\033[{fg(theme['primary'])}m",
+        "swatch2": f"\033[{fg(theme['secondary'])}m",
+    }
 
 
 # ---------------------------------------------------------------- data
@@ -213,12 +229,13 @@ def report(d, live=True, cols=None, max_cmd=None):
     return lines
 
 
-def print_report(lines):
+def print_report(lines, theme=None):
     tty = sys.stdout.isatty()
+    styles = ansi_styles(theme)
     for line in lines:
         out = ""
         for text, style in line:
-            code = ANSI.get(style, "") if tty else ""
+            code = styles.get(style, "") if tty else ""
             out += f"{code}{text}\033[0m" if code else text
         print(out.rstrip())
 
@@ -253,7 +270,7 @@ def status():
     except Exception:
         sys.exit("screentime: the tracker isn't running. Start it with: systemctl --user start screentimed")
     tty = sys.stdout.isatty()
-    head = (lambda t: f"{ANSI['head']}{t}\033[0m") if tty else (lambda t: t)
+    head = (lambda t: f"{ansi_styles()['head']}{t}\033[0m") if tty else (lambda t: t)
     b = st.get("backends", {})
     print(head("Tracker") + f"   version {st.get('version')}, {st.get('platform')}")
     print(f"  focused window from  {b.get('focus')}")
@@ -272,6 +289,62 @@ def status():
     print(f"  database             {st.get('database')}")
 
 
+def get_theme():
+    try:
+        with urllib.request.urlopen(f"{API}/api/theme", timeout=2) as r:
+            return json.load(r)
+    except Exception:
+        return store.load_theme()
+
+
+def set_theme(primary, secondary=None):
+    """Through the tracker if it's running (so the dashboard updates too), else straight to the file."""
+    body = json.dumps({"primary": primary, "secondary": secondary}).encode()
+    req = urllib.request.Request(f"{API}/api/theme", data=body, method="POST",
+                                 headers={"X-Screentime": "1", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        raise ValueError(json.load(e).get("error", "invalid colour"))
+    except OSError:
+        return store.save_theme(primary, secondary)
+
+
+def swatch(hex_color):
+    if not sys.stdout.isatty():
+        return ""
+    return f"\033[{fg(hex_color)[:2].replace('38', '48')}{fg(hex_color)[2:]}m    \033[0m "
+
+
+def color(args):
+    """screentime color [COLOUR [COLOUR2] | reset]"""
+    if args and args[0].lower() in ("reset", "default"):
+        args = ["pink"]
+    if args:
+        try:
+            theme = set_theme(args[0], args[1] if len(args) > 1 else None)
+        except ValueError as e:
+            sys.exit(f"screentime: {e}. Use a name (see `screentime color`) or a hex code like #87afff.")
+    else:
+        theme = get_theme()
+    styles = ansi_styles(theme)
+    tty = sys.stdout.isatty()
+    end = "\033[0m" if tty else ""
+    print(f"{styles['head'] if tty else ''}Colours{end}  (used in the terminal and on the dashboard)")
+    print(f"  main    {swatch(theme['primary'])}{theme['primary']}")
+    print(f"  accent  {swatch(theme['secondary'])}{theme['secondary']}"
+          + ("  (automatic: a darker shade of the main colour)" if theme["auto"] else ""))
+    if args:
+        return
+    print(f"{styles['head'] if tty else ''}Choose{end}")
+    print("  screentime color NAME            one colour; the accent becomes a darker shade of it")
+    print("  screentime color MAIN ACCENT     both colours yourself (names or hex codes like #87afff)")
+    print("  screentime color reset           back to pink")
+    print("  In the live view, press c.")
+    print("  " + "  ".join(f"{swatch(h)}{n}" for n, h in store.PRESETS.items()))
+
+
 def main():
     if len(sys.argv) == 1 or sys.argv[1].lower() == "live":
         if sys.stdout.isatty() and sys.stdin.isatty():
@@ -288,6 +361,8 @@ def main():
         return
     if arg == "status":
         return status()
+    if arg in ("color", "colour", "colors", "colours", "theme"):
+        return color(sys.argv[2:])
     if arg == "reset":
         return reset((sys.argv[2] if len(sys.argv) > 2 else "").lower())
     if arg in ("dashboard", "web", "open"):
@@ -295,7 +370,7 @@ def main():
     if arg not in store.RANGES:
         sys.exit(f"screentime: unknown option '{arg}' (try: screentime --help)")
     d, live = fetch(arg)
-    print_report(report(d, live))
+    print_report(report(d, live), d.get("theme"))
 
 
 if __name__ == "__main__":

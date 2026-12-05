@@ -206,3 +206,97 @@ def exit_note(c):
     if c["runs"] == 1:
         return f"(failed, exit {codes})"
     return f"({c['failed']} failed, exit {codes})"
+
+
+# ---------------------------------------------------------------- colour theme
+# Shared by the terminal views and the web dashboard. "primary" is the main colour (headings,
+# bars); "secondary" is the accent (totals, outlines) and, if not chosen, a darker shade of primary.
+THEME_PATH = os.path.join(CONFIG_DIR, "theme.json")
+PRESETS = {
+    "pink": "#ffafd7", "red": "#ff8787", "orange": "#ffaf5f", "yellow": "#ffd75f",
+    "green": "#87d787", "teal": "#5fd7af", "cyan": "#5fd7ff", "blue": "#87afff",
+    "purple": "#af87ff", "lavender": "#d7afff", "gray": "#bcbcbc",
+}
+DEFAULT_PRIMARY = PRESETS["pink"]
+_theme_cache = (None, None)
+
+
+def parse_color(text):
+    """'blue', '#87afff', '87afff' or '#8af' -> '#87afff' (None if not a colour)."""
+    if not text:
+        return None
+    t = str(text).strip().lower()
+    if t in PRESETS:
+        return PRESETS[t]
+    t = t.lstrip("#")
+    if len(t) == 3:
+        t = "".join(c * 2 for c in t)
+    if len(t) == 6 and all(c in "0123456789abcdef" for c in t):
+        return "#" + t
+    return None
+
+
+def rgb(hex_color):
+    h = hex_color.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def darker(hex_color):
+    """A darker, softer shade of the same hue (pink #ffafd7 -> about #d787af)."""
+    import colorsys
+    r, g, b = (c / 255 for c in rgb(hex_color))
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+    r, g, b = colorsys.hls_to_rgb(h, max(0.0, l - 0.16), s * 0.55)
+    return "#" + "".join(f"{round(c * 255):02x}" for c in (r, g, b))
+
+
+def load_theme():
+    """{'primary': '#rrggbb', 'secondary': '#rrggbb', 'auto': True if secondary is automatic}"""
+    global _theme_cache
+    try:
+        mtime = os.path.getmtime(THEME_PATH)
+    except OSError:
+        mtime = None
+    if _theme_cache[0] != mtime or _theme_cache[1] is None:
+        data = {}
+        if mtime is not None:
+            try:
+                import json
+                with open(THEME_PATH, encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                data = {}
+        primary = parse_color(data.get("primary")) or DEFAULT_PRIMARY
+        secondary = parse_color(data.get("secondary"))
+        _theme_cache = (mtime, {"primary": primary, "secondary": secondary or darker(primary),
+                                "auto": secondary is None})
+    return dict(_theme_cache[1])
+
+
+def save_theme(primary, secondary=None):
+    """Save colours (names or hex). secondary=None means 'a darker shade of primary'."""
+    import json
+    p, s = parse_color(primary), parse_color(secondary) if secondary else None
+    if not p or (secondary and not s):
+        raise ValueError("not a colour: " + str(primary if not p else secondary))
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    tmp = THEME_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"primary": p, "secondary": s}, f)
+    os.replace(tmp, THEME_PATH)
+    return load_theme()
+
+
+def xterm256(hex_color):
+    """Nearest colour in the 256-colour terminal palette."""
+    r, g, b = rgb(hex_color)
+    steps = [0, 95, 135, 175, 215, 255]
+    idx = [min(range(6), key=lambda i: abs(steps[i] - c)) for c in (r, g, b)]
+    cube = 16 + 36 * idx[0] + 6 * idx[1] + idx[2]
+    cube_rgb = [steps[i] for i in idx]
+    gray_i = max(0, min(23, round((sum((r, g, b)) / 3 - 8) / 10)))
+    gray = 8 + 10 * gray_i
+
+    def dist(c):
+        return sum((x - y) ** 2 for x, y in zip(c, (r, g, b)))
+    return cube if dist(cube_rgb) <= dist((gray,) * 3) else 232 + gray_i

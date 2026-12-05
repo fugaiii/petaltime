@@ -1,6 +1,7 @@
 name: CI
 on:
   push:
+    branches: ["**"]   # not for release tags (release.yml handles those)
   pull_request:
   workflow_dispatch:
 
@@ -73,7 +74,11 @@ jobs:
           if command -v apt-get; then apt-get update && apt-get install -y bash git; fi
           if command -v dnf; then dnf install -y bash git; fi
           if command -v pacman; then pacman -Sy --noconfirm bash git; fi
-          if command -v zypper; then zypper --non-interactive install bash git tar gzip; fi
+          if command -v zypper; then
+            # openSUSE's mirrors sometimes time out: retry a few times
+            for i in 1 2 3 4; do zypper --non-interactive refresh && break; sleep 20; done
+            zypper --non-interactive install bash git tar gzip
+          fi
       - uses: actions/checkout@v4
       - run: ./install.sh --deps-only --yes
       - run: make

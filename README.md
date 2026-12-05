@@ -22,6 +22,7 @@ Nothing ever leaves your computer.
 - [Install on Linux](#install-on-linux)
 - [Add the browser extension](#add-the-browser-extension) (for websites with sound)
 - [Using it](#using-it): dashboard, terminal commands, live view
+- [Colours](#colours)
 - [Settings (`apps.conf`)](#settings-appsconf)
 - [Privacy and how it works](#privacy-and-how-it-works)
 - [Updating](#updating) · [Uninstalling](#uninstalling)
@@ -188,7 +189,8 @@ To check it's working, play a YouTube video for a minute and look at **Websites 
 
 ### The dashboard (Linux and Windows)
 
-Open **http://127.0.0.1:7777** in any browser. Tabs: **Today, Yesterday, This week, Last week, This month, Last month**.
+Open **http://127.0.0.1:7777** in any browser. Tabs: **Today, Yesterday, This week, Last week, This month, Last month**
+(the tab bar stays at the top while you scroll; the round button next to it changes the [colours](#colours)).
 It shows your total, a chart by hour or day, apps, websites with sound, and (on Linux) your top terminal commands.
 The **Reset** button at the bottom deletes the tracked time for today, this week or this month.
 
@@ -202,6 +204,8 @@ The **Reset** button at the bottom deletes the tracked time for today, this week
 | `screentime week` | This week (Monday to Sunday). Also: `last-week`. |
 | `screentime month` | This month, as a calendar of weeks. Also: `last-month`. |
 | `screentime status` | What's being counted right now, and how Screentime sees your desktop. Handy when something looks wrong. |
+| `screentime color` | Show the colours and the list of ready-made ones. See [Colours](#colours). |
+| `screentime color blue` | Change the main colour (the accent becomes a darker shade of it). Also: `screentime color "#88c0d0" "#5e81ac"` to pick both, `screentime color reset` for pink. |
 | `screentime dashboard` | Open the web dashboard in your browser. |
 | `screentime reset today` | Delete today's tracked time (asks first). Also: `reset week`, `reset month`. |
 | `screentime --version` | Show the version. |
@@ -212,13 +216,34 @@ The **Reset** button at the bottom deletes the tracked time for today, this week
 </p>
 
 **Live view keys:** click a tab or press **1–6** · **←/→** or **Tab** switch tabs · **↑/↓**, **PgUp/PgDn** or the
-mouse wheel scroll · **?** shows the key help again · **q** or **Esc** quits.
+mouse wheel scroll · **c** choose colours · **?** shows the key help again · **q** or **Esc** quits.
 
 ### Terminal commands (Linux)
 
 Every command you run in bash, zsh or fish is timed. Identical commands are grouped, e.g.
 `(3×)  make — 2 m  (1 failed, exit 2)`. Exit codes are only shown when a command failed.
 **Start a command with a space** and it won't be logged (handy for anything private).
+
+---
+
+## Colours
+
+Screentime is pink by default, but you can pick any colour. There are two:
+
+- the **main colour**: headings, bars, the selected tab;
+- the **accent colour**: totals and the outlines around the dashboard's boxes.
+
+Pick just the main colour and the accent is made automatically as a darker shade of it, or pick both yourself.
+The choice is shared: change it on the dashboard and the terminal follows within a second, and the other way round.
+
+| Where | How |
+|---|---|
+| Dashboard | Click the round two-coloured button at the top right. Choose a ready-made colour or any colour, and untick "a darker shade of the main colour" to choose the accent too. |
+| Live view (Linux) | Press **c**. Pick with ↑/↓ and Enter (or click). Press **a** to switch to the accent colour. "custom…" lets you type a hex code like `#88c0d0`. |
+| Command (Linux) | `screentime color green`, `screentime color "#88c0d0" "#5e81ac"`, `screentime color reset` |
+
+Ready-made colours: pink, red, orange, yellow, green, teal, cyan, blue, purple, lavender, gray.
+They're saved in `theme.json` next to `apps.conf`. In terminals that show only 256 colours, the nearest one is used.
 
 ---
 
