@@ -14,7 +14,8 @@ from urllib.parse import parse_qs, urlparse
 
 import store
 
-VERSION = "2.1.2"
+VERSION = "2.2.0"
+RELEASES_API = "https://api.github.com/repos/fugaiii/screentime/releases/latest"
 PORT = 7777
 TICK = 5            # seconds between samples
 GAP = 20            # a gap longer than this starts a new interval (e.g. after suspend)
@@ -175,6 +176,7 @@ class Tracker:
         self.db = store.connect()
         self.rules = AppRules(config_path)
         self.rules.refresh()
+        self.update = None          # {"version", "url"} when a newer release exists (Windows)
         self.open_windows = set()   # window classes / app ids currently open (not minimized)
         self.idle = False
         self.locked = False
@@ -406,6 +408,7 @@ class Tracker:
             out = store.summarize(self.db, rng, extra_intervals=extra, extra_commands=cmds)
         out["commands_supported"] = self.platform.commands_supported
         out["theme"] = store.load_theme()
+        out["update"] = self.update
         return out
 
     def status(self):
@@ -420,6 +423,7 @@ class Tracker:
                 "open_windows": sorted(self.open_windows),
                 "counting_now": sorted(f"{k}: {n}" for k, n in self.open),
                 "browser_extension_seen_secs_ago": {f: round(now - seen) for f, (_, seen) in self.web.items()},
+                "update_available": self.update,
                 "config": self.rules.path,
                 "database": store.DB_PATH,
             }
@@ -535,6 +539,39 @@ def make_handler(tracker):
                 self._send(404, {"error": "not found"})
 
     return Handler
+
+
+# ---------------------------------------------------------------- update check
+def version_tuple(text):
+    """'v2.1.10' -> (2, 1, 10); None if it isn't a version."""
+    parts = str(text).strip().lstrip("vV").split(".")
+    try:
+        return tuple(int(p) for p in parts) if parts and all(parts) else None
+    except ValueError:
+        return None
+
+
+def newer_release(release, current=VERSION):
+    """From GitHub's 'latest release' answer: {"version", "url"} if it's newer than `current`."""
+    if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+        return None
+    new, cur = version_tuple(release.get("tag_name", "")), version_tuple(current)
+    if not new or not cur or new <= cur:
+        return None
+    url = str(release.get("html_url", ""))
+    if not url.startswith("https://github.com/"):
+        url = "https://github.com/fugaiii/screentime/releases/latest"
+    return {"version": ".".join(map(str, new)), "url": url}
+
+
+def check_for_update():
+    """Ask GitHub for the newest release. Sends nothing but a normal request with
+    'Screentime/<version>' as the user agent. Returns {"version", "url"} or None."""
+    import urllib.request
+    req = urllib.request.Request(RELEASES_API, headers={
+        "User-Agent": f"Screentime/{VERSION}", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return newer_release(json.load(r))
 
 
 def safe(fn):

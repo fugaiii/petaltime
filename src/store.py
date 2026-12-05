@@ -273,6 +273,31 @@ def darker(hex_color):
     return "#" + "".join(f"{round(c * 255):02x}" for c in (r, g, b))
 
 
+# ---------------------------------------------------------------- small settings
+SETTINGS_PATH = os.path.join(CONFIG_DIR, "settings.json")
+
+
+def load_settings():
+    import json
+    try:
+        with open(SETTINGS_PATH, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_setting(key, value):
+    import json
+    d = load_settings()
+    d[key] = value
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    tmp = SETTINGS_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1)
+    os.replace(tmp, SETTINGS_PATH)
+
+
 def load_theme():
     """{'primary': '#rrggbb', 'secondary': '#rrggbb', 'auto': True if secondary is automatic}"""
     global _theme_cache

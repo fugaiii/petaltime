@@ -179,6 +179,18 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(cmds, ["ls -la"])
         self.assertEqual(store.clean_text("echo 👩\u200d💻\u0000"), "echo 👩\u200d💻")
 
+    def test_update_check(self):
+        rel = {"tag_name": "v2.10.0", "html_url": "https://github.com/fugaiii/screentime/releases/tag/v2.10.0"}
+        self.assertEqual(core.newer_release(rel, "2.9.9"), {"version": "2.10.0", "url": rel["html_url"]})
+        self.assertIsNone(core.newer_release(rel, "2.10.0"))                       # same version
+        self.assertIsNone(core.newer_release(rel, "3.0.0"))                        # older
+        self.assertIsNone(core.newer_release(dict(rel, prerelease=True), "1.0"))   # test builds
+        self.assertIsNone(core.newer_release({"tag_name": "nightly"}, "1.0"))
+        odd = core.newer_release({"tag_name": "v9", "html_url": "javascript:alert(1)"}, "1.0")
+        self.assertTrue(odd["url"].startswith("https://github.com/"))
+        self.tracker.update = core.newer_release(rel, "1.0")
+        self.assertEqual(self.tracker.summary("today")["update"]["version"], "2.10.0")
+
     def test_timer_errors_dont_cancel_timers(self):
         self.assertTrue(core.safe(lambda: 1 / 0)())
 

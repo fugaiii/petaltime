@@ -306,6 +306,9 @@ Windows: open http://127.0.0.1:7777/api/status and look at `open_windows` (e.g. 
 
 - **Everything stays on your computer.** Screentime has no account, no cloud and no telemetry. The dashboard is served
   only to your own machine (127.0.0.1); other devices on your network can't open it.
+- **The one exception: the Windows app checks for updates.** About twice a day it asks GitHub what the newest version
+  of Screentime is (the same as opening the Releases page). Nothing about you or your screen time is sent.
+  Turn it off with right-click on the tray icon → **Check for updates**. The Linux version never goes online.
 - It records **which app** and **which website** (just the name, like `youtube.com`, never the full address or page title),
   and **when**. On Linux it also records the terminal commands you run (not their output).
 - **Your data:** Linux `~/.local/share/screentime/screentime.db`, Windows `%LOCALAPPDATA%\screentime\screentime.db`.
@@ -331,7 +334,9 @@ On Linux, Steam games are named from Steam's own shortcuts, so you see "Portal 2
 
 ## Updating
 
-**Windows:** quit Screentime from the tray, download the new .exe from Releases, run it, and delete the old .exe.
+**Windows:** Screentime tells you when there's a new version: a Windows notification, a **Download update** item
+in the tray menu, and a banner on the dashboard. To update, download the new .exe (the banner and menu item open the
+right page), quit Screentime from the tray, run the new .exe, and delete the old one.
 Your data and settings stay. "Start with Windows" automatically switches to the new .exe.
 
 **Linux:**
@@ -502,7 +507,7 @@ Running `./install.sh` again is safe: it updates everything and keeps your data,
 | Where | Options |
 |---|---|
 | Tray icon (click) | Opens the dashboard |
-| Tray icon (right-click) | **Open dashboard** · **Start with Windows** (on/off) · **Quit Screentime** |
+| Tray icon (right-click) | **Open dashboard** · **Download update** (only when there is one) · **Start with Windows** (on/off) · **Check for updates** (on/off) · **Quit Screentime** |
 | Command line | `Screentime.exe --background` starts without opening the dashboard (that's what "Start with Windows" uses) · `--version` shows the version |
 
 ### `apps.conf`
@@ -522,6 +527,7 @@ Lines starting with `#` are comments. Changes apply within a few seconds, withou
 | Tracked time (database) | `~/.local/share/screentime/screentime.db` | `%LOCALAPPDATA%\screentime\screentime.db` |
 | App rules | `~/.config/screentime/apps.conf` | `%APPDATA%\screentime\apps.conf` |
 | Colours | `~/.config/screentime/theme.json` | `%APPDATA%\screentime\theme.json` |
+| Other settings (update check) | | `%APPDATA%\screentime\settings.json` |
 | The program | `~/.local/share/screentime-app` (where you cloned it) | wherever you put the .exe |
 
 ### Environment variables (advanced)

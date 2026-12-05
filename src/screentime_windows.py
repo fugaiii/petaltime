@@ -363,12 +363,43 @@ def first_run_setup():
         f.write(core.VERSION)
 
 
+# ---------------------------------------------------------------- update check
+UPDATE_EVERY = 12 * 3600
+
+
+def updates_enabled():
+    return store.load_settings().get("check_updates", True) is not False
+
+
+def update_loop(tracker, on_new):
+    """Check GitHub for a newer version shortly after starting, then twice a day."""
+    time.sleep(60)
+    told = None
+    while True:
+        if updates_enabled():
+            try:
+                found = core.check_for_update()
+                with tracker.lock:
+                    tracker.update = found
+                if found and found["version"] != told:
+                    told = found["version"]
+                    log("update available:", found["version"])
+                    on_new(found)
+            except Exception as e:   # offline, GitHub down, ...: just try again later
+                log("update check failed:", repr(e))
+        else:
+            with tracker.lock:
+                tracker.update = None
+        time.sleep(UPDATE_EVERY)
+
+
 # ---------------------------------------------------------------- tray icon
 def run_tray(runner):
     import pystray
     from PIL import Image
 
     image = Image.open(core.resource("icon.png"))
+    tracker = runner.tracker
 
     def open_dashboard(*_):
         webbrowser.open(DASHBOARD)
@@ -380,13 +411,44 @@ def run_tray(runner):
         runner.stop()
         icon.stop()
 
+    def update_label(_):
+        u = tracker.update
+        return f"Download update ({u['version']})" if u else "Download update"
+
+    def download_update(*_):
+        if tracker.update:
+            webbrowser.open(tracker.update["url"])
+
+    def toggle_updates(icon, _):
+        on = not updates_enabled()
+        store.save_setting("check_updates", on)
+        if not on:
+            with tracker.lock:
+                tracker.update = None
+        icon.update_menu()
+
     menu = pystray.Menu(
         pystray.MenuItem("Open dashboard", open_dashboard, default=True),
+        pystray.MenuItem(update_label, download_update, visible=lambda _: tracker.update is not None),
+        pystray.Menu.SEPARATOR,
         pystray.MenuItem("Start with Windows", toggle_autostart, checked=lambda _: autostart_enabled()),
+        pystray.MenuItem("Check for updates", toggle_updates, checked=lambda _: updates_enabled()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit Screentime", quit_app),
     )
-    pystray.Icon(APP_NAME, image, "Screentime", menu).run()
+    icon = pystray.Icon(APP_NAME, image, "Screentime", menu)
+
+    def on_new(found):
+        icon.update_menu()
+        try:
+            icon.notify(f"Version {found['version']} is out (you have {core.VERSION}). "
+                        "Right-click the Screentime tray icon → Download update.",
+                        "Screentime update available")
+        except Exception as e:
+            log("could not show the update notification:", repr(e))
+
+    threading.Thread(target=update_loop, args=(tracker, on_new), name="updates", daemon=True).start()
+    icon.run()
 
 
 # ---------------------------------------------------------------- self-test (used by CI)
@@ -407,6 +469,9 @@ def selftest(path):
         return [list(map(str, s)) for s in platform.read_audio()]
     attempt("audio", audio)
     attempt("name_of_this_process", lambda: platform.app_name(exe_ids(os.getpid()), os.getpid()))
+    attempt("update_check", lambda: core.newer_release(
+        {"tag_name": "v999.0.0", "html_url": "https://github.com/fugaiii/screentime/releases/tag/v999.0.0"}))
+    attempt("update_check_live", core.check_for_update)   # (None: this is the newest version)
     attempt("explorer_description", lambda: file_description(os.path.join(os.environ["WINDIR"], "explorer.exe")))
     runner = Runner()
     server = core.start_server(runner.tracker)

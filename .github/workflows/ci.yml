@@ -111,6 +111,9 @@ jobs:
           $r = Get-Content exe-selftest.json | ConvertFrom-Json
           if ($r.dashboard_bytes -lt 1000) { throw "dashboard not served" }
           if ($r.status.counting_now -notcontains 'focus: Notepad') { throw "tracking didn't work" }
+          if ($r.update_check.version -ne '999.0.0') { throw "update check can't read a release" }
+          if ("$($r.update_check_live)" -match 'SSL|CERTIFICATE') { throw "the .exe can't make HTTPS requests: $($r.update_check_live)" }
+          if ("$($r.update_check_live)" -match '^ERROR') { Write-Warning "live update check: $($r.update_check_live)" }
           if (-not ($r.sample[0] -contains 'notepad.exe')) { Write-Warning "foreground window wasn't Notepad: $($r.sample[0])" }
       - uses: actions/upload-artifact@v4
         with: { name: screentime-windows, path: dist/screentime.exe }
