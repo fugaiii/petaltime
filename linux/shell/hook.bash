@@ -2,7 +2,8 @@
 # Writes to a RAM-backed file in $XDG_RUNTIME_DIR; the screentime daemon saves it to disk.
 # Commands starting with a space (HISTCONTROL=ignorespace) are not logged.
 [[ $- == *i* ]] || return 0
-[[ -n $__ST_LOADED ]] && return 0
+(( BASH_VERSINFO[0] >= 5 )) || return 0   # needs $EPOCHREALTIME (bash 5.0+)
+[[ -n ${__ST_LOADED:-} ]] && return 0
 __ST_LOADED=1
 __st_dir="${XDG_RUNTIME_DIR:-/tmp/screentime-$UID}/screentime"
 mkdir -p "$__st_dir" 2>/dev/null
@@ -41,4 +42,8 @@ __st_arm() { __st_ready=1; }
 
 __st_lasthist=$(HISTTIMEFORMAT='' builtin history 1 | sed -E 's/^ *([0-9]+).*/\1/')
 trap '__st_preexec' DEBUG
-PROMPT_COMMAND=(__st_precmd "${PROMPT_COMMAND[@]}" __st_arm)
+if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+    PROMPT_COMMAND=(__st_precmd "${PROMPT_COMMAND[@]+"${PROMPT_COMMAND[@]}"}" __st_arm)
+else  # bash 5.0 runs only a plain-string PROMPT_COMMAND
+    PROMPT_COMMAND="__st_precmd; ${PROMPT_COMMAND:+$PROMPT_COMMAND; }__st_arm"
+fi

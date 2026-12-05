@@ -271,8 +271,9 @@ class LinuxPlatform(core.Platform):
     def app_name(self, ids, pid=None):
         return self.names.lookup(steam_app_of(pid), *ids)
 
-    def read_audio(self):
-        streams = [s for s in self.audio.streams() if s[0] is not None]
+    def read_audio(self, skip=None):
+        # Streams that are hidden or already logged by the browser extension aren't listened to.
+        streams = [s for s in self.audio.streams() if s[0] is not None and not (skip and skip(s[1]))]
         loud = self.audio.loud([s[0] for s in streams])
         return [(index, ids, pid, index in loud) for index, ids, pid in streams]
 
@@ -732,12 +733,13 @@ def main():
 
     session = Session(bus, tracker, platform, service)
     if session.choose():
-        GLib.timeout_add_seconds(10, session.choose)
+        GLib.timeout_add_seconds(10, session.choose)   # (returns False once a desktop is found)
 
     core.start_server(tracker)
-    GLib.timeout_add_seconds(POLL, session.poll)
-    GLib.timeout_add_seconds(core.TICK, tracker.tick)
-    GLib.timeout_add_seconds(core.FLUSH, tracker.flush)
+    tracker.start_audio()
+    GLib.timeout_add_seconds(POLL, core.safe(session.poll))
+    GLib.timeout_add_seconds(core.TICK, core.safe(tracker.tick))
+    GLib.timeout_add_seconds(core.FLUSH, core.safe(tracker.flush))
 
     loop = GLib.MainLoop()
 

@@ -94,8 +94,24 @@ def exe_path(pid):
         kernel32.CloseHandle(h)
 
 
+_exe_cache = {}
+
+
 def exe_ids(pid):
-    """['spotify.exe', 'spotify'] for a process: config files can use either."""
+    """['spotify.exe', 'spotify'] for a process: config files can use either.
+    Cached for a minute: this runs for every open window every second."""
+    now = time.monotonic()
+    hit = _exe_cache.get(pid)
+    if hit and now - hit[0] < 60:
+        return hit[1]
+    if len(_exe_cache) > 500:
+        _exe_cache.clear()
+    ids = _exe_ids(pid)
+    _exe_cache[pid] = (now, ids)
+    return ids
+
+
+def _exe_ids(pid):
     path = exe_path(pid)
     if not path:
         return []
@@ -193,7 +209,11 @@ class WindowsPlatform(core.Platform):
         self._names[key] = name
         return name
 
-    def read_audio(self):
+    def thread_init(self):
+        import comtypes
+        comtypes.CoInitialize()  # sound sessions are COM objects, read from the sound thread
+
+    def read_audio(self, skip=None):
         if not self.sound:
             return []
         from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
@@ -214,7 +234,10 @@ class WindowsPlatform(core.Platform):
             except Exception:
                 peak = None
             pid = s.ProcessId
-            out.append((f"pid{pid}", exe_ids(pid), pid, None if peak is None else peak > 0.001))
+            ids = exe_ids(pid)
+            if skip and skip(ids):
+                continue
+            out.append((f"pid{pid}", ids, pid, None if peak is None else peak > 0.001))
         return out
 
     def describe(self):
@@ -268,12 +291,8 @@ class Runner:
         self.stopping = threading.Event()
 
     def loop(self):
-        try:
-            import comtypes
-            comtypes.CoInitialize()  # sound sessions are COM objects, read from this thread
-        except Exception:
-            pass
         last_tick = last_flush = time.time()
+        last_error = None
         while not self.stopping.wait(POLL):
             try:
                 ids, pid, zoom, windows = sample()
@@ -288,7 +307,9 @@ class Runner:
                     self.tracker.flush()
                     last_flush = now
             except Exception as e:
-                log("sampling failed:", repr(e))
+                if repr(e) != last_error:   # don't fill the log with the same error every second
+                    log("sampling failed:", repr(e))
+                    last_error = repr(e)
 
     def stop(self):
         self.stopping.set()
@@ -381,7 +402,10 @@ def selftest(path):
     attempt("sample", lambda: [list(x) if isinstance(x, set) else x for x in sample()])
     attempt("idle_seconds", idle_seconds)
     attempt("locked", lambda: is_locked([]))
-    attempt("audio", lambda: [list(map(str, s)) for s in platform.read_audio()])
+    def audio():
+        platform.thread_init()
+        return [list(map(str, s)) for s in platform.read_audio()]
+    attempt("audio", audio)
     attempt("name_of_this_process", lambda: platform.app_name(exe_ids(os.getpid()), os.getpid()))
     attempt("explorer_description", lambda: file_description(os.path.join(os.environ["WINDIR"], "explorer.exe")))
     runner = Runner()
@@ -425,6 +449,7 @@ def main():
         pass
     runner = Runner()
     core.start_server(runner.tracker)
+    runner.tracker.start_audio()
     threading.Thread(target=runner.loop, daemon=True).start()
     log(f"screentime {core.VERSION} running; dashboard at {DASHBOARD}")
     if "--background" not in args:

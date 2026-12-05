@@ -232,13 +232,16 @@ $("reset").addEventListener("click", async () => {
   load();
 });
 
+let loadTicket = 0;
 async function load() {
   document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === range));
   $("reset").hidden = !RANGE_LABEL[range];
   $("reset").textContent = RANGE_LABEL[range] ? "Reset " + RANGE_LABEL[range] : "Reset";
   let d;
+  const asked = range, ticket = ++loadTicket;
   try {
-    d = await (await fetch("/api/summary?range=" + range)).json();
+    d = await (await fetch("/api/summary?range=" + asked)).json();
+    if (ticket !== loadTicket) return;   // a newer tab was clicked meanwhile
   } catch (e) {
     $("sub").textContent = "Can't reach the screentime daemon — is it running?";
     return;

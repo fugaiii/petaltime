@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import store
 
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 PORT = 7777
 TICK = 5            # seconds between samples
 GAP = 20            # a gap longer than this starts a new interval (e.g. after suspend)
@@ -108,7 +108,8 @@ class AppRules:
             mtime = 0
         if mtime == self.mtime:
             return
-        self.mtime, self.hidden, self.always, self.names = mtime, set(), {}, {}
+        self.mtime = mtime
+        hidden, always, names = set(), {}, {}   # built aside, then swapped in (other threads read these)
         section = None
         try:
             with open(self.path, encoding="utf-8") as f:
@@ -119,16 +120,17 @@ class AppRules:
                     if line.startswith("[") and line.endswith("]"):
                         section = line[1:-1].strip().lower()
                     elif section == "hidden":
-                        self.hidden.add(line.lower())
+                        hidden.add(line.lower())
                     elif section in ("always", "names"):
                         key, _, name = line.partition("=")
                         key, name = key.strip().lower(), name.strip()
                         if section == "always":
-                            self.always[key] = name or None
+                            always[key] = name or None
                         elif name:
-                            self.names[key] = name
+                            names[key] = name
         except OSError:
             pass
+        self.hidden, self.always, self.names = hidden, always, names
         log(f"app rules: {len(self.hidden)} hidden, {len(self.always)} always-count, {len(self.names)} renamed")
 
     def is_hidden(self, *ids):
@@ -152,10 +154,14 @@ class Platform:
         """Display name for an app identified by window class / app id / program name."""
         raise NotImplementedError
 
-    def read_audio(self):
+    def read_audio(self, skip=None):
         """[(stream_key, ids, pid, loud_now)] for every stream currently playing.
-        loud_now: whether it actually made sound just now (None = can't tell, counts)."""
+        loud_now: whether it actually made sound just now (None = can't tell, counts).
+        skip(ids) -> True for streams that don't need checking (hidden, or logged by the extension)."""
         return []
+
+    def thread_init(self):
+        """Called once in the background sound thread (Windows sets up COM there)."""
 
     def describe(self):
         return {}
@@ -222,24 +228,53 @@ class Tracker:
     def web_alive(self, now):
         return {f for f, (_, seen) in self.web.items() if now - seen < WEB_FRESH}
 
-    def audio_apps(self, now):
-        """(name, browser family) for every app that made sound in the last AUDIO_HOLD seconds."""
-        if now - self._audio[0] >= TICK - 1:
-            apps = set()
-            try:
-                streams = self.platform.read_audio()
-            except Exception as e:  # never let a sound-system hiccup stop tracking
-                log("reading audio failed:", e)
-                streams = []
+    def start_audio(self):
+        """Check sound in a background thread: listening to streams takes a moment, and that
+        mustn't hold up window switches, idle changes or the dashboard."""
+        threading.Thread(target=self._audio_loop, name="sound", daemon=True).start()
+
+    def _audio_loop(self):
+        try:
+            self.platform.thread_init()
+        except Exception as e:
+            log("sound thread setup failed:", e)
+        while True:
+            started = time.time()
+            self.sample_audio()
+            time.sleep(max(1.0, TICK - (time.time() - started)))
+
+    def sample_audio(self):
+        now = time.time()
+        with self.lock:
+            alive = self.web_alive(now)
+        rules = self.rules
+
+        def skip(ids):
+            return rules.is_hidden(*ids) or browser_family(*ids) in alive
+        try:
+            streams = self.platform.read_audio(skip)
+        except Exception as e:  # never let a sound-system hiccup stop tracking
+            log("reading sound failed:", repr(e))
+            streams = []
+        apps = set()
+        with self.lock:
             for key, ids, pid, loud in streams:
-                if self.rules.is_hidden(*ids):
+                if skip(ids):
                     continue
                 if loud is None or loud:
                     self.last_loud[key] = now
                 if now - self.last_loud.get(key, 0) < AUDIO_HOLD:
                     apps.add((self.name(ids, pid) or "Unknown", browser_family(*ids)))
             self.last_loud = {k: t for k, t in self.last_loud.items() if now - t < AUDIO_HOLD}
+            changed = set(self._audio[1]) != apps
             self._audio = (now, list(apps))
+            if changed:
+                self.tick()   # start/stop counting now rather than at the next tick
+
+    def audio_apps(self, now):
+        """(name, browser family) for every app that made sound in the last AUDIO_HOLD seconds."""
+        if now - self._audio[0] > 3 * TICK + 5:   # sound thread stuck: don't keep counting old results
+            return []
         return self._audio[1]
 
     # --- sampling
@@ -334,13 +369,18 @@ class Tracker:
         if not path:
             return
         tmp = path + ".ingest"
+        rows = self.read_cmd_log(tmp)   # left over if we stopped mid-save last time
         try:
             os.rename(path, tmp)
+            rows += self.read_cmd_log(tmp)
         except FileNotFoundError:
-            return
-        rows = self.read_cmd_log(tmp)
+            if not rows:
+                return
         self.db.executemany("INSERT INTO commands(start, duration, exit, cwd, cmd) VALUES (?,?,?,?,?)", rows)
-        os.unlink(tmp)
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
 
     def reset(self, rng):
         """Delete everything tracked since the start of today / this week / this month."""
@@ -458,7 +498,11 @@ def make_handler(tracker):
             # Custom header: web pages can't send it cross-origin; the extension and CLI can.
             if self.headers.get("X-Screentime") != "1":
                 return self._send(403, {"error": "forbidden"})
-            body = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536))
+            try:
+                length = max(0, min(int(self.headers.get("Content-Length") or 0), 65536))
+            except ValueError:
+                return self._send(400, {"error": "bad length"})
+            body = self.rfile.read(length)
             url = urlparse(self.path)
             if url.path == "/api/web":
                 try:
@@ -488,6 +532,17 @@ def make_handler(tracker):
                 self._send(404, {"error": "not found"})
 
     return Handler
+
+
+def safe(fn):
+    """Wrap a timer callback so one unexpected error doesn't cancel the timer for good."""
+    def run(*a):
+        try:
+            fn(*a)
+        except Exception as e:
+            log(f"{getattr(fn, '__name__', 'task')} failed:", repr(e))
+        return True
+    return run
 
 
 def start_server(tracker):

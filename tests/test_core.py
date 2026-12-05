@@ -31,7 +31,8 @@ class FakePlatform(core.Platform):
     def app_name(self, ids, pid=None):
         return ids[0].title() if ids else None
 
-    def read_audio(self):
+    def read_audio(self, skip=None):
+        self.skipped = [s for s in self.streams if skip and skip(s[1])]
         return self.streams
 
 
@@ -110,7 +111,8 @@ class TrackerTests(unittest.TestCase):
     def test_silent_streams_dont_count(self):
         t = self.tracker
         self.platform.streams = [("1", ["telegram-desktop"], 1, False), ("2", ["spotify"], 2, True)]
-        apps = dict(t.audio_apps(time.time() + 100))
+        t.sample_audio()
+        apps = dict(t.audio_apps(time.time()))
         self.assertIn("Spotify", apps)
         self.assertNotIn("Telegram-Desktop", apps)
 
@@ -118,11 +120,12 @@ class TrackerTests(unittest.TestCase):
         t = self.tracker
         self.platform.streams = [("1", ["firefox"], 1, True), ("2", ["chrome"], 2, True)]
         t.set_web(["music.example.com"], "firefox")
-        t._audio = (0, [])
+        t.sample_audio()
         keys = t.active_keys(time.time())
         self.assertIn(("web", "music.example.com"), keys)
         self.assertNotIn(("audio", "Firefox"), keys)       # covered by the extension
         self.assertIn(("audio", "Chrome"), keys)           # no extension in Chrome
+        self.assertEqual([s[0] for s in self.platform.skipped], ["1"])   # Firefox wasn't listened to
 
     def test_summary_and_min_seconds(self):
         t = self.tracker
@@ -153,6 +156,20 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(top[0]["cmd"], "make")
         self.assertEqual(top[0]["runs"], 3)
         self.assertEqual(top[0]["exit_codes"], [1])
+
+    def test_leftover_ingest_file_is_saved(self):
+        t = self.tracker
+        start = int((time.time() - 5) * 1e6)
+        with open(self.platform.cmd_log + ".ingest", "w") as f:
+            f.write(f"{start}\t1000000\t0\t/home\tleftover\n")
+        with open(self.platform.cmd_log, "w") as f:
+            f.write(f"{start}\t1000000\t0\t/home\tnew\n")
+        t.flush()
+        cmds = {c["cmd"] for c in t.summary("today")["commands"]["top"]}
+        self.assertEqual(cmds, {"leftover", "new"})
+
+    def test_timer_errors_dont_cancel_timers(self):
+        self.assertTrue(core.safe(lambda: 1 / 0)())
 
     def test_reset_today(self):
         t = self.tracker

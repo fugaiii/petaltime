@@ -17,6 +17,7 @@ import os
 import shutil
 import sys
 import unicodedata
+import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -53,13 +54,19 @@ def ansi_styles(theme=None):
 
 
 # ---------------------------------------------------------------- data
+_db = None
+
+
 def fetch(rng):
     """Live numbers from the daemon (includes the last unsaved minute); saved data if it's down."""
+    global _db
     try:
         with urllib.request.urlopen(f"{API}/api/summary?range={rng}", timeout=2) as r:
             return json.load(r), True
     except Exception:
-        return store.summarize(store.connect(), rng), False
+        if _db is None:   # (the live view asks every second: keep one connection)
+            _db = store.connect()
+        return store.summarize(_db, rng), False
 
 
 # ---------------------------------------------------------------- text helpers
@@ -256,7 +263,9 @@ def reset(rng):
         req = urllib.request.Request(f"{API}/api/reset?range={rng}", data=b"{}",
                                      method="POST", headers={"X-Screentime": "1"})
         urllib.request.urlopen(req, timeout=5).read()
-    except Exception:
+    except urllib.error.HTTPError as e:
+        sys.exit(f"screentime: the tracker refused the reset ({e.code}). Nothing deleted.")
+    except OSError:  # tracker not running: edit the saved data directly
         db = store.connect()
         with db:
             store.reset(db, since.timestamp())
