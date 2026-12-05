@@ -30,7 +30,7 @@ RANGES = ("today", "yesterday", "week", "last-week", "month", "last-month")
 TITLES = {"today": "Today", "yesterday": "Yesterday", "week": "This week", "last-week": "Last week",
           "month": "This month", "last-month": "Last month"}
 SINGLE_DAY = ("today", "yesterday")
-MIN_APP_SECONDS = 15   # apps used for less than this in a period aren't listed (still in the total)
+MIN_APP_SECONDS = 15   # apps and sites used for less than this in a period aren't listed (still in the total)
 
 
 def connect():
@@ -160,7 +160,7 @@ def summarize(db, name, top_commands=15, extra_intervals=(), extra_commands=()):
         "total": round(total),
         "buckets": buckets,
         "apps": ranked("apps", MIN_APP_SECONDS),
-        "sites": ranked("sites", 1),
+        "sites": ranked("sites", MIN_APP_SECONDS),
         "commands": {"count": len(crows), "total": round(sum(c[1] for c in crows)), "top": top},
     }
 
