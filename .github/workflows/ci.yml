@@ -64,6 +64,8 @@ jobs:
     name: Installer on ${{ matrix.image }}
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
+    # openSUSE's download servers are sometimes unreachable from GitHub; don't fail everything then.
+    continue-on-error: ${{ matrix.image == 'opensuse/tumbleweed' }}
     strategy:
       fail-fast: false
       matrix:

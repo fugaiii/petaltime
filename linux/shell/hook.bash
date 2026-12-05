@@ -45,5 +45,6 @@ trap '__st_preexec' DEBUG
 if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
     PROMPT_COMMAND=(__st_precmd "${PROMPT_COMMAND[@]+"${PROMPT_COMMAND[@]}"}" __st_arm)
 else  # bash 5.0 runs only a plain-string PROMPT_COMMAND
+    # shellcheck disable=SC2178,SC2128
     PROMPT_COMMAND="__st_precmd; ${PROMPT_COMMAND:+$PROMPT_COMMAND; }__st_arm"
 fi

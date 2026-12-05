@@ -371,7 +371,7 @@ class Tracker:
         tmp = path + ".ingest"
         rows = self.read_cmd_log(tmp)   # left over if we stopped mid-save last time
         try:
-            os.rename(path, tmp)
+            os.replace(path, tmp)   # (the leftover, if any, was read above)
             rows += self.read_cmd_log(tmp)
         except FileNotFoundError:
             if not rows:
