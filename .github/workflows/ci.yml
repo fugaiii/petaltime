@@ -104,7 +104,9 @@ jobs:
           Get-Content selftest.json
       - name: Started from the code, it moves to the background (no terminal window to close)
         run: |
-          $p = Start-Process python -ArgumentList 'src/petaltime_windows.py', '--background' -PassThru -Wait
+          # (not -Wait: that also waits for the background copy it starts)
+          $p = Start-Process python -ArgumentList 'src/petaltime_windows.py', '--background' -PassThru
+          if (-not $p.WaitForExit(30000)) { throw "python.exe didn't hand over to the background and exit" }
           Start-Sleep 10
           $st = Invoke-RestMethod http://127.0.0.1:7777/api/status
           if (-not $st.version) { throw "not running in the background" }
