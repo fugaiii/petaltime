@@ -328,12 +328,24 @@ To also delete your data, delete the folders `%LOCALAPPDATA%\screentime` and `%A
 **Linux:**
 
 ```bash
-cd ~/.local/share/screentime-app
-./uninstall.sh            # keeps your tracked data and settings
-./uninstall.sh --purge    # also deletes them
+~/.local/share/screentime-app/uninstall.sh
 ```
 
-Then delete the folder, and remove the browser extension from your browser.
+This removes **everything**, after asking you to confirm:
+- the tracker and its autostart
+- the `screentime` command
+- the shell hooks and PATH lines in `.bashrc`, `.zshrc` and fish
+- the GNOME extension
+- **all your tracked screen time and settings** (`~/.local/share/screentime`, `~/.config/screentime`)
+- the program folder itself (`~/.local/share/screentime-app`)
+
+| Option | What it does |
+|---|---|
+| `--keep-data` | Keep your tracked data and settings, for reinstalling later |
+| `--yes` | Don't ask for confirmation |
+
+Afterwards, remove the browser extension from your browser's add-ons page. System packages
+installed for Screentime (Python, PipeWire tools and so on) are left alone, since other programs use them.
 
 ---
 

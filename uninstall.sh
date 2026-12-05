@@ -1,39 +1,107 @@
 #!/usr/bin/env bash
-# Removes Screentime from this computer. Your tracked data is kept unless you add --purge.
-#   ./uninstall.sh           remove the app, keep data and settings
-#   ./uninstall.sh --purge   also delete all tracked data and your apps.conf
+# Removes Screentime from this computer completely: the tracker, the `screentime` command,
+# shell hooks, the GNOME extension, all tracked data and settings, and this folder itself.
+#
+#   ./uninstall.sh              asks first, then removes everything
+#   ./uninstall.sh --yes        don't ask
+#   ./uninstall.sh --keep-data  keep your tracked data and settings (for reinstalling later)
+#
+# Not removed: the browser extension (remove it in your browser's add-ons page) and system
+# packages such as python3-dbus (other programs may use them).
 set -uo pipefail
+
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PURGE=0; [[ ${1:-} == --purge ]] && PURGE=1
+YES=0 KEEP=0
+for a in "$@"; do
+    case "$a" in
+        -y|--yes) YES=1 ;;
+        --keep-data) KEEP=1 ;;
+        --purge) ;;   # (older option name; removing everything is now the default)
+        -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "unknown option: $a (see --help)"; exit 1 ;;
+    esac
+done
+
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+RUNTIME="${XDG_RUNTIME_DIR:-/tmp/screentime-$(id -u)}/screentime"
+UNIT="$CONF/systemd/user/screentimed.service"
+UUID="screentime@fugaiii.github.io"
 
-systemctl --user disable --now screentimed.service 2>/dev/null
-rm -f "$CONF/systemd/user/screentimed.service" "$CONF/autostart/screentimed.desktop"
-systemctl --user daemon-reload 2>/dev/null
+# Only delete the program folder if it really is a Screentime folder (never $HOME or /).
+OWN_DIR=0
+[[ -f $DIR/src/screentimed.py && -f $DIR/install.sh && $DIR != "$HOME" && $DIR != / ]] && OWN_DIR=1
+
+echo "This removes Screentime completely:"
+echo "  • the tracker and its autostart, the screentime command, shell hooks, GNOME extension"
+if [[ $KEEP == 0 ]]; then
+    echo "  • ALL your tracked screen time and settings ($DATA/screentime, $CONF/screentime)"
+fi
+[[ $OWN_DIR == 1 ]] && echo "  • this folder: $DIR"
+if [[ $YES == 0 ]]; then
+    read -r -p "Continue? [y/N] " r </dev/tty || r=""
+    [[ $r == [yY]* ]] || { echo "Nothing removed."; exit 0; }
+fi
+echo
+
+# 1. Stop the tracker (only if it's this copy's tracker).
+if [[ -f $UNIT ]] && grep -qF "$DIR/" "$UNIT"; then
+    systemctl --user disable --now screentimed.service >/dev/null 2>&1
+    rm -f "$UNIT"
+    systemctl --user daemon-reload >/dev/null 2>&1
+fi
+if [[ -f $CONF/autostart/screentimed.desktop ]] && grep -qF "$DIR/" "$CONF/autostart/screentimed.desktop"; then
+    rm -f "$CONF/autostart/screentimed.desktop"
+fi
 pkill -f "$DIR/src/screentimed.py" 2>/dev/null
 echo "✓ tracker stopped and removed from autostart"
 
-[[ $(readlink -f "$HOME/.local/bin/screentime" 2>/dev/null) == "$DIR/src/screentime_cli.py" ]] && rm -f "$HOME/.local/bin/screentime"
+# 2. Unload the KWin script from the running KWin (KDE only).
+if [[ -f $RUNTIME/kwin-script-name ]]; then
+    name=$(<"$RUNTIME/kwin-script-name")
+    busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting unloadScript s "$name" >/dev/null 2>&1 \
+        || gdbus call --session --dest org.kde.KWin --object-path /Scripting \
+               --method org.kde.kwin.Scripting.unloadScript "$name" >/dev/null 2>&1
+fi
+rm -rf "$RUNTIME"
+
+# 3. The command.
+if [[ $(readlink -f "$HOME/.local/bin/screentime" 2>/dev/null) == "$DIR/src/screentime_cli.py" ]]; then
+    rm -f "$HOME/.local/bin/screentime"
+fi
 echo "✓ screentime command removed"
 
+# 4. Shell hooks and PATH lines.
 for f in "$HOME/.bashrc" "$HOME/.zshrc"; do
-    [[ -f $f ]] && sed -i -e '/# >>> screentime >>>/,/# <<< screentime <<</d' -e '/# >>> screentime path >>>/,/# <<< screentime path <<</d' "$f"
+    [[ -f $f ]] && sed -i -e '/# >>> screentime >>>/,/# <<< screentime <<</d' \
+                          -e '/# >>> screentime path >>>/,/# <<< screentime path <<</d' "$f"
 done
 rm -f "$CONF/fish/conf.d/screentime.fish" "$CONF/fish/conf.d/screentime-path.fish"
 echo "✓ shell hooks removed (open a new terminal)"
 
-UUID="screentime@fugaiii.github.io"
+# 5. GNOME extension.
 if [[ -d $DATA/gnome-shell/extensions/$UUID ]]; then
-    gnome-extensions disable "$UUID" 2>/dev/null
-    rm -rf "$DATA/gnome-shell/extensions/$UUID"
+    gnome-extensions uninstall "$UUID" >/dev/null 2>&1 || {
+        gnome-extensions disable "$UUID" >/dev/null 2>&1
+        rm -rf "$DATA/gnome-shell/extensions/$UUID"
+    }
     echo "✓ GNOME extension removed"
 fi
 
-if [[ $PURGE == 1 ]]; then
+# 6. Data and settings.
+if [[ $KEEP == 0 ]]; then
     rm -rf "$DATA/screentime" "$CONF/screentime"
     echo "✓ tracked data and settings deleted"
 else
-    echo "  Kept your data ($DATA/screentime) and settings ($CONF/screentime). Use --purge to delete them."
+    echo "  kept your data ($DATA/screentime) and settings ($CONF/screentime)"
 fi
-echo "  Remove the browser extension from your browser's add-ons page, and delete this folder if you like."
+
+echo
+echo "Last step: remove the browser extension from your browser's add-ons page, if you added it."
+
+# 7. This folder, including this script (last: bash has already read what it needs).
+if [[ $OWN_DIR == 1 ]]; then
+    cd / && rm -rf "$DIR"
+    echo "✓ removed $DIR"
+fi
+exit 0
