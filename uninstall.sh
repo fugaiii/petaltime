@@ -18,9 +18,9 @@ echo "✓ tracker stopped and removed from autostart"
 echo "✓ screentime command removed"
 
 for f in "$HOME/.bashrc" "$HOME/.zshrc"; do
-    [[ -f $f ]] && sed -i '/# >>> screentime >>>/,/# <<< screentime <<</d' "$f"
+    [[ -f $f ]] && sed -i -e '/# >>> screentime >>>/,/# <<< screentime <<</d' -e '/# >>> screentime path >>>/,/# <<< screentime path <<</d' "$f"
 done
-rm -f "$CONF/fish/conf.d/screentime.fish"
+rm -f "$CONF/fish/conf.d/screentime.fish" "$CONF/fish/conf.d/screentime-path.fish"
 echo "✓ shell hooks removed (open a new terminal)"
 
 UUID="screentime@fugaiii.github.io"

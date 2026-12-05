@@ -134,7 +134,21 @@ mkdir -p "$BIN"
 chmod +x "$DIR/src/screentime_cli.py" "$DIR/src/screentimed.py"
 ln -sfn "$DIR/src/screentime_cli.py" "$BIN/screentime"
 ok "$BIN/screentime"
-case ":$PATH:" in *":$BIN:"*) ;; *) warn "$BIN isn't in your PATH yet. Log out and back in, or add it to your shell's startup file." ;; esac
+# Many distros only add ~/.local/bin to PATH if it existed when you logged in, so a fresh
+# install wouldn't find `screentime` until the next login. Add it to the shells' startup files.
+path_block() {  # file
+    [[ -f $1 ]] || return 0
+    sed -i '/# >>> screentime path >>>/,/# <<< screentime path <<</d' "$1"
+    # shellcheck disable=SC2016
+    printf '\n# >>> screentime path >>>\ncase ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac\n# <<< screentime path <<<\n' >> "$1"
+}
+path_block "$HOME/.bashrc"
+command -v zsh >/dev/null && { touch "$HOME/.zshrc"; path_block "$HOME/.zshrc"; }
+if command -v fish >/dev/null; then
+    mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d"
+    echo 'fish_add_path -g $HOME/.local/bin' > "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/screentime-path.fish"
+fi
+case ":$PATH:" in *":$BIN:"*) ;; *) warn "open a new terminal to use the screentime command (or run $BIN/screentime)" ;; esac
 
 CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/screentime"
 mkdir -p "$CONF_DIR"
