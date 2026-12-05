@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Runs bash/zsh/fish interactively with the screentime hook and checks what gets logged.
+# Runs bash/zsh/fish interactively with the petaltime hook and checks what gets logged.
 # Usage: tests/hooks_test.sh bash|zsh|fish
 set -euo pipefail
 SH=$1
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export XDG_RUNTIME_DIR; XDG_RUNTIME_DIR=$(mktemp -d)
-LOG=$XDG_RUNTIME_DIR/screentime/commands.log
+LOG=$XDG_RUNTIME_DIR/petaltime/commands.log
 HOME_TMP=$(mktemp -d)
 
 case $SH in

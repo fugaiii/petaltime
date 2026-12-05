@@ -1,10 +1,10 @@
 # Template: install.sh fills in @PYTHON@ and @DIR@ and installs it to ~/.config/systemd/user/
 [Unit]
-Description=Screentime tracker (focused apps, sound, Zoom, shell commands)
+Description=Petaltime tracker (focused apps, sound, Zoom, shell commands)
 After=pipewire.service
 
 [Service]
-ExecStart=@PYTHON@ @DIR@/src/screentimed.py
+ExecStart=@PYTHON@ @DIR@/src/petaltimed.py
 Restart=on-failure
 RestartSec=5
 

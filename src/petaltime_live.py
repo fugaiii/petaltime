@@ -1,11 +1,11 @@
-"""Full-screen live view for screentime: clickable tabs, refreshes every second.
-Started by running `screentime` with no arguments (or `screentime live`)."""
+"""Full-screen live view for petaltime: clickable tabs, refreshes every second.
+Started by running `petaltime` with no arguments (or `petaltime live`)."""
 import curses
 import locale
 import os
 import time
 
-import screentime_cli as cli
+import petaltime_cli as cli
 import store
 
 TABS = list(store.RANGES)           # today, yesterday, week, last-week, month, last-month
@@ -78,7 +78,7 @@ class Live:
         if time.monotonic() < self.message[1]:
             hint = " " + self.message[0]
         elif not hint and getattr(self, "update", None):
-            hint = f" ✨ Screentime {self.update['version']} is out: run `screentime update`"
+            hint = f" ✨ Petaltime {self.update['version']} is out: run `petaltime update`"
         foot = f"{hint}{more}{state}"
         self.put(h - 1, 0, foot, curses.A_DIM)
         self.put(h - 1, max(0, w - len(self.updated) - 2), self.updated, curses.A_DIM)

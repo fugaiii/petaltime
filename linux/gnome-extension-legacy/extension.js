@@ -1,10 +1,10 @@
-// Screentime for GNOME 40-44: tells the screentime daemon which window is focused and which
+// Petaltime for GNOME 40-44: tells the petaltime daemon which window is focused and which
 // windows are open. GNOME doesn't let other programs see this on Wayland, hence the extension.
 const {Gio, GLib, Shell} = imports.gi;
 
 const BUS = 'io.github.fugaiii.Screentime', PATH = '/io/github/fugaiii/Screentime';
 
-class ScreentimeExtension {
+class PetaltimeExtension {
     enable() {
         this._watched = new Map();
         this._handlers = [
@@ -63,5 +63,5 @@ class ScreentimeExtension {
 }
 
 function init() {
-    return new ScreentimeExtension();
+    return new PetaltimeExtension();
 }

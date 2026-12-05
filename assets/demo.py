@@ -6,7 +6,7 @@ import random
 import sys
 import tempfile
 
-TMP = tempfile.mkdtemp(prefix="screentime-demo-")
+TMP = tempfile.mkdtemp(prefix="petaltime-demo-")
 os.environ["XDG_DATA_HOME"] = os.environ["XDG_CONFIG_HOME"] = TMP
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 import core  # noqa: E402
@@ -54,7 +54,7 @@ class Demo(core.Platform):
 
 def main():
     if "--print" in sys.argv:
-        import screentime_cli as cli
+        import petaltime_cli as cli
         i = sys.argv.index("--print")
         rng, cols = sys.argv[i + 1], int(sys.argv[i + 2])
         cli.print_report(cli.report(store.summarize(db, rng), True, cols))

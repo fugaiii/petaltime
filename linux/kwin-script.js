@@ -1,4 +1,4 @@
-// screentime: tells the screentime daemon which window is focused, which windows are open,
+// petaltime: tells the petaltime daemon which window is focused, which windows are open,
 // and whether a Zoom meeting window is open. Loaded by the daemon at startup.
 // Works on Plasma 6 (windowList/activeWindow) and Plasma 5 (clientList/activeClient).
 const SVC = "io.github.fugaiii.Screentime", PATH = "/io/github/fugaiii/Screentime", IFACE = SVC;

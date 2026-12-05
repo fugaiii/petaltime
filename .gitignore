@@ -2,7 +2,7 @@ __pycache__/
 *.pyc
 *.bak
 # built by `make`
-linux/idle/screentime-idle
+linux/idle/petaltime-idle
 linux/idle/ext-idle-notify-v1-client-protocol.h
 linux/idle/ext-idle-notify-v1-protocol.c
 dist/

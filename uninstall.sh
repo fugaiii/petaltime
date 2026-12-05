@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Removes Screentime from this computer completely: the tracker, the `screentime` command,
+# Removes Petaltime from this computer completely: the tracker, the `petaltime` command,
 # shell hooks, the GNOME extension, all tracked data and settings, and this folder itself.
 #
 #   ./uninstall.sh              asks first, then removes everything
@@ -24,18 +24,18 @@ done
 
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
-RUNTIME="${XDG_RUNTIME_DIR:-/tmp/screentime-$(id -u)}/screentime"
-UNIT="$CONF/systemd/user/screentimed.service"
+RUNTIME="${XDG_RUNTIME_DIR:-/tmp/petaltime-$(id -u)}/petaltime"
+UNIT="$CONF/systemd/user/petaltimed.service"
 UUID="screentime@fugaiii.github.io"
 
-# Only delete the program folder if it really is a Screentime folder (never $HOME or /).
+# Only delete the program folder if it really is a Petaltime folder (never $HOME or /).
 OWN_DIR=0
-[[ -f $DIR/src/screentimed.py && -f $DIR/install.sh && $DIR != "$HOME" && $DIR != / ]] && OWN_DIR=1
+[[ -f $DIR/src/petaltimed.py && -f $DIR/install.sh && $DIR != "$HOME" && $DIR != / ]] && OWN_DIR=1
 
-echo "This removes Screentime completely:"
-echo "  • the tracker and its autostart, the screentime command, shell hooks, GNOME extension"
+echo "This removes Petaltime completely:"
+echo "  • the tracker and its autostart, the petaltime command, shell hooks, GNOME extension"
 if [[ $KEEP == 0 ]]; then
-    echo "  • ALL your tracked screen time and settings ($DATA/screentime, $CONF/screentime)"
+    echo "  • ALL your tracked screen time and settings ($DATA/petaltime, $CONF/petaltime)"
 fi
 [[ $OWN_DIR == 1 ]] && echo "  • this folder: $DIR"
 if [[ $YES == 0 ]]; then
@@ -46,14 +46,14 @@ echo
 
 # 1. Stop the tracker (only if it's this copy's tracker).
 if [[ -f $UNIT ]] && grep -qF "$DIR/" "$UNIT"; then
-    systemctl --user disable --now screentimed.service >/dev/null 2>&1
+    systemctl --user disable --now petaltimed.service >/dev/null 2>&1
     rm -f "$UNIT"
     systemctl --user daemon-reload >/dev/null 2>&1
 fi
-if [[ -f $CONF/autostart/screentimed.desktop ]] && grep -qF "$DIR/" "$CONF/autostart/screentimed.desktop"; then
-    rm -f "$CONF/autostart/screentimed.desktop"
+if [[ -f $CONF/autostart/petaltimed.desktop ]] && grep -qF "$DIR/" "$CONF/autostart/petaltimed.desktop"; then
+    rm -f "$CONF/autostart/petaltimed.desktop"
 fi
-pkill -f "$DIR/src/screentimed.py" 2>/dev/null
+pkill -f "$DIR/src/petaltimed.py" 2>/dev/null
 echo "✓ tracker stopped and removed from autostart"
 
 # 2. Unload the KWin script from the running KWin (KDE only).
@@ -64,19 +64,25 @@ if [[ -f $RUNTIME/kwin-script-name ]]; then
                --method org.kde.kwin.Scripting.unloadScript "$name" >/dev/null 2>&1
 fi
 rm -rf "$RUNTIME"
+[[ -L ${RUNTIME%/*}/screentime ]] && rm -f "${RUNTIME%/*}/screentime"   # (left from the move from Screentime)
 
-# 3. The command.
-if [[ $(readlink -f "$HOME/.local/bin/screentime" 2>/dev/null) == "$DIR/src/screentime_cli.py" ]]; then
-    rm -f "$HOME/.local/bin/screentime"
-fi
-echo "✓ screentime command removed"
+# 3. The commands (petaltime, petal, and the old name screentime).
+for c in petaltime petal screentime; do
+    if [[ $(readlink -f "$HOME/.local/bin/$c" 2>/dev/null) == "$DIR/src/petaltime_cli.py" ]]; then
+        rm -f "$HOME/.local/bin/$c"
+    fi
+done
+echo "✓ petaltime command removed"
 
 # 4. Shell hooks and PATH lines.
 for f in "$HOME/.bashrc" "$HOME/.zshrc"; do
-    [[ -f $f ]] && sed -i -e '/# >>> screentime >>>/,/# <<< screentime <<</d' \
+    [[ -f $f ]] && sed -i -e '/# >>> petaltime >>>/,/# <<< petaltime <<</d' \
+                          -e '/# >>> petaltime path >>>/,/# <<< petaltime path <<</d' \
+                          -e '/# >>> screentime >>>/,/# <<< screentime <<</d' \
                           -e '/# >>> screentime path >>>/,/# <<< screentime path <<</d' "$f"
 done
-rm -f "$CONF/fish/conf.d/screentime.fish" "$CONF/fish/conf.d/screentime-path.fish"
+rm -f "$CONF/fish/conf.d/petaltime.fish" "$CONF/fish/conf.d/petaltime-path.fish" \
+      "$CONF/fish/conf.d/screentime.fish" "$CONF/fish/conf.d/screentime-path.fish"
 echo "✓ shell hooks removed (open a new terminal)"
 
 # 5. GNOME extension.
@@ -91,17 +97,17 @@ fi
 # The extension copy the installer put in Downloads (only if it's still the same file).
 DL=$(xdg-user-dir DOWNLOAD 2>/dev/null || true)
 [[ -n $DL && $DL != "$HOME" ]] || DL="$HOME/Downloads"
-if [[ -f $DL/screentime-firefox.xpi && -f $DIR/dist/screentime-firefox.xpi ]] \
-   && cmp -s "$DL/screentime-firefox.xpi" "$DIR/dist/screentime-firefox.xpi"; then
-    rm -f "$DL/screentime-firefox.xpi"
+if [[ -f $DL/petaltime-firefox.xpi && -f $DIR/dist/petaltime-firefox.xpi ]] \
+   && cmp -s "$DL/petaltime-firefox.xpi" "$DIR/dist/petaltime-firefox.xpi"; then
+    rm -f "$DL/petaltime-firefox.xpi"
 fi
 
 # 6. Data and settings.
 if [[ $KEEP == 0 ]]; then
-    rm -rf "$DATA/screentime" "$CONF/screentime"
+    rm -rf "$DATA/petaltime" "$CONF/petaltime"
     echo "✓ tracked data and settings deleted"
 else
-    echo "  kept your data ($DATA/screentime) and settings ($CONF/screentime)"
+    echo "  kept your data ($DATA/petaltime) and settings ($CONF/petaltime)"
 fi
 
 echo

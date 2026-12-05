@@ -1,11 +1,11 @@
-# screentime: log how long each interactive zsh command runs.
-# Writes to a RAM-backed file in $XDG_RUNTIME_DIR; the screentime daemon saves it to disk.
+# petaltime: log how long each interactive zsh command runs.
+# Writes to a RAM-backed file in $XDG_RUNTIME_DIR; the petaltime daemon saves it to disk.
 # Commands starting with a space are not logged.
 [[ -o interactive ]] || return 0
 (( ${+__ST_LOADED} )) && return 0
 typeset -g __ST_LOADED=1
 zmodload zsh/datetime 2>/dev/null || return 0
-typeset -g __st_log="${XDG_RUNTIME_DIR:-/tmp/screentime-$UID}/screentime/commands.log"
+typeset -g __st_log="${XDG_RUNTIME_DIR:-/tmp/petaltime-$UID}/petaltime/commands.log"
 mkdir -p "${__st_log:h}" 2>/dev/null
 typeset -g __st_start="" __st_cmd=""
 

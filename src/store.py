@@ -1,15 +1,36 @@
-"""Shared storage + reporting for screentime (used by the daemon and the CLI)."""
+"""Shared storage + reporting for petaltime (used by the daemon and the CLI)."""
 import datetime as dt
 import os
 import sqlite3
 
 if os.name == "nt":
-    DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "screentime")
-    CONFIG_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "screentime")
+    DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "petaltime")
+    CONFIG_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "petaltime")
 else:
-    DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "screentime")
-    CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "screentime")
-DB_PATH = os.path.join(DATA_DIR, "screentime.db")
+    DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "petaltime")
+    CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "petaltime")
+DB_PATH = os.path.join(DATA_DIR, "petaltime.db")
+
+
+def migrate_from_screentime():
+    """Petaltime used to be called Screentime: move its data and settings over (once)."""
+    for new in (DATA_DIR, CONFIG_DIR):
+        old = os.path.join(os.path.dirname(new), "screentime")
+        if os.path.isdir(old) and not os.path.islink(old) and not os.path.exists(new):
+            try:
+                os.rename(old, new)
+            except OSError:
+                pass
+    for suffix in ("", "-wal", "-shm"):
+        old = os.path.join(DATA_DIR, "screentime.db" + suffix)
+        if os.path.exists(old) and not os.path.exists(DB_PATH + suffix):
+            try:
+                os.rename(old, DB_PATH + suffix)
+            except OSError:
+                pass
+
+
+migrate_from_screentime()
 CONFIG_PATH = os.path.join(CONFIG_DIR, "apps.conf")
 
 SCHEMA = """

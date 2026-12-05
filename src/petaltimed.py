@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""screentimed (Linux): tracks focused apps, apps and websites playing sound, Zoom meetings and
+"""petaltimed (Linux): tracks focused apps, apps and websites playing sound, Zoom meetings and
 shell command timings, and serves the dashboard on http://127.0.0.1:7777.
 
 Works out which desktop it's running under and picks a way to see the focused window:
   KDE Plasma (Wayland or X11)  KWin script, loaded automatically
-  GNOME (Wayland or X11)       the screentime GNOME Shell extension (install.sh installs it)
+  GNOME (Wayland or X11)       the petaltime GNOME Shell extension (install.sh installs it)
   Sway / Hyprland / niri       their window-manager IPC
   other X11 desktops           X11 window properties (Xfce, Cinnamon, MATE, LXQt, i3, ...)
-Set SCREENTIME_FOCUS=kwin|gnome|sway|hyprland|niri|x11|none to override."""
+Set PETALTIME_FOCUS=kwin|gnome|sway|hyprland|niri|x11|none to override."""
 import ctypes
 import ctypes.util
 import glob
@@ -32,12 +32,12 @@ try:
     from dbus.mainloop.glib import DBusGMainLoop
     from gi.repository import GLib
 except ImportError as e:  # pragma: no cover
-    sys.exit(f"screentimed: missing Python module ({e.name}). Run ./install.sh to install dependencies.")
+    sys.exit(f"petaltimed: missing Python module ({e.name}). Run ./install.sh to install dependencies.")
 
 ROOT = os.path.dirname(HERE)
 KWIN_SCRIPT = os.path.join(ROOT, "linux", "kwin-script.js")
-IDLE_BIN = os.path.join(ROOT, "linux", "idle", "screentime-idle")
-RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/screentime-{os.getuid()}", "screentime")
+IDLE_BIN = os.path.join(ROOT, "linux", "idle", "petaltime-idle")
+RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/petaltime-{os.getuid()}", "petaltime")
 CMD_LOG = os.path.join(RUNTIME, "commands.log")
 BUS_NAME = "io.github.fugaiii.Screentime"
 BUS_PATH = "/io/github/fugaiii/Screentime"
@@ -262,7 +262,7 @@ class LinuxPlatform(core.Platform):
     name = "linux"
     commands_supported = True
     cmd_log = CMD_LOG
-    update_how = "Run `screentime update` in a terminal, or click Update now in the notification."
+    update_how = "Run `petaltime update` in a terminal, or click Update now in the notification."
 
     def __init__(self):
         self.names = Names()
@@ -354,7 +354,7 @@ def load_kwin_script(bus):
     name_file = os.path.join(RUNTIME, "kwin-script-name")
     try:
         scripting = dbus.Interface(bus.get_object("org.kde.KWin", "/Scripting"), "org.kde.kwin.Scripting")
-        old_names = {"screentime"}
+        old_names = {"petaltime", "screentime"}
         try:
             with open(name_file) as f:
                 old_names.add(f.read().strip())
@@ -363,7 +363,7 @@ def load_kwin_script(bus):
         for old in old_names:
             if old and scripting.isScriptLoaded(old):
                 scripting.unloadScript(old)
-        name = f"screentime-{os.getpid()}-{int(time.time())}"
+        name = f"petaltime-{os.getpid()}-{int(time.time())}"
         sid = int(scripting.loadScript(KWIN_SCRIPT, name, signature="ss"))
         with open(name_file, "w") as f:
             f.write(name)
@@ -608,7 +608,7 @@ class Session:
             return False  # done; stop retrying
         refresh_session_env(self.bus)
         env = os.environ
-        wanted = env.get("SCREENTIME_FOCUS", "").lower()
+        wanted = (env.get("PETALTIME_FOCUS") or env.get("SCREENTIME_FOCUS") or "").lower()
         desktop = (env.get("XDG_CURRENT_DESKTOP", "") + ":" + env.get("XDG_SESSION_DESKTOP", "")).lower()
         wayland = bool(env.get("WAYLAND_DISPLAY")) or env.get("XDG_SESSION_TYPE") == "wayland"
         try:
@@ -737,7 +737,7 @@ class Notifier:
                 self.actions[int(nid)] = {key: cb for key, _, cb in actions}
         try:
             obj = self.bus.get_object("org.freedesktop.Notifications", self.PATH)
-            obj.Notify("Screentime", dbus.UInt32(0), icon if os.path.exists(icon) else "", summary, body,
+            obj.Notify("Petaltime", dbus.UInt32(0), icon if os.path.exists(icon) else "", summary, body,
                        dbus.Array(flat, signature="s"), {"urgency": dbus.Byte(1)}, dbus.Int32(-1),
                        dbus_interface="org.freedesktop.Notifications",
                        reply_handler=sent, error_handler=lambda e: log("notification failed:", e))
@@ -760,10 +760,10 @@ def is_git_install():
 
 
 def run_update_in_background():
-    """`screentime update --auto`, outside this service: the installer restarts the service."""
-    cmd = [sys.executable, os.path.join(HERE, "screentime_cli.py"), "update", "--auto"]
+    """`petaltime update --auto`, outside this service: the installer restarts the service."""
+    cmd = [sys.executable, os.path.join(HERE, "petaltime_cli.py"), "update", "--auto"]
     if shutil.which("systemd-run"):
-        cmd = ["systemd-run", "--user", "--collect", "--quiet", "--unit", f"screentime-update-{int(time.time())}"] + cmd
+        cmd = ["systemd-run", "--user", "--collect", "--quiet", "--unit", f"petaltime-update-{int(time.time())}"] + cmd
     try:
         subprocess.Popen(cmd, start_new_session=True, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -789,8 +789,8 @@ def setup_updates(bus, tracker):
         body = f"Version {found['version']} is out (you have {core.VERSION})."
         if is_git_install():
             actions.insert(1, ("update", "Update now", run_update_in_background))
-            body += " Click Update now, or run `screentime update` in a terminal."
-        GLib.idle_add(notifier.send, "Screentime update available", body, actions)
+            body += " Click Update now, or run `petaltime update` in a terminal."
+        GLib.idle_add(notifier.send, "Petaltime update available", body, actions)
 
     core.start_update_checks(tracker, announce)
 
@@ -800,7 +800,7 @@ def setup_updates(bus, tracker):
             old = f.read().strip()
         os.unlink(UPDATED_MARKER)
         if old and old != core.VERSION:
-            GLib.timeout_add_seconds(3, notifier.send, "Screentime updated",
+            GLib.timeout_add_seconds(3, notifier.send, "Petaltime updated",
                                      f"Updated from {old} to {core.VERSION}. Your data and settings are unchanged.")
     except OSError:
         pass
@@ -808,11 +808,11 @@ def setup_updates(bus, tracker):
 
 def main():
     if "--version" in sys.argv:
-        print("screentimed", core.VERSION)
+        print("petaltimed", core.VERSION)
         return
     os.makedirs(RUNTIME, exist_ok=True)
     if core.port_in_use():
-        sys.exit(f"screentimed: port {core.PORT} is already in use (is screentimed already running?)")
+        sys.exit(f"petaltimed: port {core.PORT} is already in use (is petaltimed already running?)")
     DBusGMainLoop(set_as_default=True)
     bus = dbus.SessionBus()
     try:
@@ -825,7 +825,7 @@ def main():
     try:
         bus_name = dbus.service.BusName(BUS_NAME, bus, do_not_queue=True)  # noqa: F841
     except dbus.NameExistsException:
-        sys.exit("screentimed: already running")
+        sys.exit("petaltimed: already running")
     service = Service(bus, tracker, platform)
     watch_lock(bus, system_bus, tracker)
 
@@ -850,7 +850,7 @@ def main():
 
     add_signal(signal.SIGTERM, stop)
     add_signal(signal.SIGINT, stop)
-    log(f"screentimed {core.VERSION} running; dashboard at http://127.0.0.1:{core.PORT}")
+    log(f"petaltimed {core.VERSION} running; dashboard at http://127.0.0.1:{core.PORT}")
     loop.run()
 
 

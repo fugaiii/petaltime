@@ -1,4 +1,4 @@
-/* screentime-idle: prints "idle" / "active" when the user has had no
+/* petaltime-idle: prints "idle" / "active" when the user has had no
  * keyboard/mouse input for N seconds (default 300). Uses the Wayland
  * ext-idle-notify-v1 protocol, which KWin supports. */
 #include <stdio.h>
@@ -30,18 +30,18 @@ static const struct ext_idle_notification_v1_listener idle_listener = { on_idled
 int main(int argc, char **argv) {
     uint32_t ms = (argc > 1 ? (uint32_t)atoi(argv[1]) : 300) * 1000;
     struct wl_display *dpy = wl_display_connect(NULL);
-    if (!dpy) { fprintf(stderr, "screentime-idle: cannot connect to Wayland\n"); return 1; }
+    if (!dpy) { fprintf(stderr, "petaltime-idle: cannot connect to Wayland\n"); return 1; }
     struct wl_registry *reg = wl_display_get_registry(dpy);
     wl_registry_add_listener(reg, &reg_listener, NULL);
     wl_display_roundtrip(dpy);
-    if (!seat || !notifier) { fprintf(stderr, "screentime-idle: compositor lacks ext-idle-notify-v1\n"); return 1; }
+    if (!seat || !notifier) { fprintf(stderr, "petaltime-idle: compositor lacks ext-idle-notify-v1\n"); return 1; }
     /* v2 "input idle" ignores idle inhibitors (e.g. a video keeping the screen on),
      * so it reflects real keyboard/mouse activity. */
     struct ext_idle_notification_v1 *n = notifier_ver >= 2
         ? ext_idle_notifier_v1_get_input_idle_notification(notifier, ms, seat)
         : ext_idle_notifier_v1_get_idle_notification(notifier, ms, seat);
     ext_idle_notification_v1_add_listener(n, &idle_listener, NULL);
-    fprintf(stderr, "screentime-idle: using ext-idle-notify v%u, timeout %us\n", notifier_ver, ms / 1000);
+    fprintf(stderr, "petaltime-idle: using ext-idle-notify v%u, timeout %us\n", notifier_ver, ms / 1000);
     while (wl_display_dispatch(dpy) != -1) {}
     return 0;
 }

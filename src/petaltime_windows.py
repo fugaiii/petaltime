@@ -1,9 +1,9 @@
-"""Screentime for Windows: a tray app that tracks the focused app, apps and websites playing
+"""Petaltime for Windows: a tray app that tracks the focused app, apps and websites playing
 sound, and Zoom meetings, and shows everything on the dashboard at http://127.0.0.1:7777.
 
-    screentime.exe              start (or, if already running, just open the dashboard)
-    screentime.exe --background start without opening the dashboard (used at Windows sign-in)
-    screentime.exe --selftest F check that tracking works and write a report to file F
+    petaltime.exe              start (or, if already running, just open the dashboard)
+    petaltime.exe --background start without opening the dashboard (used at Windows sign-in)
+    petaltime.exe --selftest F check that tracking works and write a report to file F
 """
 import ctypes
 import json
@@ -28,7 +28,7 @@ dwmapi = ctypes.WinDLL("dwmapi")
 DASHBOARD = f"http://127.0.0.1:{core.PORT}"
 POLL = 1
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-APP_NAME = "Screentime"
+APP_NAME = "Petaltime"
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 DWMWA_CLOAKED = 14
 ZOOM_MEETING_CLASSES = {"confmultitabcontentwndclass", "zpcontentviewwndclass"}
@@ -350,6 +350,18 @@ def set_autostart(on):
                 pass
 
 
+def migrate_old_autostart():
+    """Petaltime used to be called Screentime: carry 'Start with Windows' over to the new name."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_ALL_ACCESS) as k:
+            winreg.QueryValueEx(k, "Screentime")
+            winreg.DeleteValue(k, "Screentime")
+    except OSError:
+        return
+    set_autostart(True)
+
+
 def first_run_setup():
     """On the very first start, turn on 'Start with Windows' (can be turned off from the tray)."""
     marker = os.path.join(store.DATA_DIR, ".installed")
@@ -405,16 +417,16 @@ def run_tray(runner):
         pystray.MenuItem("Start with Windows", toggle_autostart, checked=lambda _: autostart_enabled()),
         pystray.MenuItem("Check for updates", toggle_updates, checked=lambda _: core.updates_enabled()),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Quit Screentime", quit_app),
+        pystray.MenuItem("Quit Petaltime", quit_app),
     )
-    icon = pystray.Icon(APP_NAME, image, "Screentime", menu)
+    icon = pystray.Icon(APP_NAME, image, "Petaltime", menu)
 
     def on_new(found):
         icon.update_menu()
         try:
             icon.notify(f"Version {found['version']} is out (you have {core.VERSION}). "
-                        "Right-click the Screentime tray icon → Download update.",
-                        "Screentime update available")
+                        "Right-click the Petaltime tray icon → Download update.",
+                        "Petaltime update available")
         except Exception as e:
             log("could not show the update notification:", repr(e))
 
@@ -441,7 +453,7 @@ def selftest(path):
     attempt("audio", audio)
     attempt("name_of_this_process", lambda: platform.app_name(exe_ids(os.getpid()), os.getpid()))
     attempt("update_check", lambda: core.newer_release(
-        {"tag_name": "v999.0.0", "html_url": "https://github.com/fugaiii/screentime/releases/tag/v999.0.0"}))
+        {"tag_name": "v999.0.0", "html_url": "https://github.com/fugaiii/petaltime/releases/tag/v999.0.0"}))
     attempt("update_check_live", core.check_for_update)   # (None: this is the newest version)
     attempt("explorer_description", lambda: file_description(os.path.join(os.environ["WINDIR"], "explorer.exe")))
     runner = Runner()
@@ -462,12 +474,35 @@ def selftest(path):
         json.dump(report, f, indent=2, default=str)
 
 
+def relaunch_hidden(args):
+    """Started from the source code with python.exe (e.g. double-clicked), which opens a terminal
+    window that would stop the tracker when closed. Start again with pythonw.exe, which has no
+    window, and let this one exit. Returns False if that isn't possible."""
+    exe = os.path.basename(sys.executable).lower()
+    if getattr(sys, "frozen", False) or exe != "python.exe" or "--console" in args:
+        return False
+    pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    if not os.path.exists(pythonw):
+        return False
+    import subprocess
+    try:
+        subprocess.Popen([pythonw, os.path.abspath(__file__), *args],
+                         creationflags=0x00000008 | 0x00000200,   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+                         close_fds=True)
+    except OSError:
+        return False
+    print("Started in the background (look for the icon next to the clock). You can close this window.")
+    return True
+
+
 def main():
     args = sys.argv[1:]
     if "--selftest" in args:
         return selftest(args[args.index("--selftest") + 1])
     if "--version" in args:
-        print("screentime", core.VERSION)
+        print("petaltime", core.VERSION)
+        return
+    if relaunch_hidden(args):
         return
     if core.port_in_use():
         # Already running: just show the dashboard.
@@ -476,7 +511,11 @@ def main():
         return
     os.makedirs(store.DATA_DIR, exist_ok=True)
     if getattr(sys, "frozen", False) or not sys.stderr:
-        core.log_to_file(os.path.join(store.DATA_DIR, "screentime.log"))
+        core.log_to_file(os.path.join(store.DATA_DIR, "petaltime.log"))
+    try:
+        migrate_old_autostart()
+    except OSError as e:
+        log("could not move 'Start with Windows' from Screentime:", e)
     first_run_setup()
     try:  # keep "Start with Windows" pointing at this .exe (e.g. after downloading a new version)
         if autostart_enabled():
@@ -487,7 +526,7 @@ def main():
     core.start_server(runner.tracker)
     runner.tracker.start_audio()
     threading.Thread(target=runner.loop, daemon=True).start()
-    log(f"screentime {core.VERSION} running; dashboard at {DASHBOARD}")
+    log(f"petaltime {core.VERSION} running; dashboard at {DASHBOARD}")
     if "--background" not in args:
         webbrowser.open(DASHBOARD)
     run_tray(runner)

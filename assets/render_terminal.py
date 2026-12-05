@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 rng, cols, out = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import demo  # noqa: E402  (fills a temporary database with made-up data)
-import screentime_cli as cli  # noqa: E402
+import petaltime_cli as cli  # noqa: E402
 import store  # noqa: E402
 
 FONT = "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-{}.ttf"

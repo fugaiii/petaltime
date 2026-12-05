@@ -1,5 +1,5 @@
 """Draws the app icon (needs Pillow; only used when the icon changes).
-Writes assets/icon.png, extension/icon.png and windows/screentime.ico."""
+Writes assets/icon.png, extension/icon.png and windows/petaltime.ico."""
 import math
 import os
 
@@ -21,4 +21,4 @@ d.ellipse([c - 44, c - 44, c + 44, c + 44], fill=WHITE)
 
 img.resize((512, 512), Image.LANCZOS).save(os.path.join(ROOT, "assets", "icon.png"))
 img.resize((128, 128), Image.LANCZOS).save(os.path.join(ROOT, "extension", "icon.png"))
-img.save(os.path.join(ROOT, "windows", "screentime.ico"), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+img.save(os.path.join(ROOT, "windows", "petaltime.ico"), sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])

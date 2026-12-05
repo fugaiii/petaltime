@@ -1,11 +1,11 @@
-# screentime: log how long each interactive fish command runs.
-# Writes to a RAM-backed file in $XDG_RUNTIME_DIR; the screentime daemon saves it to disk.
+# petaltime: log how long each interactive fish command runs.
+# Writes to a RAM-backed file in $XDG_RUNTIME_DIR; the petaltime daemon saves it to disk.
 # Commands starting with a space are not logged.
 status is-interactive; or exit 0
 set -q __st_loaded; and exit 0
 set -g __st_loaded 1
-set -l __st_base (set -q XDG_RUNTIME_DIR; and echo $XDG_RUNTIME_DIR; or echo /tmp/screentime-(id -u))
-set -g __st_log $__st_base/screentime/commands.log
+set -l __st_base (set -q XDG_RUNTIME_DIR; and echo $XDG_RUNTIME_DIR; or echo /tmp/petaltime-(id -u))
+set -g __st_log $__st_base/petaltime/commands.log
 mkdir -p (dirname $__st_log) 2>/dev/null
 
 function __st_postexec --on-event fish_postexec

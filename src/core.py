@@ -1,7 +1,7 @@
-"""Platform-independent parts of the screentime daemon: app rules, the tracker that turns
+"""Platform-independent parts of the petaltime daemon: app rules, the tracker that turns
 "what's happening right now" into time intervals, and the local web server.
 
-Each platform (screentimed.py for Linux, screentime_windows.py for Windows) supplies a
+Each platform (petaltimed.py for Linux, petaltime_windows.py for Windows) supplies a
 `Platform` object that knows how to name apps and which apps are playing sound."""
 import json
 import os
@@ -14,8 +14,8 @@ from urllib.parse import parse_qs, urlparse
 
 import store
 
-VERSION = "2.3.0"
-RELEASES_API = "https://api.github.com/repos/fugaiii/screentime/releases/latest"
+VERSION = "3.0.0"
+RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 PORT = 7777
 TICK = 5            # seconds between samples
 GAP = 20            # a gap longer than this starts a new interval (e.g. after suspend)
@@ -439,7 +439,7 @@ def make_handler(tracker):
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *a):
-            if os.environ.get("SCREENTIME_DEBUG"):
+            if (os.environ.get("PETALTIME_DEBUG") or os.environ.get("SCREENTIME_DEBUG")):
                 log(self.command, self.path, "Host=" + str(self.headers.get("Host")),
                     "Origin=" + str(self.headers.get("Origin")), fmt % a)
 
@@ -561,16 +561,16 @@ def newer_release(release, current=VERSION):
         return None
     url = str(release.get("html_url", ""))
     if not url.startswith("https://github.com/"):
-        url = "https://github.com/fugaiii/screentime/releases/latest"
+        url = "https://github.com/fugaiii/petaltime/releases/latest"
     return {"version": ".".join(map(str, new)), "url": url}
 
 
 def check_for_update():
     """Ask GitHub for the newest release. Sends nothing but a normal request with
-    'Screentime/<version>' as the user agent. Returns {"version", "url"} or None."""
+    'Petaltime/<version>' as the user agent. Returns {"version", "url"} or None."""
     import urllib.request
     req = urllib.request.Request(RELEASES_API, headers={
-        "User-Agent": f"Screentime/{VERSION}", "Accept": "application/vnd.github+json"})
+        "User-Agent": f"Petaltime/{VERSION}", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=15) as r:
         return newer_release(json.load(r))
 

@@ -9,14 +9,14 @@ import time
 import unittest
 import urllib.request
 
-TMP = tempfile.mkdtemp(prefix="screentime-test-")
+TMP = tempfile.mkdtemp(prefix="petaltime-test-")
 os.environ["XDG_DATA_HOME"] = os.path.join(TMP, "data")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(TMP, "config")
 os.environ["LOCALAPPDATA"] = os.environ["APPDATA"] = TMP
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
 import core  # noqa: E402
-import screentime_cli as cli  # noqa: E402
+import petaltime_cli as cli  # noqa: E402
 import store  # noqa: E402
 
 
@@ -180,7 +180,7 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(store.clean_text("echo 👩\u200d💻\u0000"), "echo 👩\u200d💻")
 
     def test_update_check(self):
-        rel = {"tag_name": "v2.10.0", "html_url": "https://github.com/fugaiii/screentime/releases/tag/v2.10.0"}
+        rel = {"tag_name": "v2.10.0", "html_url": "https://github.com/fugaiii/petaltime/releases/tag/v2.10.0"}
         self.assertEqual(core.newer_release(rel, "2.9.9"), {"version": "2.10.0", "url": rel["html_url"]})
         self.assertIsNone(core.newer_release(rel, "2.10.0"))                       # same version
         self.assertIsNone(core.newer_release(rel, "3.0.0"))                        # older
@@ -251,7 +251,7 @@ class ServerTests(unittest.TestCase):
     def test_dashboard_and_summary(self):
         code, body = self.req("/")
         self.assertEqual(code, 200)
-        self.assertIn(b"Screen time", body)
+        self.assertIn(b"<h1>Petaltime</h1>", body)
         code, body = self.req("/api/summary?range=week")
         self.assertEqual(json.loads(body)["range"], "week")
 

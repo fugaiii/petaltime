@@ -85,7 +85,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: ./install.sh --deps-only --yes
       - run: make
-      - run: python3 src/screentimed.py --version
+      - run: python3 src/petaltimed.py --version
       - run: python3 -m unittest discover -s tests
 
   windows:
@@ -100,13 +100,22 @@ jobs:
       - name: Self-test from source
         run: |
           Start-Process notepad; Start-Sleep 2
-          python src/screentime_windows.py --selftest selftest.json
+          python src/petaltime_windows.py --selftest selftest.json
           Get-Content selftest.json
-      - name: Build screentime.exe
+      - name: Started from the code, it moves to the background (no terminal window to close)
+        run: |
+          $p = Start-Process python -ArgumentList 'src/petaltime_windows.py', '--background' -PassThru -Wait
+          Start-Sleep 10
+          $st = Invoke-RestMethod http://127.0.0.1:7777/api/status
+          if (-not $st.version) { throw "not running in the background" }
+          if (-not (Get-Process pythonw -ErrorAction SilentlyContinue)) { throw "not running under pythonw" }
+          Get-Process pythonw | Stop-Process -Force
+          Start-Sleep 2
+      - name: Build petaltime.exe
         run: windows/build.ps1
       - name: Self-test the .exe
         run: |
-          Start-Process dist/screentime.exe -ArgumentList '--selftest', "$PWD\exe-selftest.json" -Wait
+          Start-Process dist/petaltime.exe -ArgumentList '--selftest', "$PWD\exe-selftest.json" -Wait
           Get-Content exe-selftest.json
           $r = Get-Content exe-selftest.json | ConvertFrom-Json
           if ($r.dashboard_bytes -lt 1000) { throw "dashboard not served" }
@@ -116,4 +125,4 @@ jobs:
           if ("$($r.update_check_live)" -match '^ERROR') { Write-Warning "live update check: $($r.update_check_live)" }
           if (-not ($r.sample[0] -contains 'notepad.exe')) { Write-Warning "foreground window wasn't Notepad: $($r.sample[0])" }
       - uses: actions/upload-artifact@v4
-        with: { name: screentime-windows, path: dist/screentime.exe }
+        with: { name: petaltime-windows, path: dist/petaltime.exe }

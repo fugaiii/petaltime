@@ -1,11 +1,11 @@
-# screentime: log how long each interactive bash command runs.
-# Writes to a RAM-backed file in $XDG_RUNTIME_DIR; the screentime daemon saves it to disk.
+# petaltime: log how long each interactive bash command runs.
+# Writes to a RAM-backed file in $XDG_RUNTIME_DIR; the petaltime daemon saves it to disk.
 # Commands starting with a space (HISTCONTROL=ignorespace) are not logged.
 [[ $- == *i* ]] || return 0
 (( BASH_VERSINFO[0] >= 5 )) || return 0   # needs $EPOCHREALTIME (bash 5.0+)
 [[ -n ${__ST_LOADED:-} ]] && return 0
 __ST_LOADED=1
-__st_dir="${XDG_RUNTIME_DIR:-/tmp/screentime-$UID}/screentime"
+__st_dir="${XDG_RUNTIME_DIR:-/tmp/petaltime-$UID}/petaltime"
 mkdir -p "$__st_dir" 2>/dev/null
 __st_log="$__st_dir/commands.log"
 __st_ready=0 __st_running=0 __st_start=0 __st_first="" __st_lasthist=""

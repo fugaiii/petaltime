@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Usage: screentime [COMMAND]
+"""Usage: petaltime [COMMAND]
 
-  screentime                  live full-screen view (clickable tabs, updates every second)
-  screentime today            print a report (also: yesterday, week, last-week, month, last-month)
-  screentime status           what is being tracked right now, and how
-  screentime color [C1 [C2]]  show or change the colours (terminal and dashboard)
-  screentime dashboard        open the web dashboard (http://127.0.0.1:7777)
-  screentime reset RANGE      delete tracked time for today, week or month
-  screentime update           update to the newest version (keeps your data)
-  screentime updates on|off   turn the twice-a-day check for new versions on or off
-  screentime --version        show the version
-  screentime --help           show this help
+  petaltime                  live full-screen view (clickable tabs, updates every second)
+  petaltime today            print a report (also: yesterday, week, last-week, month, last-month)
+  petaltime status           what is being tracked right now, and how
+  petaltime color [C1 [C2]]  show or change the colours (terminal and dashboard)
+  petaltime dashboard        open the web dashboard (http://127.0.0.1:7777)
+  petaltime reset RANGE      delete tracked time for today, week or month
+  petaltime update           update to the newest version (keeps your data)
+  petaltime updates on|off   turn the twice-a-day check for new versions on or off
+  petaltime --version        show the version
+  petaltime --help           show this help
 
 Data is kept for this month and last month; anything older is deleted automatically."""
 import datetime as dt
@@ -31,7 +31,7 @@ TIME_W = 10          # width of the "Time spent" column
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 # Styles used in report lines: ANSI codes for printed output (the live view maps them to curses
-# colours). "head" uses the theme's main colour, "bold" its accent; see `screentime color`.
+# colours). "head" uses the theme's main colour, "bold" its accent; see `petaltime color`.
 TRUECOLOR = os.environ.get("COLORTERM", "").lower() in ("truecolor", "24bit")
 
 
@@ -184,7 +184,7 @@ def report(d, live=True, cols=None, max_cmd=None):
     daily = rng not in store.SINGLE_DAY
     lines = []
 
-    title = [(f"Screen time — {d['title']}", "bold")]
+    title = [(f"Petaltime — {d['title']}", "bold")]
     if not live:
         title.append(("  (daemon not running — showing saved data)", "dim"))
     lines.append(title)
@@ -252,7 +252,7 @@ def print_report(lines, theme=None):
 # ---------------------------------------------------------------- commands
 def reset(rng):
     if rng not in ("today", "week", "month"):
-        sys.exit("screentime: reset takes today, week or month")
+        sys.exit("petaltime: reset takes today, week or month")
     since = store.range_bounds(rng)[0]
     label = {"today": "today", "week": "this week", "month": "this month"}[rng]
     answer = input(f"Delete all screen time and commands for {label} "
@@ -266,7 +266,7 @@ def reset(rng):
                                      method="POST", headers={"X-Screentime": "1"})
         urllib.request.urlopen(req, timeout=5).read()
     except urllib.error.HTTPError as e:
-        sys.exit(f"screentime: the tracker refused the reset ({e.code}). Nothing deleted.")
+        sys.exit(f"petaltime: the tracker refused the reset ({e.code}). Nothing deleted.")
     except OSError:  # tracker not running: edit the saved data directly
         db = store.connect()
         with db:
@@ -279,7 +279,7 @@ def status():
         with urllib.request.urlopen(f"{API}/api/status", timeout=2) as r:
             st = json.load(r)
     except Exception:
-        sys.exit("screentime: the tracker isn't running. Start it with: systemctl --user start screentimed")
+        sys.exit("petaltime: the tracker isn't running. Start it with: systemctl --user start petaltimed")
     tty = sys.stdout.isatty()
     head = (lambda t: f"{ansi_styles()['head']}{t}\033[0m") if tty else (lambda t: t)
     b = st.get("backends", {})
@@ -298,11 +298,11 @@ def status():
     up = st.get("update_available")
     print(head("Updates"))
     if up:
-        print(f"  version {up['version']} is available: run `screentime update`")
+        print(f"  version {up['version']} is available: run `petaltime update`")
     else:
         import core
         print("  " + ("up to date (checked twice a day)" if core.updates_enabled()
-                      else "checking is off (screentime updates on)"))
+                      else "checking is off (petaltime updates on)"))
     print(head("Files"))
     print(f"  app rules            {st.get('config')}")
     print(f"  database             {st.get('database')}")
@@ -337,14 +337,14 @@ def swatch(hex_color):
 
 
 def color(args):
-    """screentime color [COLOUR [COLOUR2] | reset]"""
+    """petaltime color [COLOUR [COLOUR2] | reset]"""
     if args and args[0].lower() in ("reset", "default"):
         args = ["pink"]
     if args:
         try:
             theme = set_theme(args[0], args[1] if len(args) > 1 else None)
         except ValueError as e:
-            sys.exit(f"screentime: {e}. Use a name (see `screentime color`) or a hex code like #87afff.")
+            sys.exit(f"petaltime: {e}. Use a name (see `petaltime color`) or a hex code like #87afff.")
     else:
         theme = get_theme()
     styles = ansi_styles(theme)
@@ -357,16 +357,16 @@ def color(args):
     if args:
         return
     print(f"{styles['head'] if tty else ''}Choose{end}")
-    print("  screentime color NAME            one colour; the accent becomes a darker shade of it")
-    print("  screentime color MAIN ACCENT     both colours yourself (names or hex codes like #87afff)")
-    print("  screentime color reset           back to pink")
+    print("  petaltime color NAME            one colour; the accent becomes a darker shade of it")
+    print("  petaltime color MAIN ACCENT     both colours yourself (names or hex codes like #87afff)")
+    print("  petaltime color reset           back to pink")
     print("  In the live view, press c.")
     print("  " + "  ".join(f"{swatch(h)}{n}" for n, h in store.PRESETS.items()))
 
 
 # ---------------------------------------------------------------- updating
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-RELEASES = "https://github.com/fugaiii/screentime/releases/latest"
+RELEASES = "https://github.com/fugaiii/petaltime/releases/latest"
 
 
 def notify(summary, body):
@@ -374,12 +374,12 @@ def notify(summary, body):
     import subprocess
     try:
         if shutil.which("notify-send"):
-            subprocess.run(["notify-send", "-a", "Screentime", summary, body], timeout=10)
+            subprocess.run(["notify-send", "-a", "Petaltime", summary, body], timeout=10)
         elif shutil.which("gdbus"):
             subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
                             "--object-path", "/org/freedesktop/Notifications",
                             "--method", "org.freedesktop.Notifications.Notify",
-                            "Screentime", "0", "", summary, body, "[]", "{}", "-1"],
+                            "Petaltime", "0", "", summary, body, "[]", "{}", "-1"],
                            timeout=10, stdout=subprocess.DEVNULL)
     except Exception:
         pass
@@ -406,8 +406,8 @@ def update(args):
 
     def fail(msg):
         if auto:
-            notify("Screentime update failed", msg)
-        sys.exit("screentime: " + msg)
+            notify("Petaltime update failed", msg)
+        sys.exit("petaltime: " + msg)
 
     def git(*a):
         return subprocess.run(["git", "-C", ROOT, *a], text=True, capture_output=True)
@@ -418,14 +418,14 @@ def update(args):
         fail(f"files in {ROOT} were changed by hand, so updating could lose those changes. "
              "Undo them (or run `git stash` there), then try again.")
     old, before = code_version(), git("rev-parse", "HEAD").stdout.strip()
-    print(f"Updating Screentime in {ROOT} ...", flush=True)
+    print(f"Updating Petaltime in {ROOT} ...", flush=True)
     r = git("pull", "--ff-only")
     if r.returncode != 0:
         fail("couldn't download the update (are you online?): " + (r.stderr.strip().splitlines() or ["git pull failed"])[-1])
     if git("rev-parse", "HEAD").stdout.strip() == before:
         print(f"Already up to date (version {old}).")
         if auto:
-            notify("Screentime is up to date", f"You already have the newest version ({old}).")
+            notify("Petaltime is up to date", f"You already have the newest version ({old}).")
         return
     os.makedirs(store.DATA_DIR, exist_ok=True)
     with open(os.path.join(store.DATA_DIR, ".updated-from"), "w", encoding="utf-8") as f:
@@ -436,7 +436,7 @@ def update(args):
     r = subprocess.run(cmd, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT if out else None,
                        stdin=subprocess.DEVNULL if auto else None)
     if r.returncode != 0:
-        fail(f"the installer stopped with an error. Run `screentime update` in a terminal to see why"
+        fail(f"the installer stopped with an error. Run `petaltime update` in a terminal to see why"
              + (f" (log: {out.name})" if out else "") + ".")
     print(f"Updated from {old} to {code_version()}. Your data and settings are unchanged.")
 
@@ -447,16 +447,16 @@ def updates_setting(args):
         store.save_setting("check_updates", args[0].lower() == "on")
     on = core.updates_enabled()
     print(f"Checking for new versions is {'on' if on else 'off'}.")
-    print("  (twice a day Screentime asks GitHub for the newest version number; nothing about you is sent)")
+    print("  (twice a day Petaltime asks GitHub for the newest version number; nothing about you is sent)")
     if not args:
-        print("  screentime updates on|off   to change it")
+        print("  petaltime updates on|off   to change it")
 
 
 def main():
     if len(sys.argv) == 1 or sys.argv[1].lower() == "live":
         if sys.stdout.isatty() and sys.stdin.isatty():
-            import screentime_live
-            return screentime_live.main()
+            import petaltime_live
+            return petaltime_live.main()
     arg = (sys.argv[1] if len(sys.argv) > 1 else "today").lower()
     arg = ALIASES.get(arg, arg)
     if arg in ("-h", "--help", "help"):
@@ -464,7 +464,7 @@ def main():
         return
     if arg in ("-v", "--version", "version"):
         import core
-        print("screentime", core.VERSION)
+        print("petaltime", core.VERSION)
         return
     if arg == "status":
         return status()
@@ -479,7 +479,7 @@ def main():
     if arg in ("dashboard", "web", "open"):
         os.execvp("xdg-open", ["xdg-open", API])
     if arg not in store.RANGES:
-        sys.exit(f"screentime: unknown option '{arg}' (try: screentime --help)")
+        sys.exit(f"petaltime: unknown option '{arg}' (try: petaltime --help)")
     d, live = fetch(arg)
     print_report(report(d, live), d.get("theme"))
 

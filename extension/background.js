@@ -1,4 +1,4 @@
-// Screentime: tells your local screentime app which websites are making sound
+// Petaltime: tells your local petaltime app which websites are making sound
 // (any tab, focused or not; muted tabs don't count). Nothing leaves this computer:
 // the only address it talks to is 127.0.0.1 (your own machine).
 const api = globalThis.browser ?? globalThis.chrome;
@@ -27,7 +27,7 @@ async function report() {
       body: JSON.stringify({ sites, browser: BROWSER }),
     });
   } catch (e) {
-    // The screentime app isn't running right now; try again next time.
+    // The petaltime app isn't running right now; try again next time.
   }
 }
 
@@ -38,7 +38,7 @@ api.tabs.onUpdated.addListener((id, change) => {
 api.tabs.onRemoved.addListener(report);
 // ...and every few seconds anyway. (Chromium may pause this script when idle;
 // the alarm wakes it at least every 30 seconds.)
-api.alarms.create("screentime", { periodInMinutes: 0.5 });
+api.alarms.create("petaltime", { periodInMinutes: 0.5 });
 api.alarms.onAlarm.addListener(report);
 setInterval(report, 5000);
 report();

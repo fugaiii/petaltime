@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Screen time</title>
+<title>Petaltime</title>
 <style>
   :root {
     --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
@@ -108,7 +108,7 @@
 <body>
 <main>
   <header>
-    <h1>Screen time</h1>
+    <h1>Petaltime</h1>
     <div class="right">
     <div class="tabs" role="group" aria-label="Time range">
       <button data-r="today">Today</button>
@@ -133,7 +133,7 @@
       <div class="row" style="margin-top:8px"><input type="color" id="c2"><span class="note">used for outlines and totals</span></div>
     </div>
     <div class="row"><button class="plain" id="resetColors">Back to pink</button></div>
-    <p class="note">The terminal view (<code>screentime</code>) uses these colours too.</p>
+    <p class="note">The terminal view (<code>petaltime</code>) uses these colours too.</p>
   </div>
 
   <a class="update" id="update" hidden target="_blank" rel="noopener"></a>
@@ -235,7 +235,7 @@ $("reset").addEventListener("click", async () => {
   if (!RANGE_LABEL[range]) return;
   if (!confirm(`Delete all tracked time for ${RANGE_LABEL[range]}? This can't be undone.`)) return;
   const r = await fetch("/api/reset?range=" + range, { method: "POST", headers: { "X-Screentime": "1" } });
-  if (!r.ok) alert("Reset failed — is the screentime daemon running?");
+  if (!r.ok) alert("Reset failed — is the petaltime daemon running?");
   load();
 });
 
@@ -250,7 +250,7 @@ async function load() {
     d = await (await fetch("/api/summary?range=" + asked)).json();
     if (ticket !== loadTicket) return;   // a newer tab was clicked meanwhile
   } catch (e) {
-    $("sub").textContent = "Can't reach the screentime daemon — is it running?";
+    $("sub").textContent = "Can't reach the petaltime daemon — is it running?";
     return;
   }
   applyTheme(d.theme);
@@ -264,7 +264,7 @@ async function load() {
   if (d.update && /^https:\/\/github\.com\//.test(d.update.url)) {
     up.href = d.update.url;
     const how = esc(d.update.how || "").replace(/`([^`]+)`/g, "<code>$1</code>");
-    up.innerHTML = `✨ Screentime ${esc(d.update.version)} is available. <b>What's new</b>. ${how}`;
+    up.innerHTML = `✨ Petaltime ${esc(d.update.version)} is available. <b>What's new</b>. ${how}`;
     up.hidden = false;
   } else up.hidden = true;
   const cmds = d.commands_supported !== false;   // Windows doesn't time shell commands

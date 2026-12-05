@@ -11,7 +11,7 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 want_focus, want_idle, want_app = sys.argv[1:4]
 
-proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "src", "screentimed.py")])
+proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "src", "petaltimed.py")])
 status = {}
 try:
     for _ in range(40):

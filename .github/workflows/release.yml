@@ -17,11 +17,11 @@ jobs:
       - run: pip install -r windows/requirements.txt
       - run: windows/build.ps1
       - run: |
-          Start-Process dist/screentime.exe -ArgumentList '--selftest', "$PWD\selftest.json" -Wait
+          Start-Process dist/petaltime.exe -ArgumentList '--selftest', "$PWD\selftest.json" -Wait
           $r = Get-Content selftest.json | ConvertFrom-Json
           if ($r.dashboard_bytes -lt 1000) { throw "self-test failed" }
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: dist/screentime.exe }
+        with: { name: windows, path: dist/petaltime.exe }
 
   release:
     needs: windows
@@ -36,7 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mv dist/screentime.exe "dist/Screentime-${GITHUB_REF_NAME}-windows.exe"
-          gh release create "$GITHUB_REF_NAME" --title "Screentime ${GITHUB_REF_NAME}" \
+          mv dist/petaltime.exe "dist/Petaltime-${GITHUB_REF_NAME}-windows.exe"
+          gh release create "$GITHUB_REF_NAME" --title "Petaltime ${GITHUB_REF_NAME}" \
             --notes-file .github/release-notes.md \
-            "dist/Screentime-${GITHUB_REF_NAME}-windows.exe" dist/screentime-firefox.xpi dist/screentime-chromium.zip
+            "dist/Petaltime-${GITHUB_REF_NAME}-windows.exe" dist/petaltime-firefox.xpi dist/petaltime-chromium.zip
