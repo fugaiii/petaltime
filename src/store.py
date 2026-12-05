@@ -254,7 +254,8 @@ def load_theme():
     """{'primary': '#rrggbb', 'secondary': '#rrggbb', 'auto': True if secondary is automatic}"""
     global _theme_cache
     try:
-        mtime = os.path.getmtime(THEME_PATH)
+        st = os.stat(THEME_PATH)
+        mtime = (st.st_mtime_ns, st.st_size)
     except OSError:
         mtime = None
     if _theme_cache[0] != mtime or _theme_cache[1] is None:
@@ -284,6 +285,8 @@ def save_theme(primary, secondary=None):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"primary": p, "secondary": s}, f)
     os.replace(tmp, THEME_PATH)
+    global _theme_cache
+    _theme_cache = (None, None)   # file timestamps can be too coarse to notice a quick second save
     return load_theme()
 
 
