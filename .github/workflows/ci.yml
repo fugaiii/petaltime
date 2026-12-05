@@ -48,7 +48,8 @@ jobs:
           Xvfb :99 -screen 0 1280x800x24 & sleep 2
           openbox & sleep 1
           xterm & sleep 2
-          xdotool search --class xterm windowactivate --sync   # nothing clicks in a virtual screen
+          # nothing clicks in a virtual screen: focus xterm ourselves (once its window exists)
+          for i in $(seq 20); do xdotool search --class xterm windowactivate --sync && break; sleep 0.5; done
           dbus-run-session -- python3 tests/integration_linux.py x11 x11 xterm
       - name: Sway (headless)
         run: |
