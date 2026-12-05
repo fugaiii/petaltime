@@ -16,7 +16,7 @@ case $SH in
     fish) cmd=(fish -i --no-config -C "source $ROOT/linux/shell/hook.fish") ;;
 esac
 
-{ sleep 2; echo "sleep 1.1"; sleep 2; echo "false"; sleep 1; echo " echo secret"; sleep 1; echo "true"; sleep 1; echo "exit"; } \
+{ sleep 2; echo; sleep 1; echo "sleep 1.1"; sleep 2; echo "false"; sleep 1; echo " echo secret"; sleep 1; echo "true"; sleep 1; echo "exit"; } \
     | script -qec "${cmd[*]@Q}" /dev/null >/dev/null 2>&1 || true
 
 echo "--- $SH logged:"; cat "$LOG"

@@ -1,0 +1,69 @@
+"""Serves the dashboard with made-up data on http://127.0.0.1:47777 (for README screenshots).
+Also prints a terminal report: python3 assets/demo.py [--print RANGE COLS]"""
+import datetime as dt
+import os
+import random
+import sys
+import tempfile
+
+TMP = tempfile.mkdtemp(prefix="screentime-demo-")
+os.environ["XDG_DATA_HOME"] = os.environ["XDG_CONFIG_HOME"] = TMP
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+import core  # noqa: E402
+import store  # noqa: E402
+
+random.seed(7)
+db = store.connect()
+now = dt.datetime.now()
+apps = [("Firefox", 2.2), ("Visual Studio Code", 2.0), ("Discord", 0.8), ("Konsole", 0.7),
+        ("Portal 2", 0.6), ("Zoom Workplace", 0.5), ("Files", 0.25), ("Telegram", 0.15), ("Krita", 0.4)]
+sites = [("music.apple.com", 1.1), ("youtube.com", 0.7), ("twitch.tv", 0.3), ("open.spotify.com", 0.2)]
+cmds = [("sudo apt upgrade", 95, 0), ("make", 40, 0), ("make", 38, 2), ("python3 train.py", 1900, 0),
+        ("git push", 4, 0), ("cargo build --release", 160, 0), ("pytest", 25, 1), ("ssh pi@raspberrypi", 700, 0)]
+start_day = (now.replace(day=1) - dt.timedelta(days=12)).replace(hour=0, minute=0, second=0, microsecond=0)
+day = start_day
+with db:
+    while day.date() <= now.date():
+        if random.random() < 0.85:
+            t = day.replace(hour=9) + dt.timedelta(minutes=random.randint(0, 120))
+            for name, hours in apps + sites:
+                kind = "web" if "." in name else "focus"
+                if random.random() < 0.75:
+                    length = hours * random.uniform(0.4, 1.3) * 3600
+                    end = min(t + dt.timedelta(seconds=length), now)
+                    if end > t:
+                        db.execute("INSERT INTO intervals(kind,name,start,end) VALUES (?,?,?,?)",
+                                   (kind, name, t.timestamp(), end.timestamp()))
+                    if kind == "focus":
+                        t = end + dt.timedelta(minutes=random.randint(1, 40))
+            for cmd, secs, ec in cmds:
+                if random.random() < 0.5 and day + dt.timedelta(hours=20) < now:
+                    db.execute("INSERT INTO commands(start,duration,exit,cwd,cmd) VALUES (?,?,?,?,?)",
+                               ((day + dt.timedelta(hours=random.randint(10, 20))).timestamp(),
+                                secs * random.uniform(0.7, 1.3), ec, "/home/me", cmd))
+        day += dt.timedelta(days=1)
+
+
+class Demo(core.Platform):
+    name = "demo"
+    commands_supported = True
+
+    def app_name(self, ids, pid=None):
+        return ids[0]
+
+
+def main():
+    if "--print" in sys.argv:
+        import screentime_cli as cli
+        i = sys.argv.index("--print")
+        rng, cols = sys.argv[i + 1], int(sys.argv[i + 2])
+        cli.print_report(cli.report(store.summarize(db, rng), True, cols))
+        return
+    core.PORT = 47777
+    server = core.start_server(core.Tracker(Demo(), store.CONFIG_PATH))
+    print("demo dashboard on http://127.0.0.1:47777", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -171,7 +171,7 @@ class WindowsPlatform(core.Platform):
 
     def __init__(self):
         self._names = {}
-        self._pid_cache = {}
+        self._audio_warned = False
         self.sound = "windows audio sessions"
         try:
             import comtypes  # noqa: F401
@@ -197,8 +197,16 @@ class WindowsPlatform(core.Platform):
         if not self.sound:
             return []
         from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+        try:
+            sessions = AudioUtilities.GetAllSessions()
+        except Exception as e:  # e.g. no sound device right now
+            if not self._audio_warned:
+                log("can't read sound sessions (no sound device?):", e)
+                self._audio_warned = True
+            return []
+        self._audio_warned = False
         out = []
-        for s in AudioUtilities.GetAllSessions():
+        for s in sessions:
             if not s.Process or s.State != 1:  # 1 = AudioSessionStateActive
                 continue
             try:

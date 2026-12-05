@@ -7,10 +7,12 @@ on:
 jobs:
   tests:
     name: Tests (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        python: ["3.9", "3.13"]
+        include:
+          - { python: "3.9", os: ubuntu-22.04 }
+          - { python: "3.13", os: ubuntu-latest }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -99,6 +101,7 @@ jobs:
           Get-Content exe-selftest.json
           $r = Get-Content exe-selftest.json | ConvertFrom-Json
           if ($r.dashboard_bytes -lt 1000) { throw "dashboard not served" }
-          if (-not ($r.summary_apps | Where-Object name -eq 'Notepad')) { throw "tracking didn't work" }
+          if ($r.status.counting_now -notcontains 'focus: Notepad') { throw "tracking didn't work" }
+          if (-not ($r.sample[0] -contains 'notepad.exe')) { Write-Warning "foreground window wasn't Notepad: $($r.sample[0])" }
       - uses: actions/upload-artifact@v4
         with: { name: screentime-windows, path: dist/screentime.exe }
