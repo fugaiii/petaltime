@@ -1,9 +1,0 @@
-{
-  "manifest_version": 2,
-  "name": "Screentime: audible tabs",
-  "version": "1.0",
-  "description": "Reports which websites are playing sound to your local screentime daemon (127.0.0.1 only).",
-  "browser_specific_settings": { "gecko": { "id": "screentime@localhost" } },
-  "permissions": ["tabs", "http://127.0.0.1:7777/*"],
-  "background": { "scripts": ["background.js"], "persistent": true }
-}

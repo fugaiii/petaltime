@@ -1,0 +1,494 @@
+"""Platform-independent parts of the screentime daemon: app rules, the tracker that turns
+"what's happening right now" into time intervals, and the local web server.
+
+Each platform (screentimed.py for Linux, screentime_windows.py for Windows) supplies a
+`Platform` object that knows how to name apps and which apps are playing sound."""
+import json
+import os
+import shutil
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+import store
+
+VERSION = "2.0.0"
+PORT = 7777
+TICK = 5            # seconds between samples
+GAP = 20            # a gap longer than this starts a new interval (e.g. after suspend)
+FLUSH = 60          # seconds between database writes
+IDLE_SECS = 300     # 5 minutes without keyboard/mouse = idle
+WEB_FRESH = 45      # browser extension silent for longer than this = browser closed
+AUDIO_HOLD = 15     # a sound stream counts this long after its last sound (pauses between songs)
+
+# Browsers the extension can report for, by program name / app id. Sound from these is
+# logged per website while the extension is running in that browser family.
+BROWSERS = {
+    "firefox": {"firefox", "firefox-esr", "firefox-bin", "firefox.exe", "org.mozilla.firefox",
+                "librewolf", "librewolf.exe", "io.gitlab.librewolf-community",
+                "zen", "zen-bin", "zen.exe", "app.zen_browser.zen",
+                "floorp", "floorp.exe", "one.ablaze.floorp", "waterfox", "waterfox.exe", "net.waterfox.waterfox"},
+    "chromium": {"chrome", "google-chrome", "google-chrome-stable", "chrome.exe", "com.google.chrome",
+                 "chromium", "chromium-browser", "org.chromium.chromium",
+                 "brave", "brave-browser", "brave.exe", "com.brave.browser",
+                 "vivaldi", "vivaldi-bin", "vivaldi.exe", "com.vivaldi.vivaldi",
+                 "msedge", "microsoft-edge", "msedge.exe", "com.microsoft.edge",
+                 "opera", "opera.exe", "com.opera.opera"},
+}
+
+
+def browser_family(*ids):
+    for i in ids:
+        if not i:
+            continue
+        i = str(i).lower()
+        for family, names in BROWSERS.items():
+            if i in names:
+                return family
+    return None
+
+
+def resource(name):
+    """A file shipped with the code: inside the Windows .exe, in src/, or in assets/."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for base in (getattr(sys, "_MEIPASS", None), here, os.path.join(os.path.dirname(here), "assets")):
+        if base and os.path.exists(os.path.join(base, name)):
+            return os.path.join(base, name)
+    return os.path.join(here, name)
+
+
+_log_file = None
+
+
+def log(*a):
+    msg = " ".join(str(x) for x in a)
+    if _log_file:
+        _log_file.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+        _log_file.flush()
+    elif sys.stderr:
+        print(msg, file=sys.stderr, flush=True)
+
+
+def log_to_file(path):
+    """For the Windows app, which has no console. Keeps the log small."""
+    global _log_file
+    try:
+        if os.path.getsize(path) > 1_000_000:
+            os.replace(path, path + ".old")
+    except OSError:
+        pass
+    _log_file = open(path, "a", encoding="utf-8")
+
+
+# ---------------------------------------------------------------- app rules
+class AppRules:
+    """apps.conf: [hidden] apps never count; [always] apps count whenever their window is
+    open and you're active; [names] renames apps. Reloaded when the file changes."""
+
+    def __init__(self, path):
+        self.path = path
+        self.mtime = None
+        self.hidden = set()
+        self.always = {}  # id -> display name (or None)
+        self.names = {}   # id -> display name
+        if not os.path.exists(path):
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                shutil.copyfile(resource("apps.default.conf"), path)
+                log(f"created {path}")
+            except OSError as e:
+                log("could not create app rules:", e)
+
+    def refresh(self):
+        try:
+            mtime = os.path.getmtime(self.path)
+        except OSError:
+            mtime = 0
+        if mtime == self.mtime:
+            return
+        self.mtime, self.hidden, self.always, self.names = mtime, set(), {}, {}
+        section = None
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                for line in f:
+                    line = line.split("#", 1)[0].strip()
+                    if not line:
+                        continue
+                    if line.startswith("[") and line.endswith("]"):
+                        section = line[1:-1].strip().lower()
+                    elif section == "hidden":
+                        self.hidden.add(line.lower())
+                    elif section in ("always", "names"):
+                        key, _, name = line.partition("=")
+                        key, name = key.strip().lower(), name.strip()
+                        if section == "always":
+                            self.always[key] = name or None
+                        elif name:
+                            self.names[key] = name
+        except OSError:
+            pass
+        log(f"app rules: {len(self.hidden)} hidden, {len(self.always)} always-count, {len(self.names)} renamed")
+
+    def is_hidden(self, *ids):
+        return any(i and str(i).lower() in self.hidden for i in ids)
+
+    def rename(self, *ids):
+        for i in ids:
+            if i and str(i).lower() in self.names:
+                return self.names[str(i).lower()]
+        return None
+
+
+# ---------------------------------------------------------------- platform interface
+class Platform:
+    """What the tracker needs from the operating system. Subclassed per platform."""
+    name = "unknown"
+    commands_supported = False   # whether shell commands are timed on this platform
+    cmd_log = None               # path of the command log the shell hooks write
+
+    def app_name(self, ids, pid=None):
+        """Display name for an app identified by window class / app id / program name."""
+        raise NotImplementedError
+
+    def read_audio(self):
+        """[(stream_key, ids, pid, loud_now)] for every stream currently playing.
+        loud_now: whether it actually made sound just now (None = can't tell, counts)."""
+        return []
+
+    def describe(self):
+        return {}
+
+
+# ---------------------------------------------------------------- tracker
+class Tracker:
+    def __init__(self, platform, config_path):
+        self.platform = platform
+        self.lock = threading.RLock()
+        self.db = store.connect()
+        self.rules = AppRules(config_path)
+        self.rules.refresh()
+        self.open_windows = set()   # window classes / app ids currently open (not minimized)
+        self.idle = False
+        self.locked = False
+        self.focus = None
+        self.zoom_meeting = False
+        self.web = {}               # browser family -> (set of sites, last report time)
+        self.open = {}              # (kind, name) -> [rowid|None, start, end, (kind, name)]
+        self.closed = []            # intervals closed since last flush
+        self._audio = (0.0, [])
+        self.last_loud = {}         # stream key -> last time it made sound
+        self.last_prune = 0.0
+        self._last_window = None
+
+    def name(self, ids, pid=None):
+        return self.rules.rename(*ids) or self.platform.app_name(ids, pid)
+
+    # --- inputs
+    def set_window(self, ids, pid=None, zoom=False, windows=()):
+        """ids: identifiers of the focused window (class, app id, program...), most specific first."""
+        state = (tuple(ids), pid, bool(zoom), frozenset(w.lower() for w in windows if w))
+        with self.lock:
+            if state == self._last_window:
+                return
+            self._last_window = state
+            ids = [i for i in ids if i]
+            if ids and not self.rules.is_hidden(*ids):
+                self.focus = self.name(ids, pid)
+            else:
+                self.focus = None
+            self.zoom_meeting = bool(zoom)
+            self.open_windows = set(state[3])
+            self.tick()
+
+    def set_idle(self, idle):
+        with self.lock:
+            if idle != self.idle:
+                self.idle = idle
+                self.tick()
+
+    def set_locked(self, locked):
+        with self.lock:
+            if bool(locked) != self.locked:
+                self.locked = bool(locked)
+                self.tick()
+
+    def set_web(self, sites, family="firefox"):
+        family = family if family in BROWSERS else "firefox"
+        with self.lock:
+            self.web[family] = ({str(s)[:253] for s in sites[:50] if s}, time.time())
+
+    def web_alive(self, now):
+        return {f for f, (_, seen) in self.web.items() if now - seen < WEB_FRESH}
+
+    def audio_apps(self, now):
+        """(name, browser family) for every app that made sound in the last AUDIO_HOLD seconds."""
+        if now - self._audio[0] >= TICK - 1:
+            apps = set()
+            try:
+                streams = self.platform.read_audio()
+            except Exception as e:  # never let a sound-system hiccup stop tracking
+                log("reading audio failed:", e)
+                streams = []
+            for key, ids, pid, loud in streams:
+                if self.rules.is_hidden(*ids):
+                    continue
+                if loud is None or loud:
+                    self.last_loud[key] = now
+                if now - self.last_loud.get(key, 0) < AUDIO_HOLD:
+                    apps.add((self.name(ids, pid) or "Unknown", browser_family(*ids)))
+            self.last_loud = {k: t for k, t in self.last_loud.items() if now - t < AUDIO_HOLD}
+            self._audio = (now, list(apps))
+        return self._audio[1]
+
+    # --- sampling
+    def active_keys(self, now):
+        keys = set()
+        here = not self.idle and not self.locked
+        if self.focus and here:
+            keys.add(("focus", self.focus))
+        alive = self.web_alive(now)
+        for f in alive:
+            keys |= {("web", s) for s in self.web[f][0]}
+        for name, family in self.audio_apps(now):
+            if family in alive:
+                continue  # the extension already logs this browser's sound by website
+            keys.add(("audio", name))
+        if self.zoom_meeting:
+            keys.add(("meeting", self.name(["zoom", "zoom.exe", "us.zoom.zoom"])))
+        if here:
+            for app_id, name in self.rules.always.items():
+                if app_id in self.open_windows:
+                    keys.add(("always", name or self.name([app_id])))
+        return keys
+
+    def tick(self):
+        with self.lock:
+            self.rules.refresh()
+            now = time.time()
+            keys = self.active_keys(now)
+            for k in list(self.open):
+                iv = self.open[k]
+                stale = now - iv[2] > GAP
+                if k not in keys or stale:
+                    if not stale:
+                        iv[2] = now
+                    self.closed.append(iv)
+                    del self.open[k]
+            for k in keys:
+                if k in self.open:
+                    self.open[k][2] = now
+                else:
+                    self.open[k] = [None, now, now, k]
+        return True
+
+    def flush(self):
+        with self.lock:
+            pending, self.closed = self.closed, []
+            with self.db:
+                for iv in pending + list(self.open.values()):
+                    rowid, a, b, (kind, name) = iv
+                    if rowid is None:
+                        if b - a >= 1:
+                            iv[0] = self.db.execute(
+                                "INSERT INTO intervals(kind, name, start, end) VALUES (?,?,?,?)",
+                                (kind, name, a, b)).lastrowid
+                    else:
+                        self.db.execute("UPDATE intervals SET end=? WHERE id=?", (b, rowid))
+                self.ingest_commands()
+                self.prune()
+        return True
+
+    def prune(self):
+        """Keep only this month and last month. Runs at most once an hour (caller commits)."""
+        if time.time() - self.last_prune < 3600:
+            return
+        self.last_prune = time.time()
+        cutoff = store.retention_cutoff()
+        deleted = store.prune(self.db, cutoff.timestamp())
+        if deleted["intervals"] or deleted["commands"]:
+            log(f"retention: removed data from before {cutoff:%d %b %Y}: {deleted}")
+
+    @staticmethod
+    def read_cmd_log(path):
+        rows = []
+        if not path:
+            return rows
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    parts = line.rstrip("\n").split("\t", 4)
+                    if len(parts) != 5:
+                        continue
+                    try:
+                        rows.append((int(parts[0]) / 1e6, int(parts[1]) / 1e6, int(parts[2]), parts[3], parts[4]))
+                    except ValueError:
+                        continue
+        except FileNotFoundError:
+            pass
+        return rows
+
+    def ingest_commands(self):
+        path = self.platform.cmd_log
+        if not path:
+            return
+        tmp = path + ".ingest"
+        try:
+            os.rename(path, tmp)
+        except FileNotFoundError:
+            return
+        rows = self.read_cmd_log(tmp)
+        self.db.executemany("INSERT INTO commands(start, duration, exit, cwd, cmd) VALUES (?,?,?,?,?)", rows)
+        os.unlink(tmp)
+
+    def reset(self, rng):
+        """Delete everything tracked since the start of today / this week / this month."""
+        with self.lock:
+            self.flush()
+            since = store.range_bounds(rng)[0].timestamp()
+            with self.db:
+                deleted = store.reset(self.db, since)
+            now = time.time()  # anything still open continues as a fresh interval from now
+            for k in self.open:
+                self.open[k] = [None, now, now, k]
+            return deleted
+
+    def summary(self, rng):
+        """Report without writing to disk: unsaved intervals and commands come from memory
+        (live views refresh every second, so they must not cause a write each time)."""
+        with self.lock:
+            extra = [(k[0], k[1], a, b) for _, a, b, k in self.closed + list(self.open.values())]
+            cmds = [(cmd, dur, ex, st) for st, dur, ex, _cwd, cmd in self.read_cmd_log(self.platform.cmd_log)]
+            out = store.summarize(self.db, rng, extra_intervals=extra, extra_commands=cmds)
+        out["commands_supported"] = self.platform.commands_supported
+        return out
+
+    def status(self):
+        now = time.time()
+        with self.lock:
+            return {
+                "version": VERSION,
+                "platform": self.platform.name,
+                "backends": self.platform.describe(),
+                "idle": self.idle, "locked": self.locked, "focus": self.focus,
+                "zoom_meeting": self.zoom_meeting,
+                "open_windows": sorted(self.open_windows),
+                "counting_now": sorted(f"{k}: {n}" for k, n in self.open),
+                "browser_extension_seen_secs_ago": {f: round(now - seen) for f, (_, seen) in self.web.items()},
+                "config": self.rules.path,
+                "database": store.DB_PATH,
+            }
+
+
+# ---------------------------------------------------------------- web server
+EXT_ORIGINS = ("moz-extension://", "chrome-extension://", "extension://")
+
+
+def make_handler(tracker):
+    allowed_hosts = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt, *a):
+            if os.environ.get("SCREENTIME_DEBUG"):
+                log(self.command, self.path, "Host=" + str(self.headers.get("Host")),
+                    "Origin=" + str(self.headers.get("Origin")), fmt % a)
+
+        def _ext_origin(self):
+            # Only browser extensions may post data; ordinary web pages may not.
+            origin = self.headers.get("Origin") or ""
+            return origin if origin.startswith(EXT_ORIGINS) else None
+
+        def _send(self, code, body, ctype="application/json"):
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            self.send_response(code)
+            if self._ext_origin():
+                self.send_header("Access-Control-Allow-Origin", self._ext_origin())
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _host_ok(self):
+            # Blocks DNS rebinding: only answer requests addressed to localhost.
+            if self.headers.get("Host") not in allowed_hosts:
+                self._send(403, {"error": "forbidden"})
+                return False
+            return True
+
+        def do_GET(self):
+            if not self._host_ok():
+                return
+            url = urlparse(self.path)
+            if url.path == "/":
+                with open(resource("dashboard.html"), "rb") as f:
+                    self._send(200, f.read(), "text/html; charset=utf-8")
+            elif url.path == "/api/status":
+                self._send(200, tracker.status())
+            elif url.path == "/api/summary":
+                rng = parse_qs(url.query).get("range", ["today"])[0]
+                if rng not in store.RANGES:
+                    return self._send(400, {"error": "bad range"})
+                self._send(200, tracker.summary(rng))
+            else:
+                self._send(404, {"error": "not found"})
+
+        def do_OPTIONS(self):
+            # CORS preflight from the browser extension (sent because of the X-Screentime header).
+            if not self._host_ok():
+                return
+            origin = self._ext_origin()
+            if not origin or self.path not in ("/api/web", "/api/flush"):
+                return self._send(403, {"error": "forbidden"})
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "POST")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Screentime")
+            self.send_header("Access-Control-Max-Age", "600")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_POST(self):
+            if not self._host_ok():
+                return
+            # Custom header: web pages can't send it cross-origin; the extension and CLI can.
+            if self.headers.get("X-Screentime") != "1":
+                return self._send(403, {"error": "forbidden"})
+            body = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536))
+            url = urlparse(self.path)
+            if url.path == "/api/web":
+                try:
+                    data = json.loads(body)
+                    sites = data.get("sites", [])
+                    assert isinstance(sites, list)
+                except Exception:
+                    return self._send(400, {"error": "bad body"})
+                tracker.set_web(sites, str(data.get("browser") or "firefox"))
+                self._send(200, {"ok": True})
+            elif url.path == "/api/reset":
+                rng = parse_qs(url.query).get("range", [""])[0]
+                if rng not in ("today", "week", "month"):
+                    return self._send(400, {"error": "bad range"})
+                self._send(200, {"ok": True, "deleted": tracker.reset(rng)})
+            elif url.path == "/api/flush":
+                tracker.flush()
+                self._send(200, {"ok": True})
+            else:
+                self._send(404, {"error": "not found"})
+
+    return Handler
+
+
+def start_server(tracker):
+    """Serve the dashboard + API on 127.0.0.1 in a background thread."""
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), make_handler(tracker))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def port_in_use():
+    import socket
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", PORT)) == 0

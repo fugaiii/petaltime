@@ -1,0 +1,104 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: Tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python }}" }
+      - run: python -m compileall -q src tests
+      - run: python -m unittest discover -s tests -v
+      - name: JavaScript syntax
+        run: |
+          node --check extension/background.js
+          node --check linux/kwin-script.js
+          node --check linux/gnome-extension-legacy/extension.js
+          node --check --input-type=module < linux/gnome-extension/extension.js
+      - name: Shell scripts
+        run: shellcheck -S warning install.sh uninstall.sh linux/shell/hook.bash tests/hooks_test.sh
+
+  desktops:
+    name: Linux desktops (X11, Sway) and shell hooks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y xvfb openbox xterm sway foot zsh fish dbus-x11
+      - run: ./install.sh --deps-only --yes
+      - run: make
+      - name: Shell hooks
+        run: |
+          tests/hooks_test.sh bash
+          tests/hooks_test.sh zsh
+          tests/hooks_test.sh fish
+      - name: X11 (Openbox on Xvfb)
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d) DISPLAY=:99 XDG_SESSION_TYPE=x11
+          Xvfb :99 -screen 0 1280x800x24 & sleep 2
+          openbox & sleep 1
+          xterm & sleep 2
+          dbus-run-session -- python3 tests/integration_linux.py x11 x11 xterm
+      - name: Sway (headless)
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
+          WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman sway -c /dev/null &
+          sleep 3
+          SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock) swaymsg exec foot
+          sleep 3
+          # The tracker has to find Sway by itself (no SWAYSOCK / WAYLAND_DISPLAY given).
+          dbus-run-session -- python3 tests/integration_linux.py sway ext-idle-notify foot
+
+  distros:
+    name: Installer on ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:stable", "ubuntu:22.04", "fedora:latest", "archlinux:latest", "opensuse/tumbleweed"]
+    steps:
+      - name: Basic tools
+        run: |
+          if command -v apt-get; then apt-get update && apt-get install -y bash git; fi
+          if command -v dnf; then dnf install -y bash git; fi
+          if command -v pacman; then pacman -Sy --noconfirm bash git; fi
+          if command -v zypper; then zypper --non-interactive install bash git tar gzip; fi
+      - uses: actions/checkout@v4
+      - run: ./install.sh --deps-only --yes
+      - run: make
+      - run: python3 src/screentimed.py --version
+      - run: python3 -m unittest discover -s tests
+
+  windows:
+    name: Windows app
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r windows/requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - name: Self-test from source
+        run: |
+          Start-Process notepad; Start-Sleep 2
+          python src/screentime_windows.py --selftest selftest.json
+          Get-Content selftest.json
+      - name: Build screentime.exe
+        run: windows/build.ps1
+      - name: Self-test the .exe
+        run: |
+          Start-Process dist/screentime.exe -ArgumentList '--selftest', "$PWD\exe-selftest.json" -Wait
+          Get-Content exe-selftest.json
+          $r = Get-Content exe-selftest.json | ConvertFrom-Json
+          if ($r.dashboard_bytes -lt 1000) { throw "dashboard not served" }
+          if (-not ($r.summary_apps | Where-Object name -eq 'Notepad')) { throw "tracking didn't work" }
+      - uses: actions/upload-artifact@v4
+        with: { name: screentime-windows, path: dist/screentime.exe }

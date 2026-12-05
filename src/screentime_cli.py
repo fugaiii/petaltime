@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-"""screentime                            — live full-screen view (clickable tabs, updates every second).
-   screentime [today|yesterday|week|last-week|month|last-month]  — print a report once.
-   screentime dashboard                   — open the dashboard in your browser.
-   screentime reset [today|week|month]    — delete tracked time (and commands) for that period.
+"""Usage: screentime [COMMAND]
+
+  screentime                  live full-screen view (clickable tabs, updates every second)
+  screentime today            print a report (also: yesterday, week, last-week, month, last-month)
+  screentime status           what is being tracked right now, and how
+  screentime dashboard        open the web dashboard (http://127.0.0.1:7777)
+  screentime reset RANGE      delete tracked time for today, week or month
+  screentime --version        show the version
+  screentime --help           show this help
 
 Data is kept for this month and last month; anything older is deleted automatically."""
 import datetime as dt
@@ -110,8 +115,8 @@ def month_grid(d, lay):
     values fit with room to spare, otherwise the compact '9h36' — never a mix of the two."""
     start = dt.datetime.fromisoformat(d["start"])
     days = [(start + dt.timedelta(days=i), b) for i, b in enumerate(d["buckets"])]
-    label_w = 12
-    cell = max(6, (lay.cols - 2 - label_w - 3) // 8)          # 7 days + week total share the width
+    label_w = 12 if lay.cols >= 72 else 6                      # narrow: "1–6" instead of "1–6 Dec"
+    cell = max(5, (lay.cols - 2 - label_w - 3) // 8)          # 7 days + week total share the width
     week_w = cell + 2                                          # week totals are a digit longer
     weeks = []
     week = start - dt.timedelta(days=start.weekday())
@@ -130,7 +135,9 @@ def month_grid(d, lay):
              + [(f"{'Week':>{week_w}}", "dim")]]
     for in_week, total in zip(weeks, totals):
         first, last = in_week[0][0], in_week[-1][0]
-        label = f"{first.day}–{last.day} {last:%b}" if first.day != last.day else f"{first.day} {last:%b}"
+        label = f"{first.day}–{last.day}" if first.day != last.day else f"{first.day}"
+        if label_w >= 12:
+            label += f" {last:%b}"
         line = [("  " + clip(label, label_w), None)]
         by_day = {day.weekday(): b for day, b in in_week}
         for wd in range(7):
@@ -174,8 +181,12 @@ def report(d, live=True, cols=None, max_cmd=None):
         lines += [[], header]
     else:
         # Column header, with the total on the right.
-        gap = max(2, lay.cols - 1 - width(left) - width(right))
-        lines.append(header + [(" " * gap, None), (right, "bold")])
+        gap = lay.cols - 1 - width(left) - width(right)
+        if gap >= 2:
+            lines.append(header + [(" " * gap, None), (right, "bold")])
+        else:  # narrow window: totals get their own line
+            lines.append([(" " * max(0, lay.cols - 1 - width(right)), None), (right, "bold")])
+            lines.append(header)
         if daily:
             lines += ranked("By day", [{"name": b["label"], "seconds": b["seconds"]} for b in days_so_far], lay)
     lines += ranked("Apps", d["apps"], lay)
@@ -235,6 +246,32 @@ def reset(rng):
     print(f"Reset {label}. Counting starts again from now.")
 
 
+def status():
+    try:
+        with urllib.request.urlopen(f"{API}/api/status", timeout=2) as r:
+            st = json.load(r)
+    except Exception:
+        sys.exit("screentime: the tracker isn't running. Start it with: systemctl --user start screentimed")
+    tty = sys.stdout.isatty()
+    head = (lambda t: f"{ANSI['head']}{t}\033[0m") if tty else (lambda t: t)
+    b = st.get("backends", {})
+    print(head("Tracker") + f"   version {st.get('version')}, {st.get('platform')}")
+    print(f"  focused window from  {b.get('focus')}")
+    print(f"  idle (5 min) from    {b.get('idle')}")
+    print(f"  sound from           {b.get('sound')}" + ("" if b.get("silence_check", True) else "  (can't detect silence: install parec)"))
+    ext = st.get("browser_extension_seen_secs_ago") or {}
+    print("  browser extension    " + (", ".join(f"{k} ({v} s ago)" for k, v in ext.items()) or "not seen yet"))
+    print(head("Right now"))
+    state = "screen locked" if st["locked"] else "idle" if st["idle"] else "active"
+    print(f"  you are              {state}")
+    print(f"  focused app          {st.get('focus') or '-'}")
+    print("  counting             " + (", ".join(st.get("counting_now", [])) or "nothing"))
+    print("  open windows         " + (", ".join(st.get("open_windows", [])) or "-"))
+    print(head("Files"))
+    print(f"  app rules            {st.get('config')}")
+    print(f"  database             {st.get('database')}")
+
+
 def main():
     if len(sys.argv) == 1 or sys.argv[1].lower() == "live":
         if sys.stdout.isatty() and sys.stdin.isatty():
@@ -245,6 +282,12 @@ def main():
     if arg in ("-h", "--help", "help"):
         print(__doc__.strip())
         return
+    if arg in ("-v", "--version", "version"):
+        import core
+        print("screentime", core.VERSION)
+        return
+    if arg == "status":
+        return status()
     if arg == "reset":
         return reset((sys.argv[2] if len(sys.argv) > 2 else "").lower())
     if arg in ("dashboard", "web", "open"):

@@ -1,0 +1,7 @@
+# Windows only. Builds and runs the Windows app (see windows/build.ps1).
+pycaw>=20240210
+comtypes>=1.4
+psutil>=5.9
+pystray>=0.19
+pillow>=10
+pyinstaller>=6.3

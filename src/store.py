@@ -3,8 +3,14 @@ import datetime as dt
 import os
 import sqlite3
 
-DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "screentime")
+if os.name == "nt":
+    DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "screentime")
+    CONFIG_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "screentime")
+else:
+    DATA_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "screentime")
+    CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "screentime")
 DB_PATH = os.path.join(DATA_DIR, "screentime.db")
+CONFIG_PATH = os.path.join(CONFIG_DIR, "apps.conf")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS intervals(

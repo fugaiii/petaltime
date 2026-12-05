@@ -1,0 +1,205 @@
+"""Tests for the platform-independent parts: storage, reports, the tracker and the web API.
+Run: make test   (or: python3 -m unittest discover -s tests)"""
+import datetime as dt
+import json
+import os
+import sys
+import tempfile
+import time
+import unittest
+import urllib.request
+
+TMP = tempfile.mkdtemp(prefix="screentime-test-")
+os.environ["XDG_DATA_HOME"] = os.path.join(TMP, "data")
+os.environ["XDG_CONFIG_HOME"] = os.path.join(TMP, "config")
+os.environ["LOCALAPPDATA"] = os.environ["APPDATA"] = TMP
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+
+import core  # noqa: E402
+import screentime_cli as cli  # noqa: E402
+import store  # noqa: E402
+
+
+class FakePlatform(core.Platform):
+    name = "test"
+    commands_supported = True
+
+    def __init__(self):
+        self.streams = []
+        self.cmd_log = os.path.join(TMP, "commands.log")
+
+    def app_name(self, ids, pid=None):
+        return ids[0].title() if ids else None
+
+    def read_audio(self):
+        return self.streams
+
+
+class StoreTests(unittest.TestCase):
+    def test_fmt(self):
+        self.assertEqual(store.fmt(45), "45 s")
+        self.assertEqual(store.fmt(35 * 60), "35 m")
+        self.assertEqual(store.fmt(2 * 3600 + 5 * 60), "2 h 05 m")
+
+    def test_ranges(self):
+        now = dt.datetime(2026, 12, 5, 15, 0)  # a Saturday
+        self.assertEqual(store.range_bounds("week", now)[0], dt.datetime(2026, 11, 30))
+        self.assertEqual(store.range_bounds("last-week", now)[:2], (dt.datetime(2026, 11, 23), dt.datetime(2026, 11, 30)))
+        self.assertEqual(store.range_bounds("last-month", now)[:2], (dt.datetime(2026, 11, 1), dt.datetime(2026, 12, 1)))
+        self.assertEqual(store.retention_cutoff(now), dt.datetime(2026, 11, 1))
+        jan = dt.datetime(2027, 1, 10)
+        self.assertEqual(store.range_bounds("last-month", jan)[0], dt.datetime(2026, 12, 1))
+
+    def test_merge_counts_overlaps_once(self):
+        merged = store.merge([(0, 10), (5, 15), (20, 30)])
+        self.assertEqual(merged, [[0, 15], [20, 30]])
+        self.assertEqual(store.overlap(merged, 0, 100), 25)
+
+    def test_exit_note(self):
+        self.assertEqual(store.exit_note({"failed": 0, "runs": 3, "exit_codes": []}), "")
+        self.assertEqual(store.exit_note({"failed": 1, "runs": 1, "exit_codes": [2]}), "(failed, exit 2)")
+        self.assertEqual(store.exit_note({"failed": 2, "runs": 5, "exit_codes": [1, 130]}), "(2 failed, exit 1, 130)")
+
+
+class TrackerTests(unittest.TestCase):
+    def setUp(self):
+        self.platform = FakePlatform()
+        self.tracker = core.Tracker(self.platform, store.CONFIG_PATH)
+        with self.tracker.db:
+            self.tracker.db.execute("DELETE FROM intervals")
+            self.tracker.db.execute("DELETE FROM commands")
+
+    def test_default_config_is_created(self):
+        self.assertTrue(os.path.exists(store.CONFIG_PATH))
+        self.assertIn("plasmashell", self.tracker.rules.hidden)
+        self.assertIn("explorer.exe", self.tracker.rules.hidden)
+
+    def test_focus_idle_and_hidden(self):
+        t = self.tracker
+        t.set_window(["kate"], 0, False, ["kate"])
+        self.assertIn(("focus", "Kate"), t.open)
+        t.set_idle(True)
+        self.assertNotIn(("focus", "Kate"), t.open)
+        t.set_idle(False)
+        t.set_window(["plasmashell"], 0, False, [])
+        self.assertIsNone(t.focus)
+
+    def test_silent_streams_dont_count(self):
+        t = self.tracker
+        self.platform.streams = [("1", ["telegram-desktop"], 1, False), ("2", ["spotify"], 2, True)]
+        apps = dict(t.audio_apps(time.time() + 100))
+        self.assertIn("Spotify", apps)
+        self.assertNotIn("Telegram-Desktop", apps)
+
+    def test_browser_sound_goes_to_websites_when_extension_runs(self):
+        t = self.tracker
+        self.platform.streams = [("1", ["firefox"], 1, True), ("2", ["chrome"], 2, True)]
+        t.set_web(["music.example.com"], "firefox")
+        t._audio = (0, [])
+        keys = t.active_keys(time.time())
+        self.assertIn(("web", "music.example.com"), keys)
+        self.assertNotIn(("audio", "Firefox"), keys)       # covered by the extension
+        self.assertIn(("audio", "Chrome"), keys)           # no extension in Chrome
+
+    def test_summary_and_min_seconds(self):
+        t = self.tracker
+        now = time.time()
+        t.closed = [[None, now - 600, now - 300, ("focus", "Kate")],
+                    [None, now - 10, now - 5, ("focus", "Blip")],
+                    [None, now - 400, now - 100, ("web", "youtube.com")]]
+        t.flush()
+        d = t.summary("today")
+        names = [a["name"] for a in d["apps"]]
+        self.assertIn("Kate", names)
+        self.assertNotIn("Blip", names)                   # under 15 s
+        self.assertEqual(d["sites"][0]["name"], "youtube.com")
+        self.assertGreaterEqual(d["total"], 500)
+        self.assertTrue(d["commands_supported"])
+
+    def test_commands_grouped(self):
+        t = self.tracker
+        start = int(time.time() * 1e6)
+        with open(self.platform.cmd_log, "w") as f:
+            for ec in (0, 1, 0):
+                f.write(f"{start}\t2000000\t{ec}\t/home\tmake\n")
+        t.flush()
+        top = t.summary("today")["commands"]["top"]
+        self.assertEqual(top[0]["cmd"], "make")
+        self.assertEqual(top[0]["runs"], 3)
+        self.assertEqual(top[0]["exit_codes"], [1])
+
+    def test_reset_today(self):
+        t = self.tracker
+        now = time.time()
+        t.closed = [[None, now - 600, now - 300, ("focus", "Kate")]]
+        t.flush()
+        t.reset("today")
+        self.assertEqual(t.summary("today")["apps"], [])
+
+
+class ReportTests(unittest.TestCase):
+    def sample(self, rng):
+        start, end, now = store.range_bounds(rng)
+        buckets = [{"label": label, "seconds": 3600 * 4 + 40 * 60 if a <= now else 0, "future": a > now}
+                   for label, a, b in store.buckets_for(rng, start, end)]
+        return {"range": rng, "title": store.TITLES[rng], "start": start.isoformat(), "now": now.isoformat(),
+                "total": 50000, "buckets": buckets, "apps": [{"name": "Kate", "seconds": 4000}],
+                "sites": [], "commands": {"count": 0, "total": 0, "top": []}}
+
+    def test_every_range_renders_at_many_widths(self):
+        for rng in store.RANGES:
+            for cols in (50, 80, 120, 200):
+                lines = cli.report(self.sample(rng), True, cols)
+                for line in lines:
+                    text = "".join(t for t, _ in line)
+                    self.assertLessEqual(cli.width(text.rstrip()), max(cols, 50), (rng, cols, text))
+
+    def test_month_grid_formats(self):
+        d = self.sample("month")
+        wide = "".join(t for line in cli.report(d, True, 120) for t, _ in line)
+        narrow = "".join(t for line in cli.report(d, True, 80) for t, _ in line)
+        self.assertIn("4 h 40 m", wide)
+        self.assertIn("4h40m", narrow)
+
+
+class ServerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        core.PORT = 47777
+        cls.tracker = core.Tracker(FakePlatform(), store.CONFIG_PATH)
+        cls.server = core.start_server(cls.tracker)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+
+    def req(self, path, method="GET", headers=None, body=None):
+        r = urllib.request.Request(f"http://127.0.0.1:47777{path}", method=method, data=body,
+                                   headers={"Host": "127.0.0.1:47777", **(headers or {})})
+        try:
+            with urllib.request.urlopen(r, timeout=5) as resp:
+                return resp.status, resp.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+
+    def test_dashboard_and_summary(self):
+        code, body = self.req("/")
+        self.assertEqual(code, 200)
+        self.assertIn(b"Screen time", body)
+        code, body = self.req("/api/summary?range=week")
+        self.assertEqual(json.loads(body)["range"], "week")
+
+    def test_post_needs_header_and_right_host(self):
+        self.assertEqual(self.req("/api/web", "POST", body=b'{"sites":[]}')[0], 403)
+        self.assertEqual(self.req("/", headers={"Host": "evil.example:47777"})[0], 403)
+        code, _ = self.req("/api/web", "POST", {"X-Screentime": "1"}, b'{"sites":["a.com"],"browser":"chromium"}')
+        self.assertEqual(code, 200)
+        self.assertIn("chromium", self.tracker.web)
+
+    def test_preflight_only_for_extensions(self):
+        self.assertEqual(self.req("/api/web", "OPTIONS", {"Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(self.req("/api/web", "OPTIONS", {"Origin": "chrome-extension://abc"})[0], 204)
+
+
+if __name__ == "__main__":
+    unittest.main()

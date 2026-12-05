@@ -1,5 +1,11 @@
 __pycache__/
-# built by `make` from idle/screentime-idle.c
-idle/screentime-idle
-idle/ext-idle-notify-v1-client-protocol.h
-idle/ext-idle-notify-v1-protocol.c
+*.pyc
+*.bak
+# built by `make`
+linux/idle/screentime-idle
+linux/idle/ext-idle-notify-v1-client-protocol.h
+linux/idle/ext-idle-notify-v1-protocol.c
+dist/
+# built by windows/build.ps1
+build/
+*.spec

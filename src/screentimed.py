@@ -1,0 +1,757 @@
+#!/usr/bin/env python3
+"""screentimed (Linux): tracks focused apps, apps and websites playing sound, Zoom meetings and
+shell command timings, and serves the dashboard on http://127.0.0.1:7777.
+
+Works out which desktop it's running under and picks a way to see the focused window:
+  KDE Plasma (Wayland or X11)  KWin script, loaded automatically
+  GNOME (Wayland or X11)       the screentime GNOME Shell extension (install.sh installs it)
+  Sway / Hyprland / niri       their window-manager IPC
+  other X11 desktops           X11 window properties (Xfce, Cinnamon, MATE, LXQt, i3, ...)
+Set SCREENTIME_FOCUS=kwin|gnome|sway|hyprland|niri|x11|none to override."""
+import ctypes
+import ctypes.util
+import glob
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import core  # noqa: E402
+import store  # noqa: E402
+from core import log  # noqa: E402
+
+try:
+    import dbus
+    import dbus.service
+    from dbus.mainloop.glib import DBusGMainLoop
+    from gi.repository import GLib
+except ImportError as e:  # pragma: no cover
+    sys.exit(f"screentimed: missing Python module ({e.name}). Run ./install.sh to install dependencies.")
+
+ROOT = os.path.dirname(HERE)
+KWIN_SCRIPT = os.path.join(ROOT, "linux", "kwin-script.js")
+IDLE_BIN = os.path.join(ROOT, "linux", "idle", "screentime-idle")
+RUNTIME = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/screentime-{os.getuid()}", "screentime")
+CMD_LOG = os.path.join(RUNTIME, "commands.log")
+BUS_NAME = "io.github.fugaiii.Screentime"
+BUS_PATH = "/io/github/fugaiii/Screentime"
+POLL = 1            # seconds between focus/idle polls for backends that need polling
+SILENCE = 30        # peak sample level (of 32767) below which a stream counts as silent
+AUDIO_LISTEN = 0.4  # seconds spent listening to each sound stream per sample
+
+
+# ---------------------------------------------------------------- app names
+class Names:
+    """Maps window classes / desktop ids / program names to the app's name from its .desktop file."""
+    SKIP_EXEC = {"sh", "bash", "env", "flatpak", "python", "python3", "java", "electron", "gio", "xdg-open"}
+
+    def __init__(self):
+        self.idx = None
+        self.stamp = None
+        self.checked = 0.0
+        dirs = [os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")]
+        dirs += (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+        dirs += ["/var/lib/flatpak/exports/share", os.path.expanduser("~/.local/share/flatpak/exports/share"),
+                 "/var/lib/snapd/desktop"]
+        self.app_dirs = list(dict.fromkeys(os.path.join(d, "applications") for d in dirs if d))
+
+    def _stamp(self):
+        out = []
+        for d in self.app_dirs:
+            try:
+                out.append(os.stat(d).st_mtime)
+            except OSError:
+                out.append(None)
+        return out
+
+    def _maybe_rebuild(self):
+        """Rebuild when an applications folder changes (e.g. a newly installed game's shortcut)."""
+        now = time.time()
+        if self.idx is not None and now - self.checked < 30:
+            return
+        self.checked = now
+        stamp = self._stamp()
+        if self.idx is None or stamp != self.stamp:
+            self.stamp = stamp
+            self._build()
+
+    def _build(self):
+        exact, by_exec = {}, {}
+        for d in self.app_dirs:
+            for path in sorted(glob.glob(os.path.join(d, "*.desktop"))):
+                entry = self._parse(path)
+                name = entry.get("Name")
+                if not name or entry.get("Type", "Application") != "Application":
+                    continue
+                did = os.path.basename(path)[: -len(".desktop")]
+                exec_line = entry.get("Exec", "")
+                keys = [did, entry.get("StartupWMClass", "")]
+                # Steam game shortcuts: Steam names the game's window steam_app_<id>.
+                m = re.search(r"steam://rungameid/(\d+)", exec_line)
+                if m:
+                    keys.append(f"steam_app_{m.group(1)}")
+                # Snap apps: "firefox_firefox.desktop" -> also "firefox".
+                if "_" in did and d.startswith("/var/lib/snapd"):
+                    keys.append(did.split("_", 1)[1])
+                for k in keys:
+                    if k:
+                        exact.setdefault(k.lower(), name)
+                exe = exec_line.split()
+                if exe and os.path.basename(exe[0]) not in self.SKIP_EXEC:
+                    by_exec.setdefault(os.path.basename(exe[0]).lower(), set()).add(name)
+        # A program name only identifies an app if exactly one app launches it
+        # (every Steam game launches "steam", so "steam" must not map to any of them).
+        idx = {k: next(iter(v)) for k, v in by_exec.items() if len(v) == 1}
+        idx.update(exact)  # exact ids always win over program names
+        if "steam" in idx:
+            idx.setdefault("steamwebhelper", idx["steam"])  # Steam's interface process
+        self.idx = idx
+
+    @staticmethod
+    def _parse(path):
+        out, in_entry = {}, False
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    line = line.strip()
+                    if line.startswith("["):
+                        if in_entry:
+                            break
+                        in_entry = line == "[Desktop Entry]"
+                    elif in_entry and "=" in line:
+                        k, v = line.split("=", 1)
+                        out.setdefault(k.strip(), v.strip())
+        except OSError:
+            pass
+        return out
+
+    def lookup(self, *candidates):
+        self._maybe_rebuild()
+        cands = [str(c) for c in candidates if c]
+        for c in cands:
+            low = c.lower()
+            hit = self.idx.get(low) or self.idx.get(low[: -len(".desktop")] if low.endswith(".desktop") else low)
+            if hit:
+                return hit
+        if not cands:
+            return None
+        base = cands[0].removesuffix(".desktop").split(".")[-1] or cands[0]
+        return base[:1].upper() + base[1:]
+
+
+def steam_app_of(pid):
+    """Steam games run with SteamAppId in their environment; map them to steam_app_<id>,
+    the same name Steam gives their windows, so a game's sound and window match."""
+    try:
+        with open(f"/proc/{int(pid)}/environ", "rb") as f:
+            env = f.read().split(b"\0")
+    except (OSError, ValueError, TypeError):
+        return None
+    for var in env:
+        if var.startswith((b"SteamAppId=", b"SteamGameId=")):
+            app = var.split(b"=", 1)[1].decode(errors="ignore")
+            if app.isdigit() and app != "0":
+                return f"steam_app_{app}"
+    return None
+
+
+def has(cmd):
+    from shutil import which
+    return which(cmd) is not None
+
+
+def run_json(cmd, timeout=3):
+    try:
+        out = subprocess.run(cmd, capture_output=True, timeout=timeout).stdout
+        return json.loads(out.decode("utf-8", "replace") or "null")
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------- sound
+class Audio:
+    """Finds apps with an open playback stream (PipeWire, or PulseAudio as a fallback), then
+    listens to each stream for a moment: many apps keep a stream open while silent."""
+
+    def __init__(self):
+        self.kind = "pipewire" if has("pw-dump") else "pulseaudio" if has("pactl") else None
+        self.can_listen = has("parec")
+        if not self.kind:
+            log("sound: neither pw-dump nor pactl found; sound won't be counted")
+        elif not self.can_listen:
+            log("sound: parec not found, so silent streams can't be told apart and will count")
+
+    def streams(self):
+        """[(index, ids, pid)] for every playback stream that's running."""
+        if self.kind == "pipewire":
+            return self._pipewire()
+        if self.kind == "pulseaudio":
+            return self._pulse()
+        return []
+
+    def _pipewire(self):
+        objs = run_json(["pw-dump"], timeout=4) or []
+        clients = {o.get("id"): (o.get("info") or {}).get("props") or {}
+                   for o in objs if o.get("type") == "PipeWire:Interface:Client"}
+        out = []
+        for o in objs:
+            info = o.get("info") or {}
+            p = info.get("props") or {}
+            if p.get("media.class") != "Stream/Output/Audio" or info.get("state") != "running":
+                continue
+            # Some apps (e.g. Telegram via OpenAL) only name themselves on their PipeWire client.
+            c = clients.get(p.get("client.id")) or {}
+
+            def get(k):
+                return p.get(k) or c.get(k)
+            ids = [get("pipewire.access.portal.app_id"), get("application.process.binary"),
+                   get("application.name"), p.get("node.name")]
+            out.append((p.get("object.serial"), [i for i in ids if i], get("application.process.id")))
+        return out
+
+    def _pulse(self):
+        try:
+            text = subprocess.run(["pactl", "list", "sink-inputs"], capture_output=True, timeout=4,
+                                  env=dict(os.environ, LC_ALL="C")).stdout.decode("utf-8", "replace")
+        except Exception:
+            return []
+        out = []
+        for block in text.split("Sink Input #")[1:]:
+            index = block.split("\n", 1)[0].strip()
+            if re.search(r"^\s*Corked: yes", block, re.M):
+                continue
+            props = dict(re.findall(r'^\s*([\w.-]+) = "(.*)"\s*$', block, re.M))
+            ids = [props.get("pipewire.access.portal.app_id"), props.get("application.process.binary"),
+                   props.get("application.name")]
+            out.append((index, [i for i in ids if i], props.get("application.process.id")))
+        return out
+
+    def loud(self, indexes):
+        """Which streams made actual sound during the last AUDIO_LISTEN seconds."""
+        if not self.can_listen:
+            return set(indexes)
+        procs, loud = {}, set()
+        for i in indexes:
+            try:
+                procs[i] = subprocess.Popen(
+                    ["parec", f"--monitor-stream={i}", "--format=s16le", "--rate=8000",
+                     "--channels=1", "--latency-msec=50", "--raw",
+                     # KDE ignores volume-meter streams, so no microphone icon flashes
+                     "--property=application.id=org.PulseAudio.pavucontrol"],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            except OSError:
+                loud.add(i)
+        if procs:
+            time.sleep(AUDIO_LISTEN)
+            for i, proc in procs.items():
+                proc.kill()
+                data = proc.communicate()[0]
+                samples = memoryview(data[: len(data) // 2 * 2]).cast("h")
+                if any(abs(x) > SILENCE for x in samples):
+                    loud.add(i)
+        return loud
+
+
+class LinuxPlatform(core.Platform):
+    name = "linux"
+    commands_supported = True
+    cmd_log = CMD_LOG
+
+    def __init__(self):
+        self.names = Names()
+        self.audio = Audio()
+        self.focus_backend = "none"
+        self.idle_backend = "none"
+
+    def app_name(self, ids, pid=None):
+        return self.names.lookup(steam_app_of(pid), *ids)
+
+    def read_audio(self):
+        streams = [s for s in self.audio.streams() if s[0] is not None]
+        loud = self.audio.loud([s[0] for s in streams])
+        return [(index, ids, pid, index in loud) for index, ids, pid in streams]
+
+    def describe(self):
+        return {"focus": self.focus_backend, "idle": self.idle_backend, "sound": self.audio.kind,
+                "silence_check": self.audio.can_listen, "desktop": os.environ.get("XDG_CURRENT_DESKTOP", ""),
+                "session": os.environ.get("XDG_SESSION_TYPE", "")}
+
+
+def is_zoom_meeting(ident, title):
+    return "zoom" in str(ident).lower() and "meeting" in str(title).lower()
+
+
+# ---------------------------------------------------------------- session environment
+def refresh_session_env(bus):
+    """A user service may start before the desktop has published WAYLAND_DISPLAY etc.
+    Pick them up from systemd's user environment, or find the sockets ourselves."""
+    try:
+        mgr = bus.get_object("org.freedesktop.systemd1", "/org/freedesktop/systemd1")
+        env = mgr.Get("org.freedesktop.systemd1.Manager", "Environment",
+                      dbus_interface="org.freedesktop.DBus.Properties")
+        for item in env:
+            k, _, v = str(item).partition("=")
+            if k in ("WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE",
+                     "SWAYSOCK", "HYPRLAND_INSTANCE_SIGNATURE", "NIRI_SOCKET", "XDG_SESSION_DESKTOP"):
+                os.environ.setdefault(k, v)
+    except dbus.DBusException:
+        pass
+    rt = os.environ.get("XDG_RUNTIME_DIR", "")
+    if rt:
+        if "SWAYSOCK" not in os.environ:
+            socks = glob.glob(os.path.join(rt, "sway-ipc.*.sock"))
+            if socks:
+                os.environ["SWAYSOCK"] = max(socks, key=os.path.getmtime)
+        if "HYPRLAND_INSTANCE_SIGNATURE" not in os.environ:
+            sigs = glob.glob(os.path.join(rt, "hypr", "*", ".socket.sock"))
+            if sigs:
+                os.environ["HYPRLAND_INSTANCE_SIGNATURE"] = os.path.basename(os.path.dirname(
+                    max(sigs, key=os.path.getmtime)))
+        if "NIRI_SOCKET" not in os.environ:
+            socks = glob.glob(os.path.join(rt, "niri.*.sock"))
+            if socks:
+                os.environ["NIRI_SOCKET"] = max(socks, key=os.path.getmtime)
+        if "WAYLAND_DISPLAY" not in os.environ:
+            socks = sorted(glob.glob(os.path.join(rt, "wayland-[0-9]")))
+            if socks:
+                os.environ["WAYLAND_DISPLAY"] = os.path.basename(socks[0])
+
+
+def bus_has(bus, name):
+    try:
+        return bool(bus.name_has_owner(name))
+    except dbus.DBusException:
+        return False
+
+
+# ---------------------------------------------------------------- focus: pushed over D-Bus
+class Service(dbus.service.Object):
+    """KWin script and GNOME extension call Window() whenever the focused window changes."""
+
+    def __init__(self, bus, tracker, platform):
+        super().__init__(bus, BUS_PATH)
+        self.tracker = tracker
+        self.platform = platform
+        self.last_report = 0.0
+
+    @dbus.service.method(BUS_NAME)
+    def Window(self, rclass, desktop, zoom, windows="", pid=0):
+        self.last_report = time.time()
+        self.tracker.set_window([str(desktop), str(rclass)], int(pid or 0), bool(zoom),
+                                str(windows).split("\n"))
+
+
+def load_kwin_script(bus):
+    """Load the KWin script, replacing any copy from an earlier daemon run."""
+    name_file = os.path.join(RUNTIME, "kwin-script-name")
+    try:
+        scripting = dbus.Interface(bus.get_object("org.kde.KWin", "/Scripting"), "org.kde.kwin.Scripting")
+        old_names = {"screentime"}
+        try:
+            with open(name_file) as f:
+                old_names.add(f.read().strip())
+        except OSError:
+            pass
+        for old in old_names:
+            if old and scripting.isScriptLoaded(old):
+                scripting.unloadScript(old)
+        name = f"screentime-{os.getpid()}-{int(time.time())}"
+        sid = int(scripting.loadScript(KWIN_SCRIPT, name, signature="ss"))
+        with open(name_file, "w") as f:
+            f.write(name)
+        # Start it via Scripting.start(), not /Scripting/Script<id>.run(): KWin reuses ids after
+        # an unload while the old script still holds that D-Bus path, so run() can hit the dead one.
+        # Asynchronous, because the script reports to us immediately.
+        scripting.start(
+            reply_handler=lambda: log(f"KWin script running: {name} (id {sid})"),
+            error_handler=lambda e: log("KWin script failed to start:", e))
+    except dbus.DBusException as e:
+        log("could not load KWin script:", e)
+
+
+# ---------------------------------------------------------------- focus: polled
+class X11:
+    """Minimal Xlib access through ctypes (no extra Python packages needed)."""
+
+    def __init__(self):
+        lib = ctypes.util.find_library("X11") or "libX11.so.6"
+        x = self.x = ctypes.cdll.LoadLibrary(lib)
+        c = ctypes
+        x.XOpenDisplay.restype = c.c_void_p
+        x.XOpenDisplay.argtypes = [c.c_char_p]
+        x.XDefaultRootWindow.restype = c.c_ulong
+        x.XDefaultRootWindow.argtypes = [c.c_void_p]
+        x.XInternAtom.restype = c.c_ulong
+        x.XInternAtom.argtypes = [c.c_void_p, c.c_char_p, c.c_int]
+        x.XGetWindowProperty.argtypes = [
+            c.c_void_p, c.c_ulong, c.c_ulong, c.c_long, c.c_long, c.c_int, c.c_ulong,
+            c.POINTER(c.c_ulong), c.POINTER(c.c_int), c.POINTER(c.c_ulong), c.POINTER(c.c_ulong),
+            c.POINTER(c.c_void_p)]
+        x.XFree.argtypes = [c.c_void_p]
+        # Windows can vanish between listing and reading them; ignore those errors
+        # (Xlib's default handler would exit the program).
+        self._handler = c.CFUNCTYPE(c.c_int, c.c_void_p, c.c_void_p)(lambda d, e: 0)
+        x.XSetErrorHandler(self._handler)
+        self.dpy = x.XOpenDisplay(None)
+        if not self.dpy:
+            raise OSError("cannot open X display " + os.environ.get("DISPLAY", "(unset)"))
+        self.root = x.XDefaultRootWindow(self.dpy)
+        self.atoms = {}
+
+    def atom(self, name):
+        if name not in self.atoms:
+            self.atoms[name] = self.x.XInternAtom(self.dpy, name.encode(), False)
+        return self.atoms[name]
+
+    def prop(self, win, name):
+        c = ctypes
+        typ, fmt, n, after, data = c.c_ulong(), c.c_int(), c.c_ulong(), c.c_ulong(), c.c_void_p()
+        ok = self.x.XGetWindowProperty(self.dpy, win, self.atom(name), 0, 1 << 16, False, 0,
+                                       c.byref(typ), c.byref(fmt), c.byref(n), c.byref(after), c.byref(data))
+        if ok != 0 or not data.value:
+            return None
+        try:
+            if fmt.value == 8:
+                return c.string_at(data.value, n.value)
+            if fmt.value == 32:  # 32-bit X data is stored as C longs
+                return list((c.c_ulong * n.value).from_address(data.value))
+            return None
+        finally:
+            self.x.XFree(data)
+
+    def text(self, win, name):
+        raw = self.prop(win, name)
+        return raw.decode("utf-8", "replace") if isinstance(raw, bytes) else ""
+
+
+class X11Focus:
+    name = "x11"
+
+    def __init__(self, x11):
+        self.x = x11
+
+    def poll(self):
+        x = self.x
+        active = (x.prop(x.root, "_NET_ACTIVE_WINDOW") or [0])[0]
+        hidden = x.atom("_NET_WM_STATE_HIDDEN")
+        open_ids, zoom, focus = set(), False, None
+        for w in x.prop(x.root, "_NET_CLIENT_LIST") or []:
+            cls = (x.prop(w, "WM_CLASS") or b"").split(b"\0")
+            ids = [s.decode("utf-8", "replace") for s in reversed(cls[:2]) if s]  # class, then instance
+            title = x.text(w, "_NET_WM_NAME") or x.text(w, "WM_NAME")
+            if w == active:
+                focus = (ids, (x.prop(w, "_NET_WM_PID") or [0])[0])
+            if hidden in (x.prop(w, "_NET_WM_STATE") or []):
+                continue
+            open_ids.update(ids)
+            zoom = zoom or any(is_zoom_meeting(i, title) for i in ids)
+        ids, pid = focus or ([], 0)
+        return ids, pid, zoom, open_ids
+
+
+class SwayFocus:
+    name = "sway"
+
+    def poll(self):
+        tree = run_json(["swaymsg", "-t", "get_tree", "-r"])
+        if not tree:
+            return None
+        found, stack = [], [tree]
+        while stack:
+            n = stack.pop()
+            stack += n.get("nodes", []) + n.get("floating_nodes", [])
+            if n.get("pid") and n.get("type") in ("con", "floating_con"):
+                wp = n.get("window_properties") or {}
+                ids = [n.get("app_id"), wp.get("class"), wp.get("instance")]
+                found.append(([i for i in ids if i], n["pid"], n.get("focused"), n.get("name") or ""))
+        focus = next(((ids, pid) for ids, pid, f, _ in found if f), ([], 0))
+        zoom = any(is_zoom_meeting(i, t) for ids, _, _, t in found for i in ids)
+        return focus[0], focus[1], zoom, {i for ids, _, _, _ in found for i in ids}
+
+
+class HyprlandFocus:
+    name = "hyprland"
+
+    def poll(self):
+        clients = run_json(["hyprctl", "-j", "clients"])
+        active = run_json(["hyprctl", "-j", "activewindow"]) or {}
+        if clients is None:
+            return None
+        open_ids, zoom = set(), False
+        for c in clients:
+            ids = [c.get("class"), c.get("initialClass")]
+            if not c.get("hidden"):
+                open_ids.update(i for i in ids if i)
+            zoom = zoom or any(is_zoom_meeting(i, c.get("title")) for i in ids if i)
+        ids = [i for i in (active.get("class"), active.get("initialClass")) if i]
+        return ids, active.get("pid") or 0, zoom, open_ids
+
+
+class NiriFocus:
+    name = "niri"
+
+    def poll(self):
+        wins = run_json(["niri", "msg", "-j", "windows"])
+        if wins is None:
+            return None
+        focus = next((w for w in wins if w.get("is_focused")), {})
+        zoom = any(is_zoom_meeting(w.get("app_id"), w.get("title")) for w in wins)
+        return ([focus["app_id"]] if focus.get("app_id") else [], focus.get("pid") or 0, zoom,
+                {w["app_id"] for w in wins if w.get("app_id")})
+
+
+# ---------------------------------------------------------------- idle
+class WaylandIdle:
+    """Runs the small C helper that uses the ext-idle-notify-v1 Wayland protocol
+    (KWin, Sway, Hyprland, niri, wlroots compositors)."""
+    name = "wayland ext-idle-notify"
+
+    def __init__(self, tracker):
+        self.tracker = tracker
+        self.proc = None
+        self.failures = 0
+        self.start()
+
+    def start(self):
+        try:
+            self.proc = subprocess.Popen([IDLE_BIN, str(core.IDLE_SECS)], stdout=subprocess.PIPE, text=True)
+        except OSError as e:
+            log("idle helper failed to start:", e, "(run ./install.sh to build it)")
+            return
+        GLib.io_add_watch(self.proc.stdout, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, self._on_line)
+
+    def _on_line(self, src, cond):
+        line = src.readline()
+        if not line:  # helper exited (compositor restarted, or it lacks the protocol)
+            self.proc.wait()
+            self.failures += 1
+            delay = min(300, 10 * self.failures)
+            log(f"idle helper exited; restarting in {delay}s")
+            GLib.timeout_add_seconds(delay, self._restart)
+            return False
+        self.failures = 0
+        self.tracker.set_idle(line.strip() == "idle")
+        return True
+
+    def _restart(self):
+        self.start()
+        return False
+
+    def poll(self):
+        pass
+
+
+class MutterIdle:
+    """GNOME: ask Mutter how long since the last input."""
+    name = "gnome mutter"
+
+    def __init__(self, tracker, bus):
+        self.tracker = tracker
+        self.bus = bus
+
+    def poll(self):
+        try:
+            mon = self.bus.get_object("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core")
+            ms = int(mon.GetIdletime(dbus_interface="org.gnome.Mutter.IdleMonitor"))
+        except dbus.DBusException:
+            return
+        self.tracker.set_idle(ms >= core.IDLE_SECS * 1000)
+
+
+class X11Idle:
+    """X11: the MIT-SCREEN-SAVER extension reports time since the last input."""
+    name = "x11 screensaver extension"
+
+    class Info(ctypes.Structure):
+        _fields_ = [("window", ctypes.c_ulong), ("state", ctypes.c_int), ("kind", ctypes.c_int),
+                    ("til_or_since", ctypes.c_ulong), ("idle", ctypes.c_ulong), ("eventMask", ctypes.c_ulong)]
+
+    def __init__(self, tracker, x11):
+        self.tracker = tracker
+        self.x = x11
+        self.xss = ctypes.cdll.LoadLibrary(ctypes.util.find_library("Xss") or "libXss.so.1")
+        self.xss.XScreenSaverQueryInfo.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(self.Info)]
+        self.info = self.Info()
+
+    def poll(self):
+        if self.xss.XScreenSaverQueryInfo(self.x.dpy, self.x.root, ctypes.byref(self.info)):
+            self.tracker.set_idle(self.info.idle >= core.IDLE_SECS * 1000)
+
+
+# ---------------------------------------------------------------- putting it together
+class Session:
+    """Chooses the focus/idle backends once a graphical session is available."""
+
+    def __init__(self, bus, tracker, platform, service):
+        self.bus, self.tracker, self.platform, self.service = bus, tracker, platform, service
+        self.focus = None     # poller, or "push" for KWin/GNOME
+        self.idle = None
+        self.x11 = None
+        self.warned = False
+        self.started = time.time()
+
+    def _x11(self):
+        if self.x11 is None:
+            self.x11 = X11()
+        return self.x11
+
+    def choose(self):
+        if self.focus is not None:
+            return False  # done; stop retrying
+        refresh_session_env(self.bus)
+        env = os.environ
+        wanted = env.get("SCREENTIME_FOCUS", "").lower()
+        desktop = (env.get("XDG_CURRENT_DESKTOP", "") + ":" + env.get("XDG_SESSION_DESKTOP", "")).lower()
+        wayland = bool(env.get("WAYLAND_DISPLAY")) or env.get("XDG_SESSION_TYPE") == "wayland"
+        try:
+            if wanted == "kwin" or (not wanted and bus_has(self.bus, "org.kde.KWin")):
+                self.focus, kind = "push", "kwin"
+                self.bus.watch_name_owner("org.kde.KWin",
+                                          lambda owner: owner and GLib.idle_add(lambda: load_kwin_script(self.bus)))
+            elif wanted == "gnome" or (not wanted and bus_has(self.bus, "org.gnome.Shell")):
+                self.focus, kind = "push", "gnome extension"
+                GLib.timeout_add_seconds(60, self._check_gnome_extension)
+            elif wanted == "sway" or (not wanted and env.get("SWAYSOCK") and has("swaymsg")):
+                self.focus = SwayFocus()
+            elif wanted == "hyprland" or (not wanted and env.get("HYPRLAND_INSTANCE_SIGNATURE") and has("hyprctl")):
+                self.focus = HyprlandFocus()
+            elif wanted == "niri" or (not wanted and env.get("NIRI_SOCKET") and has("niri")):
+                self.focus = NiriFocus()
+            elif wanted == "x11" or (not wanted and env.get("DISPLAY") and not wayland):
+                self.focus = X11Focus(self._x11())
+            elif wanted == "none":
+                self.focus, kind = "push", "none"
+            else:
+                if not self.warned:
+                    self.warned = True
+                    log("no supported desktop found yet (KDE, GNOME, Sway, Hyprland, niri or X11); "
+                        "will keep looking. Sound and commands are still counted.")
+                return True  # retry later
+        except OSError as e:
+            log("focus backend failed:", e)
+            return True
+        if self.focus != "push":
+            kind = self.focus.name
+        self.platform.focus_backend = kind
+        log("focused window from:", kind)
+
+        # Idle detection
+        try:
+            if "gnome" in desktop or kind == "gnome extension":
+                self.idle = MutterIdle(self.tracker, self.bus)
+            elif wayland and env.get("WAYLAND_DISPLAY"):
+                self.idle = WaylandIdle(self.tracker)
+            elif env.get("DISPLAY"):
+                self.idle = X11Idle(self.tracker, self._x11())
+        except OSError as e:
+            log("idle detection unavailable:", e)
+        self.platform.idle_backend = self.idle.name if self.idle else "none"
+        log("idle from:", self.platform.idle_backend)
+        return False
+
+    def _check_gnome_extension(self):
+        if not self.service.last_report:
+            log("no reports from the GNOME Shell extension yet. Run ./install.sh, then log out and back in "
+                "(or: gnome-extensions enable screentime@fugaiii.github.io)")
+        return False
+
+    def poll(self):
+        if self.focus is not None and self.focus != "push":
+            try:
+                got = self.focus.poll()
+            except Exception as e:
+                log("focus poll failed:", e)
+                got = None
+            if got is not None:
+                ids, pid, zoom, windows = got
+                self.tracker.set_window(ids, pid, zoom, windows)
+        if self.idle:
+            self.idle.poll()
+        return True
+
+
+def watch_lock(bus, system_bus, tracker):
+    """Screen lock: desktop screensaver signals, plus logind's LockedHint."""
+    for iface in ("org.freedesktop.ScreenSaver", "org.gnome.ScreenSaver", "org.cinnamon.ScreenSaver",
+                  "org.mate.ScreenSaver", "org.xfce.ScreenSaver"):
+        bus.add_signal_receiver(tracker.set_locked, signal_name="ActiveChanged", dbus_interface=iface)
+    if not system_bus:
+        return
+    try:
+        user = system_bus.get_object("org.freedesktop.login1", f"/org/freedesktop/login1/user/_{os.getuid()}")
+        display = user.Get("org.freedesktop.login1.User", "Display", dbus_interface="org.freedesktop.DBus.Properties")
+        path = str(display[1])
+        if path == "/":
+            return
+
+        def changed(iface, props, _invalid):
+            if "LockedHint" in props:
+                tracker.set_locked(bool(props["LockedHint"]))
+        system_bus.add_signal_receiver(changed, signal_name="PropertiesChanged",
+                                       dbus_interface="org.freedesktop.DBus.Properties",
+                                       bus_name="org.freedesktop.login1", path=path)
+    except dbus.DBusException:
+        pass
+
+
+def add_signal(sig, handler):
+    try:
+        from gi.repository import GLibUnix
+        GLibUnix.signal_add(GLib.PRIORITY_HIGH, sig, handler)
+    except (ImportError, AttributeError):
+        GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, handler)
+
+
+def main():
+    if "--version" in sys.argv:
+        print("screentimed", core.VERSION)
+        return
+    os.makedirs(RUNTIME, exist_ok=True)
+    if core.port_in_use():
+        sys.exit(f"screentimed: port {core.PORT} is already in use (is screentimed already running?)")
+    DBusGMainLoop(set_as_default=True)
+    bus = dbus.SessionBus()
+    try:
+        system_bus = dbus.SystemBus()
+    except dbus.DBusException:
+        system_bus = None
+
+    platform = LinuxPlatform()
+    tracker = core.Tracker(platform, store.CONFIG_PATH)
+    try:
+        bus_name = dbus.service.BusName(BUS_NAME, bus, do_not_queue=True)  # noqa: F841
+    except dbus.NameExistsException:
+        sys.exit("screentimed: already running")
+    service = Service(bus, tracker, platform)
+    watch_lock(bus, system_bus, tracker)
+
+    session = Session(bus, tracker, platform, service)
+    if session.choose():
+        GLib.timeout_add_seconds(10, session.choose)
+
+    core.start_server(tracker)
+    GLib.timeout_add_seconds(POLL, session.poll)
+    GLib.timeout_add_seconds(core.TICK, tracker.tick)
+    GLib.timeout_add_seconds(core.FLUSH, tracker.flush)
+
+    loop = GLib.MainLoop()
+
+    def stop(*_):
+        tracker.tick()
+        tracker.flush()
+        loop.quit()
+        return False
+
+    add_signal(signal.SIGTERM, stop)
+    add_signal(signal.SIGINT, stop)
+    log(f"screentimed {core.VERSION} running; dashboard at http://127.0.0.1:{core.PORT}")
+    loop.run()
+
+
+if __name__ == "__main__":
+    main()

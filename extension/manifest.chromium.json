@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Screentime: websites with sound",
+  "version": "0",
+  "description": "Tells your local Screentime app which websites are playing sound. Talks only to 127.0.0.1 (your own computer).",
+  "homepage_url": "https://github.com/fugaiii/screentime",
+  "icons": { "128": "icon.png" },
+  "permissions": ["tabs", "alarms"],
+  "host_permissions": ["http://127.0.0.1:7777/*"],
+  "background": { "service_worker": "background.js" },
+  "minimum_chrome_version": "120"
+}

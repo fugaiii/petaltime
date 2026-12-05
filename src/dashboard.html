@@ -68,7 +68,7 @@
   .reset { border: 1px solid var(--border); background: var(--surface); color: var(--bad); font: inherit; font-size: 15px;
            padding: 5px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
   .reset:hover { border-color: var(--bad); }
-  .reset[hidden] { display: none; }
+  .reset[hidden], [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -89,7 +89,7 @@
     <div class="hero">
       <div><div class="big" id="total">–</div><div class="sub" id="sub"></div></div>
       <div class="stat"><b id="avg">–</b><span id="avgLabel">daily average</span></div>
-      <div class="stat"><b id="ncmd">–</b><span>commands run</span></div>
+      <div class="stat" id="ncmdStat"><b id="ncmd">–</b><span>commands run</span></div>
     </div>
     <h2 id="chartTitle">By hour</h2>
     <div class="chart" id="chart" role="img"></div>
@@ -100,8 +100,8 @@
     <section class="card"><h2>Websites with sound</h2><ul class="rank" id="sites"></ul></section>
   </div>
 
-  <section class="card cmds"><h2>Top commands</h2><div id="cmds"></div></section>
-  <footer><span>Counts focused apps (until 5 min without input), anything playing sound, Zoom meetings, and always-on apps like Clawd while you're here. Overlaps are counted once in the total. Apps and sites used under 15 s aren't listed. Keeps this month and last month. Refreshes every minute.</span>
+  <section class="card cmds" id="cmdsCard"><h2>Top commands</h2><div id="cmds"></div></section>
+  <footer><span>Counts focused apps (until 5 min without input), anything playing sound, Zoom meetings, and always-on apps from your apps.conf while you're here. Overlaps are counted once in the total. Apps and sites used under 15 s aren't listed. Keeps this month and last month. Refreshes every minute.</span>
     <button class="reset" id="reset">Reset</button></footer>
 </main>
 <div class="tip" id="tip"></div>
@@ -180,7 +180,7 @@ const RANGE_LABEL = { today: "today", week: "this week", month: "this month" };
 
 $("reset").addEventListener("click", async () => {
   if (!RANGE_LABEL[range]) return;
-  if (!confirm(`Delete all screen time and commands for ${RANGE_LABEL[range]}? This can't be undone.`)) return;
+  if (!confirm(`Delete all tracked time for ${RANGE_LABEL[range]}? This can't be undone.`)) return;
   const r = await fetch("/api/reset?range=" + range, { method: "POST", headers: { "X-Screentime": "1" } });
   if (!r.ok) alert("Reset failed — is the screentime daemon running?");
   load();
@@ -203,12 +203,19 @@ async function load() {
   $("sub").textContent = "screen time " + labels[d.range];
   const days = d.buckets.filter(b => !b.future && b.seconds > 0).length;
   const multi = !["today", "yesterday"].includes(d.range);
-  $("avg").textContent = multi ? fmt(d.total / Math.max(days, 1)) : fmt(d.commands.total);
-  $("avgLabel").textContent = multi ? "daily average" : "spent in commands";
+  const cmds = d.commands_supported !== false;   // Windows doesn't time shell commands
+  $("ncmdStat").hidden = $("cmdsCard").hidden = !cmds;
+  if (multi) {
+    $("avg").textContent = fmt(d.total / Math.max(days, 1)); $("avgLabel").textContent = "daily average";
+  } else if (cmds) {
+    $("avg").textContent = fmt(d.commands.total); $("avgLabel").textContent = "spent in commands";
+  } else {
+    $("avg").textContent = d.apps.length; $("avgLabel").textContent = "apps used";
+  }
   $("ncmd").textContent = d.commands.count;
   drawChart(d);
   drawRank($("apps"), d.apps, "Nothing tracked yet.");
-  drawRank($("sites"), d.sites, "No audible tabs yet — is the Zen extension installed?");
+  drawRank($("sites"), d.sites, "No websites with sound yet. Is the browser extension installed?");
   drawCmds(d.commands);
 }
 

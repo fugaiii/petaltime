@@ -1,0 +1,423 @@
+"""Screentime for Windows: a tray app that tracks the focused app, apps and websites playing
+sound, and Zoom meetings, and shows everything on the dashboard at http://127.0.0.1:7777.
+
+    screentime.exe              start (or, if already running, just open the dashboard)
+    screentime.exe --background start without opening the dashboard (used at Windows sign-in)
+    screentime.exe --selftest F check that tracking works and write a report to file F
+"""
+import ctypes
+import json
+import os
+import sys
+import threading
+import time
+import webbrowser
+from ctypes import wintypes
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import core  # noqa: E402
+import store  # noqa: E402
+from core import log  # noqa: E402
+
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+version = ctypes.WinDLL("version", use_last_error=True)
+dwmapi = ctypes.WinDLL("dwmapi")
+
+DASHBOARD = f"http://127.0.0.1:{core.PORT}"
+POLL = 1
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+APP_NAME = "Screentime"
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+DWMWA_CLOAKED = 14
+ZOOM_MEETING_CLASSES = {"confmultitabcontentwndclass", "zpcontentviewwndclass"}
+
+WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.IsWindowVisible.argtypes = [wintypes.HWND]
+user32.IsIconic.argtypes = [wintypes.HWND]
+user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
+user32.EnumChildWindows.argtypes = [wintypes.HWND, WNDENUMPROC, wintypes.LPARAM]
+user32.OpenInputDesktop.restype = wintypes.HANDLE
+user32.SwitchDesktop.argtypes = [wintypes.HANDLE]
+user32.CloseDesktop.argtypes = [wintypes.HANDLE]
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                ctypes.POINTER(wintypes.DWORD)]
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+version.GetFileVersionInfoSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
+version.GetFileVersionInfoW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+version.VerQueryValueW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p),
+                                   ctypes.POINTER(wintypes.UINT)]
+dwmapi.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+
+
+class LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+
+# ---------------------------------------------------------------- window helpers
+def window_pid(hwnd):
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def window_class(hwnd):
+    buf = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(hwnd, buf, 256)
+    return buf.value
+
+
+def window_title(hwnd):
+    buf = ctypes.create_unicode_buffer(512)
+    user32.GetWindowTextW(hwnd, buf, 512)
+    return buf.value
+
+
+def exe_path(pid):
+    h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not h:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(32768)
+        if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+            return buf.value
+        return ""
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def exe_ids(pid):
+    """['spotify.exe', 'spotify'] for a process: config files can use either."""
+    path = exe_path(pid)
+    if not path:
+        return []
+    base = os.path.basename(path).lower()
+    return [base, base[:-4] if base.endswith(".exe") else base]
+
+
+def is_cloaked(hwnd):
+    val = ctypes.c_int(0)
+    dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, ctypes.byref(val), ctypes.sizeof(val))
+    return val.value != 0
+
+
+def top_windows():
+    """Visible, not minimized, not cloaked top-level windows."""
+    out = []
+
+    def cb(hwnd, _):
+        if user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd) and not is_cloaked(hwnd) \
+                and window_title(hwnd):
+            out.append(hwnd)
+        return True
+    user32.EnumWindows(WNDENUMPROC(cb), 0)
+    return out
+
+
+def real_app_pid(hwnd):
+    """Store apps live inside ApplicationFrameHost.exe; find the app's own process."""
+    pid = window_pid(hwnd)
+    if not exe_path(pid).lower().endswith("applicationframehost.exe"):
+        return pid
+    found = []
+
+    def cb(child, _):
+        cpid = window_pid(child)
+        if cpid != pid:
+            found.append(cpid)
+            return False
+        return True
+    user32.EnumChildWindows(hwnd, WNDENUMPROC(cb), 0)
+    return found[0] if found else pid
+
+
+def file_description(path):
+    """The app's friendly name from its .exe (e.g. 'Google Chrome'), if it has one."""
+    try:
+        size = version.GetFileVersionInfoSizeW(path, None)
+        if not size:
+            return None
+        buf = ctypes.create_string_buffer(size)
+        if not version.GetFileVersionInfoW(path, 0, size, buf):
+            return None
+        ptr, length = ctypes.c_void_p(), wintypes.UINT()
+        if not version.VerQueryValueW(buf, r"\VarFileInfo\Translation", ctypes.byref(ptr), ctypes.byref(length)) \
+                or length.value < 4:
+            return None
+        lang, codepage = ctypes.cast(ptr, ctypes.POINTER(ctypes.c_ushort * 2)).contents
+        for cp in (f"{lang:04x}{codepage:04x}", "040904b0", "040904e4"):
+            if version.VerQueryValueW(buf, rf"\StringFileInfo\{cp}\FileDescription",
+                                      ctypes.byref(ptr), ctypes.byref(length)) and length.value > 1:
+                text = ctypes.wstring_at(ptr, length.value - 1).strip()
+                if text:
+                    return text
+    except OSError:
+        pass
+    return None
+
+
+# ---------------------------------------------------------------- platform
+class WindowsPlatform(core.Platform):
+    name = "windows"
+    commands_supported = False
+
+    def __init__(self):
+        self._names = {}
+        self._pid_cache = {}
+        self.sound = "windows audio sessions"
+        try:
+            import comtypes  # noqa: F401
+            from pycaw.pycaw import AudioUtilities, IAudioMeterInformation  # noqa: F401
+        except Exception as e:  # pragma: no cover
+            log("sound tracking unavailable:", e)
+            self.sound = None
+
+    def app_name(self, ids, pid=None):
+        path = exe_path(pid) if pid else ""
+        key = path or (ids[0] if ids else "")
+        if key in self._names:
+            return self._names[key]
+        name = file_description(path) if path else None
+        if not name or name.lower() in ("application", "app"):
+            base = (ids[0] if ids else os.path.basename(path)) or "Unknown"
+            base = base[:-4] if base.lower().endswith(".exe") else base
+            name = base[:1].upper() + base[1:]
+        self._names[key] = name
+        return name
+
+    def read_audio(self):
+        if not self.sound:
+            return []
+        from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+        out = []
+        for s in AudioUtilities.GetAllSessions():
+            if not s.Process or s.State != 1:  # 1 = AudioSessionStateActive
+                continue
+            try:
+                peak = s._ctl.QueryInterface(IAudioMeterInformation).GetPeakValue()
+            except Exception:
+                peak = None
+            pid = s.ProcessId
+            out.append((f"pid{pid}", exe_ids(pid), pid, None if peak is None else peak > 0.001))
+        return out
+
+    def describe(self):
+        return {"focus": "win32 foreground window", "idle": "GetLastInputInfo", "sound": self.sound}
+
+
+# ---------------------------------------------------------------- sampling
+def idle_seconds():
+    info = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+    if not user32.GetLastInputInfo(ctypes.byref(info)):
+        return 0
+    return ((kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000
+
+
+def is_locked(foreground_ids):
+    if "lockapp.exe" in foreground_ids:
+        return True
+    desk = user32.OpenInputDesktop(0, False, 0x0100)  # DESKTOP_SWITCHDESKTOP
+    if not desk:
+        return True  # the secure desktop (lock / UAC screen) is showing
+    try:
+        return not user32.SwitchDesktop(desk)
+    finally:
+        user32.CloseDesktop(desk)
+
+
+def sample():
+    """(ids, pid, zoom meeting open, open window ids) for the current moment."""
+    fg = user32.GetForegroundWindow()
+    ids, pid = [], 0
+    if fg:
+        pid = real_app_pid(fg)
+        ids = exe_ids(pid)
+        cls = window_class(fg)
+        if cls in ("Shell_TrayWnd", "Progman", "WorkerW", "Shell_SecondaryTrayWnd"):
+            ids = ["windows-shell"]  # taskbar / desktop, not an app (hidden in apps.conf)
+    open_ids, zoom = set(), False
+    for hwnd in top_windows():
+        wids = exe_ids(real_app_pid(hwnd))
+        open_ids.update(wids)
+        if "zoom.exe" in wids and (window_class(hwnd).lower() in ZOOM_MEETING_CLASSES
+                                   or "meeting" in window_title(hwnd).lower()):
+            zoom = True
+    return ids, pid, zoom, open_ids
+
+
+class Runner:
+    def __init__(self):
+        self.platform = WindowsPlatform()
+        self.tracker = core.Tracker(self.platform, store.CONFIG_PATH)
+        self.stopping = threading.Event()
+
+    def loop(self):
+        try:
+            import comtypes
+            comtypes.CoInitialize()  # sound sessions are COM objects, read from this thread
+        except Exception:
+            pass
+        last_tick = last_flush = time.time()
+        while not self.stopping.wait(POLL):
+            try:
+                ids, pid, zoom, windows = sample()
+                self.tracker.set_locked(is_locked(ids))
+                self.tracker.set_idle(idle_seconds() >= core.IDLE_SECS)
+                self.tracker.set_window(ids, pid, zoom, windows)
+                now = time.time()
+                if now - last_tick >= core.TICK:
+                    self.tracker.tick()
+                    last_tick = now
+                if now - last_flush >= core.FLUSH:
+                    self.tracker.flush()
+                    last_flush = now
+            except Exception as e:
+                log("sampling failed:", repr(e))
+
+    def stop(self):
+        self.stopping.set()
+        self.tracker.tick()
+        self.tracker.flush()
+
+
+# ---------------------------------------------------------------- start with Windows
+def exe_command(background=True):
+    if getattr(sys, "frozen", False):
+        cmd = f'"{sys.executable}"'
+    else:
+        pyw = sys.executable.replace("python.exe", "pythonw.exe")
+        cmd = f'"{pyw}" "{os.path.abspath(__file__)}"'
+    return cmd + (" --background" if background else "")
+
+
+def autostart_enabled():
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            winreg.QueryValueEx(k, APP_NAME)
+            return True
+    except OSError:
+        return False
+
+
+def set_autostart(on):
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+        if on:
+            winreg.SetValueEx(k, APP_NAME, 0, winreg.REG_SZ, exe_command())
+        else:
+            try:
+                winreg.DeleteValue(k, APP_NAME)
+            except OSError:
+                pass
+
+
+def first_run_setup():
+    """On the very first start, turn on 'Start with Windows' (can be turned off from the tray)."""
+    marker = os.path.join(store.DATA_DIR, ".installed")
+    if os.path.exists(marker):
+        return
+    try:
+        set_autostart(True)
+    except OSError as e:
+        log("could not enable start with Windows:", e)
+    os.makedirs(store.DATA_DIR, exist_ok=True)
+    with open(marker, "w") as f:
+        f.write(core.VERSION)
+
+
+# ---------------------------------------------------------------- tray icon
+def run_tray(runner):
+    import pystray
+    from PIL import Image
+
+    image = Image.open(core.resource("icon.png"))
+
+    def open_dashboard(*_):
+        webbrowser.open(DASHBOARD)
+
+    def toggle_autostart(*_):
+        set_autostart(not autostart_enabled())
+
+    def quit_app(icon, _):
+        runner.stop()
+        icon.stop()
+
+    menu = pystray.Menu(
+        pystray.MenuItem("Open dashboard", open_dashboard, default=True),
+        pystray.MenuItem("Start with Windows", toggle_autostart, checked=lambda _: autostart_enabled()),
+        pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Quit Screentime", quit_app),
+    )
+    pystray.Icon(APP_NAME, image, "Screentime", menu).run()
+
+
+# ---------------------------------------------------------------- self-test (used by CI)
+def selftest(path):
+    report = {"version": core.VERSION}
+    platform = WindowsPlatform()
+
+    def attempt(name, fn):
+        try:
+            report[name] = fn()
+        except Exception as e:
+            report[name] = f"ERROR: {e!r}"
+    attempt("sample", lambda: [list(x) if isinstance(x, set) else x for x in sample()])
+    attempt("idle_seconds", idle_seconds)
+    attempt("locked", lambda: is_locked([]))
+    attempt("audio", lambda: [list(map(str, s)) for s in platform.read_audio()])
+    attempt("name_of_this_process", lambda: platform.app_name(exe_ids(os.getpid()), os.getpid()))
+    attempt("explorer_description", lambda: file_description(os.path.join(os.environ["WINDIR"], "explorer.exe")))
+    runner = Runner()
+    server = core.start_server(runner.tracker)
+    runner.tracker.set_window(["notepad.exe", "notepad"], 0, False, ["notepad"])
+    runner.tracker.tick()
+    time.sleep(1.2)
+    runner.tracker.tick()
+    import urllib.request
+    with urllib.request.urlopen(f"{DASHBOARD}/api/summary?range=today", timeout=5) as r:
+        report["summary_apps"] = json.load(r)["apps"]
+    with urllib.request.urlopen(f"{DASHBOARD}/", timeout=5) as r:
+        report["dashboard_bytes"] = len(r.read())
+    with urllib.request.urlopen(f"{DASHBOARD}/api/status", timeout=5) as r:
+        report["status"] = json.load(r)
+    server.shutdown()
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2, default=str)
+
+
+def main():
+    args = sys.argv[1:]
+    if "--selftest" in args:
+        return selftest(args[args.index("--selftest") + 1])
+    if "--version" in args:
+        print("screentime", core.VERSION)
+        return
+    if core.port_in_use():
+        # Already running: just show the dashboard.
+        if "--background" not in args:
+            webbrowser.open(DASHBOARD)
+        return
+    os.makedirs(store.DATA_DIR, exist_ok=True)
+    if getattr(sys, "frozen", False) or not sys.stderr:
+        core.log_to_file(os.path.join(store.DATA_DIR, "screentime.log"))
+    first_run_setup()
+    runner = Runner()
+    core.start_server(runner.tracker)
+    threading.Thread(target=runner.loop, daemon=True).start()
+    log(f"screentime {core.VERSION} running; dashboard at {DASHBOARD}")
+    if "--background" not in args:
+        webbrowser.open(DASHBOARD)
+    run_tray(runner)
+
+
+if __name__ == "__main__":
+    main()
