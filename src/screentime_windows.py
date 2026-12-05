@@ -184,6 +184,7 @@ def file_description(path):
 class WindowsPlatform(core.Platform):
     name = "windows"
     commands_supported = False
+    update_how = "Download the new .exe, quit this version from the tray, then run the new one."
 
     def __init__(self):
         self._names = {}
@@ -363,36 +364,6 @@ def first_run_setup():
         f.write(core.VERSION)
 
 
-# ---------------------------------------------------------------- update check
-UPDATE_EVERY = 12 * 3600
-
-
-def updates_enabled():
-    return store.load_settings().get("check_updates", True) is not False
-
-
-def update_loop(tracker, on_new):
-    """Check GitHub for a newer version shortly after starting, then twice a day."""
-    time.sleep(60)
-    told = None
-    while True:
-        if updates_enabled():
-            try:
-                found = core.check_for_update()
-                with tracker.lock:
-                    tracker.update = found
-                if found and found["version"] != told:
-                    told = found["version"]
-                    log("update available:", found["version"])
-                    on_new(found)
-            except Exception as e:   # offline, GitHub down, ...: just try again later
-                log("update check failed:", repr(e))
-        else:
-            with tracker.lock:
-                tracker.update = None
-        time.sleep(UPDATE_EVERY)
-
-
 # ---------------------------------------------------------------- tray icon
 def run_tray(runner):
     import pystray
@@ -420,7 +391,7 @@ def run_tray(runner):
             webbrowser.open(tracker.update["url"])
 
     def toggle_updates(icon, _):
-        on = not updates_enabled()
+        on = not core.updates_enabled()
         store.save_setting("check_updates", on)
         if not on:
             with tracker.lock:
@@ -432,7 +403,7 @@ def run_tray(runner):
         pystray.MenuItem(update_label, download_update, visible=lambda _: tracker.update is not None),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Start with Windows", toggle_autostart, checked=lambda _: autostart_enabled()),
-        pystray.MenuItem("Check for updates", toggle_updates, checked=lambda _: updates_enabled()),
+        pystray.MenuItem("Check for updates", toggle_updates, checked=lambda _: core.updates_enabled()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit Screentime", quit_app),
     )
@@ -447,7 +418,7 @@ def run_tray(runner):
         except Exception as e:
             log("could not show the update notification:", repr(e))
 
-    threading.Thread(target=update_loop, args=(tracker, on_new), name="updates", daemon=True).start()
+    core.start_update_checks(tracker, on_new)
     icon.run()
 
 

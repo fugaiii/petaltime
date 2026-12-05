@@ -77,6 +77,8 @@ class Live:
             if time.monotonic() < self.hint_until else ""
         if time.monotonic() < self.message[1]:
             hint = " " + self.message[0]
+        elif not hint and getattr(self, "update", None):
+            hint = f" ✨ Screentime {self.update['version']} is out: run `screentime update`"
         foot = f"{hint}{more}{state}"
         self.put(h - 1, 0, foot, curses.A_DIM)
         self.put(h - 1, max(0, w - len(self.updated) - 2), self.updated, curses.A_DIM)
@@ -202,6 +204,7 @@ class Live:
         d, self.live = cli.fetch(TABS[self.tab])
         self.apply_theme(d.get("theme") or store.load_theme())
         self.lines = cli.report(d, self.live, cols=self.scr.getmaxyx()[1] - 1)
+        self.update = d.get("update")
         self.updated = time.strftime("%H:%M:%S")
 
     def select(self, i):

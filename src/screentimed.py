@@ -14,6 +14,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -261,6 +262,7 @@ class LinuxPlatform(core.Platform):
     name = "linux"
     commands_supported = True
     cmd_log = CMD_LOG
+    update_how = "Run `screentime update` in a terminal, or click Update now in the notification."
 
     def __init__(self):
         self.names = Names()
@@ -708,6 +710,102 @@ def add_signal(sig, handler):
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, handler)
 
 
+# ---------------------------------------------------------------- notifications + updates
+ROOT = os.path.dirname(HERE)
+UPDATED_MARKER = os.path.join(store.DATA_DIR, ".updated-from")
+
+
+class Notifier:
+    """Desktop notifications (org.freedesktop.Notifications: KDE, GNOME, Xfce, Sway with mako/dunst...)."""
+    PATH = "/org/freedesktop/Notifications"
+
+    def __init__(self, bus):
+        self.bus = bus
+        self.actions = {}   # notification id -> {action key: callback}
+        bus.add_signal_receiver(self._invoked, "ActionInvoked", "org.freedesktop.Notifications", path=self.PATH)
+        bus.add_signal_receiver(self._closed, "NotificationClosed", "org.freedesktop.Notifications", path=self.PATH)
+
+    def send(self, summary, body, actions=()):
+        """actions: [(key, label, callback)]. Must be called from the main loop."""
+        flat = []
+        for key, label, _ in actions:
+            flat += [key, label]
+        icon = os.path.join(ROOT, "assets", "icon.png")
+
+        def sent(nid):
+            if actions:
+                self.actions[int(nid)] = {key: cb for key, _, cb in actions}
+        try:
+            obj = self.bus.get_object("org.freedesktop.Notifications", self.PATH)
+            obj.Notify("Screentime", dbus.UInt32(0), icon if os.path.exists(icon) else "", summary, body,
+                       dbus.Array(flat, signature="s"), {"urgency": dbus.Byte(1)}, dbus.Int32(-1),
+                       dbus_interface="org.freedesktop.Notifications",
+                       reply_handler=sent, error_handler=lambda e: log("notification failed:", e))
+        except dbus.DBusException as e:
+            log("no notification service:", e)
+        return False   # (so it can be used with GLib.idle_add)
+
+    def _invoked(self, nid, key):
+        cb = self.actions.get(int(nid), {}).get(str(key))
+        if cb:
+            self.actions.pop(int(nid), None)
+            cb()
+
+    def _closed(self, nid, *_):
+        self.actions.pop(int(nid), None)
+
+
+def is_git_install():
+    return os.path.isdir(os.path.join(ROOT, ".git")) and bool(shutil.which("git"))
+
+
+def run_update_in_background():
+    """`screentime update --auto`, outside this service: the installer restarts the service."""
+    cmd = [sys.executable, os.path.join(HERE, "screentime_cli.py"), "update", "--auto"]
+    if shutil.which("systemd-run"):
+        cmd = ["systemd-run", "--user", "--collect", "--quiet", "--unit", f"screentime-update-{int(time.time())}"] + cmd
+    try:
+        subprocess.Popen(cmd, start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log("updating:", " ".join(cmd))
+    except OSError as e:
+        log("could not start the update:", e)
+
+
+def open_url(url):
+    try:
+        subprocess.Popen(["xdg-open", url], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def setup_updates(bus, tracker):
+    notifier = Notifier(bus)
+
+    def announce(found):
+        actions = [("default", "What's new", lambda: open_url(found["url"])),
+                   ("notes", "What's new", lambda: open_url(found["url"]))]
+        body = f"Version {found['version']} is out (you have {core.VERSION})."
+        if is_git_install():
+            actions.insert(1, ("update", "Update now", run_update_in_background))
+            body += " Click Update now, or run `screentime update` in a terminal."
+        GLib.idle_add(notifier.send, "Screentime update available", body, actions)
+
+    core.start_update_checks(tracker, announce)
+
+    # Just updated? Say so once.
+    try:
+        with open(UPDATED_MARKER, encoding="utf-8") as f:
+            old = f.read().strip()
+        os.unlink(UPDATED_MARKER)
+        if old and old != core.VERSION:
+            GLib.timeout_add_seconds(3, notifier.send, "Screentime updated",
+                                     f"Updated from {old} to {core.VERSION}. Your data and settings are unchanged.")
+    except OSError:
+        pass
+
+
 def main():
     if "--version" in sys.argv:
         print("screentimed", core.VERSION)
@@ -737,6 +835,7 @@ def main():
 
     core.start_server(tracker)
     tracker.start_audio()
+    setup_updates(bus, tracker)
     GLib.timeout_add_seconds(POLL, core.safe(session.poll))
     GLib.timeout_add_seconds(core.TICK, core.safe(tracker.tick))
     GLib.timeout_add_seconds(core.FLUSH, core.safe(tracker.flush))

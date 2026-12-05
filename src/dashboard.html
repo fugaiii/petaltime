@@ -263,7 +263,8 @@ async function load() {
   const up = $("update");
   if (d.update && /^https:\/\/github\.com\//.test(d.update.url)) {
     up.href = d.update.url;
-    up.innerHTML = `✨ Screentime ${esc(d.update.version)} is available. <b>Download it</b>, then quit this version from the tray and run the new .exe.`;
+    const how = esc(d.update.how || "").replace(/`([^`]+)`/g, "<code>$1</code>");
+    up.innerHTML = `✨ Screentime ${esc(d.update.version)} is available. <b>What's new</b>. ${how}`;
     up.hidden = false;
   } else up.hidden = true;
   const cmds = d.commands_supported !== false;   // Windows doesn't time shell commands

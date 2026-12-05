@@ -7,6 +7,8 @@
   screentime color [C1 [C2]]  show or change the colours (terminal and dashboard)
   screentime dashboard        open the web dashboard (http://127.0.0.1:7777)
   screentime reset RANGE      delete tracked time for today, week or month
+  screentime update           update to the newest version (keeps your data)
+  screentime updates on|off   turn the twice-a-day check for new versions on or off
   screentime --version        show the version
   screentime --help           show this help
 
@@ -293,6 +295,14 @@ def status():
     print(f"  focused app          {st.get('focus') or '-'}")
     print("  counting             " + (", ".join(st.get("counting_now", [])) or "nothing"))
     print("  open windows         " + (", ".join(st.get("open_windows", [])) or "-"))
+    up = st.get("update_available")
+    print(head("Updates"))
+    if up:
+        print(f"  version {up['version']} is available: run `screentime update`")
+    else:
+        import core
+        print("  " + ("up to date (checked twice a day)" if core.updates_enabled()
+                      else "checking is off (screentime updates on)"))
     print(head("Files"))
     print(f"  app rules            {st.get('config')}")
     print(f"  database             {st.get('database')}")
@@ -354,6 +364,94 @@ def color(args):
     print("  " + "  ".join(f"{swatch(h)}{n}" for n, h in store.PRESETS.items()))
 
 
+# ---------------------------------------------------------------- updating
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+RELEASES = "https://github.com/fugaiii/screentime/releases/latest"
+
+
+def notify(summary, body):
+    """Desktop notification from the command line (used by background updates)."""
+    import subprocess
+    try:
+        if shutil.which("notify-send"):
+            subprocess.run(["notify-send", "-a", "Screentime", summary, body], timeout=10)
+        elif shutil.which("gdbus"):
+            subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
+                            "--object-path", "/org/freedesktop/Notifications",
+                            "--method", "org.freedesktop.Notifications.Notify",
+                            "Screentime", "0", "", summary, body, "[]", "{}", "-1"],
+                           timeout=10, stdout=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
+def code_version():
+    import re
+    try:
+        with open(os.path.join(ROOT, "src", "core.py"), encoding="utf-8") as f:
+            m = re.search(r'^VERSION = "([^"]+)"', f.read(), re.M)
+        return m.group(1) if m else "?"
+    except OSError:
+        return "?"
+
+
+def update(args):
+    """git pull + ./install.sh. --auto: started from the notification (no terminal)."""
+    import subprocess
+    auto = "--auto" in args
+    out = None
+    if auto:
+        os.makedirs(store.DATA_DIR, exist_ok=True)
+        out = open(os.path.join(store.DATA_DIR, "update.log"), "w")
+
+    def fail(msg):
+        if auto:
+            notify("Screentime update failed", msg)
+        sys.exit("screentime: " + msg)
+
+    def git(*a):
+        return subprocess.run(["git", "-C", ROOT, *a], text=True, capture_output=True)
+
+    if not os.path.isdir(os.path.join(ROOT, ".git")) or not shutil.which("git"):
+        fail(f"this copy wasn't installed with git, so it can't update itself. Download the newest version from {RELEASES}")
+    if git("status", "--porcelain", "--untracked-files=no").stdout.strip():
+        fail(f"files in {ROOT} were changed by hand, so updating could lose those changes. "
+             "Undo them (or run `git stash` there), then try again.")
+    old, before = code_version(), git("rev-parse", "HEAD").stdout.strip()
+    print(f"Updating Screentime in {ROOT} ...", flush=True)
+    r = git("pull", "--ff-only")
+    if r.returncode != 0:
+        fail("couldn't download the update (are you online?): " + (r.stderr.strip().splitlines() or ["git pull failed"])[-1])
+    if git("rev-parse", "HEAD").stdout.strip() == before:
+        print(f"Already up to date (version {old}).")
+        if auto:
+            notify("Screentime is up to date", f"You already have the newest version ({old}).")
+        return
+    os.makedirs(store.DATA_DIR, exist_ok=True)
+    with open(os.path.join(store.DATA_DIR, ".updated-from"), "w", encoding="utf-8") as f:
+        f.write(old)   # the restarted tracker announces the update
+    cmd = [os.path.join(ROOT, "install.sh")]
+    if auto or not sys.stdin.isatty():
+        cmd += ["--skip-deps"]   # no terminal to ask for a password in
+    r = subprocess.run(cmd, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT if out else None,
+                       stdin=subprocess.DEVNULL if auto else None)
+    if r.returncode != 0:
+        fail(f"the installer stopped with an error. Run `screentime update` in a terminal to see why"
+             + (f" (log: {out.name})" if out else "") + ".")
+    print(f"Updated from {old} to {code_version()}. Your data and settings are unchanged.")
+
+
+def updates_setting(args):
+    import core
+    if args and args[0].lower() in ("on", "off"):
+        store.save_setting("check_updates", args[0].lower() == "on")
+    on = core.updates_enabled()
+    print(f"Checking for new versions is {'on' if on else 'off'}.")
+    print("  (twice a day Screentime asks GitHub for the newest version number; nothing about you is sent)")
+    if not args:
+        print("  screentime updates on|off   to change it")
+
+
 def main():
     if len(sys.argv) == 1 or sys.argv[1].lower() == "live":
         if sys.stdout.isatty() and sys.stdin.isatty():
@@ -374,6 +472,10 @@ def main():
         return color(sys.argv[2:])
     if arg == "reset":
         return reset((sys.argv[2] if len(sys.argv) > 2 else "").lower())
+    if arg in ("update", "upgrade"):
+        return update(sys.argv[2:])
+    if arg in ("updates", "update-check"):
+        return updates_setting(sys.argv[2:])
     if arg in ("dashboard", "web", "open"):
         os.execvp("xdg-open", ["xdg-open", API])
     if arg not in store.RANGES:

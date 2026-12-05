@@ -232,6 +232,7 @@ The **Reset** button at the bottom deletes the tracked time for today, this week
 | `screentime color blue` | Change the main colour (the accent becomes a darker shade of it). Also: `screentime color "#88c0d0" "#5e81ac"` to pick both, `screentime color reset` for pink. |
 | `screentime dashboard` | Open the web dashboard in your browser. |
 | `screentime reset today` | Delete today's tracked time (asks first). Also: `reset week`, `reset month`. |
+| `screentime update` | Update to the newest version. See [Updating](#updating). |
 | `screentime --version` | Show the version. |
 | `screentime --help` | Show the list of commands. |
 
@@ -306,9 +307,9 @@ Windows: open http://127.0.0.1:7777/api/status and look at `open_windows` (e.g. 
 
 - **Everything stays on your computer.** Screentime has no account, no cloud and no telemetry. The dashboard is served
   only to your own machine (127.0.0.1); other devices on your network can't open it.
-- **The one exception: the Windows app checks for updates.** About twice a day it asks GitHub what the newest version
-  of Screentime is (the same as opening the Releases page). Nothing about you or your screen time is sent.
-  Turn it off with right-click on the tray icon → **Check for updates**. The Linux version never goes online.
+- **The one exception: checking for updates.** About twice a day Screentime asks GitHub what the newest version
+  is (the same as opening the Releases page). Nothing about you or your screen time is sent.
+  Turn it off with `screentime updates off` (Linux) or right-click the tray icon → **Check for updates** (Windows).
 - It records **which app** and **which website** (just the name, like `youtube.com`, never the full address or page title),
   and **when**. On Linux it also records the terminal commands you run (not their output).
 - **Your data:** Linux `~/.local/share/screentime/screentime.db`, Windows `%LOCALAPPDATA%\screentime\screentime.db`.
@@ -339,13 +340,23 @@ in the tray menu, and a banner on the dashboard. To update, download the new .ex
 right page), quit Screentime from the tray, run the new .exe, and delete the old one.
 Your data and settings stay. "Start with Windows" automatically switches to the new .exe.
 
-**Linux:**
+**Linux:** Screentime tells you when there's a new version: a desktop notification with an **Update now** button,
+a banner on the dashboard, and a line at the bottom of the live view. Click **Update now**, or run:
+
+```bash
+screentime update
+```
+
+That downloads the new version and reinstalls it (it's `git pull` + `./install.sh` for you), then shows
+"Screentime updated". If you'd rather do it by hand:
 
 ```bash
 cd ~/.local/share/screentime-app     # wherever you cloned it
 git pull
 ./install.sh
 ```
+
+> Versions before 2.3 don't have `screentime update` yet: update those once by hand, as above.
 
 **Updating never touches your tracked time or settings.** `git pull` only changes the program files in
 `screentime-app`. Your data lives in a separate folder (`~/.local/share/screentime`), and your settings
@@ -448,6 +459,9 @@ Everything you can type, press or set, in one place.
 | `screentime color reset` | Back to pink (`default` works too) |
 | `screentime dashboard` | Open the web dashboard |
 | `screentime reset today` · `week` · `month` | Delete tracked time and commands for that period (asks first) |
+| `screentime update` | Update to the newest version (keeps your data and settings) |
+| `screentime updates` | Show whether the twice-a-day check for new versions is on |
+| `screentime updates on` · `off` | Turn the check for new versions on or off |
 | `screentime --version` | Show the version |
 | `screentime --help` | Show the command list |
 
@@ -527,7 +541,7 @@ Lines starting with `#` are comments. Changes apply within a few seconds, withou
 | Tracked time (database) | `~/.local/share/screentime/screentime.db` | `%LOCALAPPDATA%\screentime\screentime.db` |
 | App rules | `~/.config/screentime/apps.conf` | `%APPDATA%\screentime\apps.conf` |
 | Colours | `~/.config/screentime/theme.json` | `%APPDATA%\screentime\theme.json` |
-| Other settings (update check) | | `%APPDATA%\screentime\settings.json` |
+| Other settings (update check) | `~/.config/screentime/settings.json` | `%APPDATA%\screentime\settings.json` |
 | The program | `~/.local/share/screentime-app` (where you cloned it) | wherever you put the .exe |
 
 ### Environment variables (advanced)

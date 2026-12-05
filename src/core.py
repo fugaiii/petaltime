@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import store
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 RELEASES_API = "https://api.github.com/repos/fugaiii/screentime/releases/latest"
 PORT = 7777
 TICK = 5            # seconds between samples
@@ -150,6 +150,7 @@ class Platform:
     name = "unknown"
     commands_supported = False   # whether shell commands are timed on this platform
     cmd_log = None               # path of the command log the shell hooks write
+    update_how = ""              # one line telling people how to update (shown with update notices)
 
     def app_name(self, ids, pid=None):
         """Display name for an app identified by window class / app id / program name."""
@@ -572,6 +573,42 @@ def check_for_update():
         "User-Agent": f"Screentime/{VERSION}", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=15) as r:
         return newer_release(json.load(r))
+
+
+UPDATE_EVERY = 12 * 3600
+
+
+def updates_enabled():
+    return store.load_settings().get("check_updates", True) is not False
+
+
+def update_loop(tracker, on_new, first_delay=60):
+    """Check GitHub for a newer version shortly after starting, then twice a day.
+    on_new(found) is called once per new version (from this thread)."""
+    time.sleep(first_delay)
+    told = None
+    while True:
+        if updates_enabled():
+            try:
+                found = check_for_update()
+                if found:
+                    found["how"] = tracker.platform.update_how
+                with tracker.lock:
+                    tracker.update = found
+                if found and found["version"] != told:
+                    told = found["version"]
+                    log("update available:", found["version"])
+                    on_new(found)
+            except Exception as e:   # offline, GitHub down, ...: just try again later
+                log("update check failed:", repr(e))
+        else:
+            with tracker.lock:
+                tracker.update = None
+        time.sleep(UPDATE_EVERY)
+
+
+def start_update_checks(tracker, on_new):
+    threading.Thread(target=update_loop, args=(tracker, on_new), name="updates", daemon=True).start()
 
 
 def safe(fn):
