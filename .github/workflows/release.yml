@@ -1,6 +1,6 @@
 name: Release
-# Push a tag like v2.0.0 to build everything, publish a GitHub release, update the
-# apt/dnf/apk repositories (GitHub Pages) and the AUR package.
+# Push a tag like v2.0.0 to build everything, publish a GitHub release and update the AUR package.
+# Then package-sources.yml updates the apt/dnf/apk sources on GitHub Pages.
 on:
   push:
     tags: ["v*"]
@@ -100,39 +100,6 @@ jobs:
             --notes-file .github/release-notes.md \
             "dist/Petaltime-${GITHUB_REF_NAME}-windows.exe" dist/petaltime-firefox.xpi dist/petaltime-chromium.zip \
             dist/packages/*
-
-  # The apt, dnf/zypper and apk repositories at https://fugaiii.github.io/petaltime/
-  repositories:
-    needs: release
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y apt-utils createrepo-c
-      - uses: actions/download-artifact@v4
-        with: { pattern: "packages-*", path: packages, merge-multiple: true }
-      - uses: actions/download-artifact@v4
-        with: { pattern: "apk-*", path: packages, merge-multiple: true }
-      - name: Build the repositories
-        env:
-          GPG_KEY: ${{ secrets.PACKAGES_GPG_KEY }}
-          APK_KEY: ${{ secrets.PACKAGES_APK_KEY }}
-        run: |
-          printf '%s\n' "$GPG_KEY" | gpg --batch --import
-          printf '%s\n' "$APK_KEY" > "$RUNNER_TEMP/apk.key"
-          GPG_KEY_ID=$(gpg --show-keys --with-colons packaging/keys/petaltime.asc | awk -F: '/^fpr/ {print $10; exit}') \
-          APK_KEY_FILE="$RUNNER_TEMP/apk.key" packaging/make-repos.sh packages site
-          rm "$RUNNER_TEMP/apk.key"
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: site }
-      - id: deploy
-        uses: actions/deploy-pages@v4
 
   # https://aur.archlinux.org/packages/petaltime (only once the AUR_SSH_KEY secret is set)
   aur:
