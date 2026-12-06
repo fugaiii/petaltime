@@ -231,6 +231,22 @@ class TrackerTests(unittest.TestCase):
         finally:
             store.range_bounds = real
 
+    def test_latest_commands_count_each_day_separately(self):
+        noon = dt.datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
+        today, before = noon.timestamp(), (noon - dt.timedelta(days=1)).timestamp()
+        rows = [("ls", 1, 0, today)] + [("ls", 1, 0, before + i) for i in range(5)]
+        real = store.range_bounds
+        store.range_bounds = lambda name: (noon - dt.timedelta(days=3), noon + dt.timedelta(days=1),
+                                           noon + dt.timedelta(days=1))
+        try:
+            def runs(sort):
+                d = store.summarize(self.tracker.db, "week", extra_commands=rows, sort=sort)
+                return [c["runs"] for c in d["commands"]["top"] if c["cmd"] == "ls"]
+            self.assertEqual(runs("recent"), [1, 5])
+            self.assertEqual(runs("runs"), [6])
+        finally:
+            store.range_bounds = real
+
     def test_command_sort_is_remembered(self):
         self.assertEqual(store.command_sort(), "time")
         try:
@@ -528,6 +544,18 @@ class ReportTests(unittest.TestCase):
                         self.assertLessEqual(cli.width("".join(t for t, _ in line).rstrip()), cols)
                     on = [t.strip() for line in lines for t, style in line if style == "sort_on"]
                     self.assertEqual(on, [store.COMMAND_SORTS[sort][0]])
+
+    def test_date_is_written_once_per_day(self):
+        noon = dt.datetime(2026, 12, 6, 12, 0)
+        times = [noon, noon - dt.timedelta(hours=1), noon - dt.timedelta(days=1), noon - dt.timedelta(days=1, hours=1)]
+        d = self.sample("week")
+        d["commands"] = {"count": 4, "total": 4, "sort": "recent", "top": [
+            {"cmd": "cmd", "seconds": 1, "runs": 1, "failed": 0, "exit_codes": [], "last": t.timestamp()} for t in times]}
+        text = ["".join(t for t, _ in line) for line in cli.report(d, True, 100)][-4:]
+        dates = [noon.strftime("%d %b"), (noon - dt.timedelta(days=1)).strftime("%d %b")]
+        self.assertEqual([[x in line for x in dates] for line in text],
+                         [[True, False], [False, False], [False, True], [False, False]])
+        self.assertEqual(len({line.index("cmd") for line in text}), 1)   # still lined up
 
     def test_month_grid_formats(self):
         d = self.sample("month")

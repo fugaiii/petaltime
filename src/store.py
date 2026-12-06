@@ -160,7 +160,7 @@ def command_sort():
     return value if isinstance(value, str) and value in COMMAND_SORTS else "time"
 
 
-def summarize(db, name, top_commands=15, extra_intervals=(), extra_commands=(), sort="time"):
+def summarize(db, name, top_commands=None, extra_intervals=(), extra_commands=(), sort="time"):
     """extra_intervals / extra_commands: data the daemon holds in memory and hasn't written yet,
     so live views stay current without writing to disk every second."""
     start, end, now = range_bounds(name)
@@ -194,7 +194,9 @@ def summarize(db, name, top_commands=15, extra_intervals=(), extra_commands=(), 
         for label, a, b in buckets_for(name, start, end)
     ]
 
-    # Commands, grouped by identical command line.
+    # Commands, grouped by identical command line. Latest first, each day is counted separately:
+    # "(7×)" next to a date has to mean 7 times that day, not 7 times that week.
+    top_commands = top_commands or (50 if sort == "recent" else 15)
     crows = db.execute(
         "SELECT cmd, duration, exit, start FROM commands WHERE start >= ? AND start < ?", (s, e)
     ).fetchall()
@@ -204,7 +206,8 @@ def summarize(db, name, top_commands=15, extra_intervals=(), extra_commands=(), 
         cmd = clean_text(cmd)   # (also tidies commands saved by older versions)
         if not cmd:
             continue
-        g = groups.setdefault(cmd, {"cmd": cmd, "seconds": 0.0, "runs": 0, "failed": 0, "exit_codes": set(), "last": 0})
+        key = (cmd, dt.date.fromtimestamp(st)) if sort == "recent" else cmd
+        g = groups.setdefault(key, {"cmd": cmd, "seconds": 0.0, "runs": 0, "failed": 0, "exit_codes": set(), "last": 0})
         g["seconds"] += dur
         g["runs"] += 1
         g["last"] = max(g["last"], st)

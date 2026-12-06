@@ -179,11 +179,6 @@ def month_grid(d, lay):
     return lines
 
 
-def when(ts, rng):
-    """When a command last ran: 14:05, with the date in reports longer than a day."""
-    return dt.datetime.fromtimestamp(ts).strftime("%H:%M" if rng in store.SINGLE_DAY else "%d %b %H:%M")
-
-
 def report(d, live=True, cols=None, max_cmd=None, sort_button=False):
     """sort_button: the live view's clickable "sorted by" line under Top commands."""
     rng = d["range"]
@@ -238,11 +233,17 @@ def report(d, live=True, cols=None, max_cmd=None, sort_button=False):
     # Run counters sit in their own right-aligned column so the commands all start together.
     counters = [f"({x['runs']}×)" if x["runs"] > 1 else "" for x in c["top"]]
     cw = max([len(k) for k in counters] + [0])
+    day = None
     for x, k in zip(c["top"], counters):
         cmd = x["cmd"] if len(x["cmd"]) <= max_cmd else x["cmd"][: max_cmd - 1] + "…"
         line = [("  ", None)]
         if sort == "recent":
-            line.append((when(x["last"], rng) + "  ", "dim"))
+            last = dt.datetime.fromtimestamp(x["last"])
+            if daily:   # the date only where a new day starts
+                date = last.strftime("%d %b")
+                line.append((date + " " if date != day else " " * (width(date) + 1), "dim"))
+                day = date
+            line.append((last.strftime("%H:%M") + "  ", "dim"))
         if cw:
             line.append((f"{k:>{cw}}  ", "dim"))
         line.append((f"{cmd} — {store.fmt(x['seconds'])}", None))

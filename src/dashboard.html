@@ -75,7 +75,9 @@
   .cmdhead .tabs button { font-size: 14px; padding: 3px 12px; }
   .cmds table { width: 100%; border-collapse: collapse; }
   .cmds td { padding: 6px 0; border-top: 1px solid var(--grid); vertical-align: top; }
-  .cmds tr:first-child td { border-top: 0; }
+  .cmds tr:first-child td, .cmds tr.day + tr td { border-top: 0; }
+  .cmds th { text-align: left; padding: 18px 0 4px; color: var(--bar); font-weight: 650; }
+  .cmds tr:first-child th { padding-top: 0; }
   .cmds code { font: inherit; word-break: break-all; }
   .cmds .d { text-align: right; white-space: nowrap; padding-left: 16px; font-variant-numeric: tabular-nums; }
   .cmds .when { color: var(--ink-2); font-size: 15px; }
@@ -228,14 +230,21 @@ function drawRank(el, items, emptyText) {
 
 function drawCmds(c) {
   if (!c.top.length) { $("cmds").innerHTML = `<div class="empty">No commands logged yet.</div>`; return; }
+  // Latest first: a heading where each day starts, then only times.
+  const byDay = c.sort === "recent" && !["today", "yesterday"].includes(range);
+  let day = "";
   $("cmds").innerHTML = "<table>" + c.top.map(x => {
-    const when = new Date(x.last * 1000).toLocaleString([], range.includes("month")
+    const last = new Date(x.last * 1000);
+    const thisDay = last.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+    const heading = byDay && thisDay !== day ? `<tr class="day"><th colspan="2">${esc(thisDay)}</th></tr>` : "";
+    day = thisDay;
+    const when = last.toLocaleString([], byDay ? { hour: "2-digit", minute: "2-digit" } : range.includes("month")
       ? { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }
       : { weekday: "short", hour: "2-digit", minute: "2-digit" });
     const runs = x.runs > 1 ? `${x.runs} runs · last ${when}` : when;
     const codes = (x.exit_codes || []).join(", ");
     const fail = x.failed ? ` · <span class="fail">${x.runs > 1 ? x.failed + " failed" : "failed"}, exit ${codes}</span>` : "";
-    return `<tr><td><code>${esc(x.cmd)}</code><div class="when">${runs}${fail}</div></td>` +
+    return heading + `<tr><td><code>${esc(x.cmd)}</code><div class="when">${runs}${fail}</div></td>` +
       `<td class="d">${fmt(x.seconds)}</td></tr>`;
   }).join("") + "</table>";
 }
