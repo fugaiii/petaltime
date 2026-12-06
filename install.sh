@@ -7,9 +7,16 @@
 #   --deps-only      only install system packages, then stop
 #   --no-shell-hook  don't time shell commands (bash/zsh/fish)
 #   --no-autostart   don't start the tracker automatically at login
+#
+# Installed Petaltime as a package (.deb, .rpm, .apk, AUR)? Then this only sets it up for you
+# (settings, shell hooks, GNOME extension, autostart): run it as  petaltime setup
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Installed by a package manager (see `make install`): the program, its packages and the
+# `petaltime` command are already in place, so only the per-person steps run.
+PACKAGED=""; [[ -f $DIR/.packaged ]] && PACKAGED=$(<"$DIR/.packaged")
+VERSION=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$DIR/src/core.py")
 YES=0 SKIP_DEPS=0 DEPS_ONLY=0 HOOKS=1 AUTOSTART=1
 for a in "$@"; do
     case "$a" in
@@ -18,7 +25,7 @@ for a in "$@"; do
         --deps-only) DEPS_ONLY=1 ;;
         --no-shell-hook) HOOKS=0 ;;
         --no-autostart) AUTOSTART=0 ;;
-        -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $a (see --help)"; exit 1 ;;
     esac
 done
@@ -33,6 +40,15 @@ ask()  { [[ $YES == 1 ]] && return 0; local r; read -r -p "  $1 [Y/n] " r </dev/
 
 [[ $(uname -s) == Linux ]] || die "This installer is for Linux. On Windows, download petaltime.exe from the Releases page."
 [[ $EUID == 0 && $DEPS_ONLY == 0 ]] && die "Run this as your normal user, not root (it will ask for sudo when needed)."
+if [[ -n $PACKAGED ]]; then
+    [[ $DEPS_ONLY == 1 ]] && die "Petaltime was installed as a package, so its package manager already installed what it needs."
+    SKIP_DEPS=1
+fi
+# The tracker runs this by itself after a package install or upgrade, and you might run it at
+# the same time: take turns, so .bashrc isn't edited twice at once.
+if command -v flock >/dev/null; then
+    exec 9>"${XDG_RUNTIME_DIR:-/tmp}/petaltime-install-$EUID.lock" && flock 9 || true
+fi
 
 # ------------------------------------------------------------------ what are we running on?
 DESKTOP="${XDG_CURRENT_DESKTOP:-${XDG_SESSION_DESKTOP:-}}"
@@ -120,12 +136,14 @@ fi
 [[ $DEPS_ONLY == 1 ]] && { ok "dependencies installed"; exit 0; }
 
 # ------------------------------------------------------------------ 2. build
-step "Building"
 cd "$DIR"
-if [[ $NEED_IDLE_HELPER == 1 ]]; then
-    make -s idle && ok "Wayland idle helper (linux/idle/petaltime-idle)"
+if [[ -z $PACKAGED ]]; then
+    step "Building"
+    if [[ $NEED_IDLE_HELPER == 1 ]]; then
+        make -s idle && ok "Wayland idle helper (linux/idle/petaltime-idle)"
+    fi
+    make -s extensions && ok "browser extensions (dist/petaltime-firefox.xpi, dist/petaltime-chromium.zip)"
 fi
-make -s extensions && ok "browser extensions (dist/petaltime-firefox.xpi, dist/petaltime-chromium.zip)"
 
 # ------------------------------------------------------------------ moving from Screentime
 # Petaltime used to be called Screentime. Stop the old tracker and carry everything over.
@@ -183,6 +201,12 @@ if [[ -d $DIR/.git ]] && command -v git >/dev/null; then
 fi
 
 # ------------------------------------------------------------------ 3. command + config
+if [[ -n $PACKAGED ]]; then
+    step "Setting Petaltime up for you (it was installed as a package: $PACKAGED)"
+    if [[ $HAD_SCREENTIME == 1 ]]; then
+        mkdir -p "$BIN" && ln -sfn "$DIR/src/petaltime_cli.py" "$BIN/screentime"   # old name, for habits and scripts
+    fi
+else
 step "Installing the petaltime command"
 mkdir -p "$BIN"
 chmod +x "$DIR/src/petaltime_cli.py" "$DIR/src/petaltimed.py"
@@ -207,6 +231,7 @@ if command -v fish >/dev/null; then
     echo 'fish_add_path -g $HOME/.local/bin' > "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/petaltime-path.fish"
 fi
 case ":$PATH:" in *":$BIN:"*) ;; *) warn "open a new terminal to use the petaltime command (or run $BIN/petaltime)" ;; esac
+fi
 
 CONF_DIR="$XCONF/petaltime"
 mkdir -p "$CONF_DIR"
@@ -263,7 +288,24 @@ fi
 # ------------------------------------------------------------------ 6. start at login
 step "Starting the tracker"
 PY="$(command -v python3)"
-if [[ $AUTOSTART == 1 ]] && systemctl --user show-environment >/dev/null 2>&1; then
+if [[ $AUTOSTART == 1 && -n $PACKAGED ]] && systemctl --user show-environment >/dev/null 2>&1; then
+    # The package put petaltimed.service in /usr/lib/systemd/user and switched it on for everyone.
+    systemctl --user daemon-reload
+    systemctl --user enable petaltimed.service >/dev/null 2>&1 || true
+    systemctl --user restart petaltimed.service
+    sleep 2
+    if systemctl --user is-active --quiet petaltimed.service; then
+        ok "running, and starts automatically when you log in (systemd user service)"
+    else
+        warn "it didn't start. See:  journalctl --user -u petaltimed -n 30"
+    fi
+elif [[ $AUTOSTART == 1 && -n $PACKAGED ]]; then
+    # (Alpine and other systems without systemd: the package added /etc/xdg/autostart/petaltimed.desktop.)
+    pkill -f "$DIR/src/petaltimed.py" 2>/dev/null || true
+    nohup "$PY" "$DIR/src/petaltimed.py" >/dev/null 2>&1 &
+    ok "running, and starts at login via /etc/xdg/autostart/petaltimed.desktop"
+    warn "Window managers like Sway/Hyprland ignore that folder: add  exec $PY $DIR/src/petaltimed.py  to your config."
+elif [[ $AUTOSTART == 1 ]] && systemctl --user show-environment >/dev/null 2>&1; then
     UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
     mkdir -p "$UNIT_DIR"
     systemctl --user disable petaltimed.service >/dev/null 2>&1 || true
@@ -303,9 +345,13 @@ fi
 DL=$(xdg-user-dir DOWNLOAD 2>/dev/null || true)
 [[ -n $DL && $DL != "$HOME" ]] || DL="$HOME/Downloads"
 XPI="$DIR/dist/petaltime-firefox.xpi"
-if [[ -f $XPI ]] && mkdir -p "$DL" 2>/dev/null && cp "$XPI" "$DL/petaltime-firefox.xpi" 2>/dev/null; then
+# (A package sets itself up again after every upgrade: only put the file there the first time.)
+FIRST=1; [[ -n $PACKAGED && -f $CONF_DIR/.setup-version ]] && FIRST=0
+if [[ $FIRST == 1 && -f $XPI ]] && mkdir -p "$DL" 2>/dev/null && cp "$XPI" "$DL/petaltime-firefox.xpi" 2>/dev/null; then
     XPI="$DL/petaltime-firefox.xpi"
 fi
+
+echo "$VERSION" > "$CONF_DIR/.setup-version"   # (a package install sets itself up again when this changes)
 
 step "Done!"
 cat <<EOF

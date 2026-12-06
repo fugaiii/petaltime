@@ -22,7 +22,7 @@ Nothing about you ever leaves your computer.
 - [What it counts](#what-it-counts)
 - [Supported systems](#supported-systems)
 - [Install on Windows](#install-on-windows)
-- [Install on Linux](#install-on-linux)
+- [Install on Linux](#install-on-linux): [with a package](#install-with-a-package) (apt, dnf, zypper, apk) or [with git](#install-with-git)
 - [Add the browser extension](#add-the-browser-extension) (for websites with sound)
 - [Using it](#using-it): dashboard, terminal commands, live view
 - [Colours](#colours)
@@ -72,7 +72,8 @@ and niri support is written to their documentation but hasn't been tried on a re
 work there, please [open an issue](https://github.com/fugaiii/petaltime/issues) with the output of `petaltime status`.
 
 Linux distributions: anything with **apt** (Debian, Ubuntu, Mint, Pop!_OS), **dnf** (Fedora), **pacman** (Arch, Manjaro, EndeavourOS),
-**zypper** (openSUSE), **xbps** (Void) or **apk** (Alpine). The installer is tested on Debian, Ubuntu, Fedora, Arch and openSUSE.
+**zypper** (openSUSE), **xbps** (Void) or **apk** (Alpine). The installer is tested on Debian, Ubuntu, Fedora, Arch and openSUSE,
+and the packages on Debian, Ubuntu, Fedora, openSUSE, Alpine and Arch.
 Sound needs **PipeWire** or **PulseAudio** (every mainstream distro has one of them).
 
 ---
@@ -102,6 +103,72 @@ On Windows, Petaltime is web-only: there's no terminal command, and terminal com
 
 ## Install on Linux
 
+There are two ways. Both give you exactly the same Petaltime.
+
+- **[With a package](#install-with-a-package)** (easiest): add Petaltime's package source once, and it then updates
+  together with the rest of your system. For Debian, Ubuntu, Linux Mint, Pop!_OS, Fedora, openSUSE and Alpine.
+- **[With git](#install-with-git)**: works on any distribution, and `petaltime update` updates it.
+
+### Install with a package
+
+You'll need a terminal. Pick your system and copy the lines **one at a time**. They ask for your password.
+
+**Debian, Ubuntu, Linux Mint, Pop!_OS** (apt):
+
+```bash
+curl -fsSL https://fugaiii.github.io/petaltime/petaltime.gpg | sudo tee /usr/share/keyrings/petaltime.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/petaltime.gpg] https://fugaiii.github.io/petaltime/deb stable main" | sudo tee /etc/apt/sources.list.d/petaltime.list
+sudo apt update && sudo apt install petaltime
+```
+
+> No `curl`? Install it first with `sudo apt install curl`.
+
+**Fedora** (dnf):
+
+```bash
+sudo curl -fsSL -o /etc/yum.repos.d/petaltime.repo https://fugaiii.github.io/petaltime/petaltime.repo
+sudo dnf install petaltime
+```
+
+**openSUSE** (zypper):
+
+```bash
+sudo zypper addrepo https://fugaiii.github.io/petaltime/petaltime.repo
+sudo zypper install petaltime
+```
+
+**Alpine** (apk; use `sudo` instead of `doas` if that's what you have):
+
+```bash
+doas wget -O /etc/apk/keys/petaltime.rsa.pub https://fugaiii.github.io/petaltime/petaltime.rsa.pub
+echo https://fugaiii.github.io/petaltime/alpine | doas tee -a /etc/apk/repositories
+doas apk add petaltime
+```
+
+**Arch, Manjaro, EndeavourOS:** Petaltime isn't in the AUR yet, so [install it with git](#install-with-git) for now.
+(If you know makepkg: `packaging/aur/PKGBUILD` in this repository builds a package.)
+
+When asked whether to trust the key (apt and dnf do this once), say yes: it's Petaltime's own signing key.
+The first two lines only add Petaltime as a package source. You don't need to do that again.
+
+**After installing:** the tracker starts by itself (right away, and every time you log in) and sets itself up for
+you: your settings file, command timing for bash/zsh/fish, and on GNOME the GNOME Shell extension (log out and back
+in once). Open **http://127.0.0.1:7777**, or type `petaltime` in a **new** terminal. On another account on the same
+computer, the same happens the first time that person logs in. To count **websites with sound**,
+[add the browser extension](#add-the-browser-extension). It's in `/usr/lib/petaltime/dist`, and the first setup
+also puts a copy in your Downloads folder.
+
+> **Just want the file?** Every [release](https://github.com/fugaiii/petaltime/releases/latest) also has the
+> packages: `petaltime_…_amd64.deb`, `petaltime-….x86_64.rpm`, `petaltime_…_x86_64.apk`, plus `arm64`/`aarch64` ones
+> for ARM computers like the Raspberry Pi. Install one with `sudo apt install ./petaltime_…_amd64.deb` (or
+> `sudo dnf install ./petaltime-….rpm`, `doas apk add --allow-untrusted ./petaltime_….apk`). Installed that way it
+> **doesn't update by itself**: Petaltime tells you when there's a new version, and you download the new file.
+>
+> Petaltime isn't available as a Flatpak or Snap: those keep apps in a sandbox that can't see other apps'
+> windows or sound, and that is exactly what Petaltime has to see.
+
+### Install with git
+
 You'll need a terminal. Copy and paste these lines one at a time:
 
 ```bash
@@ -127,7 +194,7 @@ The installer explains each step and asks before it installs anything with `sudo
 Then open **http://127.0.0.1:7777**, or type `petaltime` in a new terminal.
 To count **websites with sound**, [add the browser extension](#add-the-browser-extension).
 
-### Installer options
+#### Installer options
 
 | Option | What it does |
 |---|---|
@@ -137,7 +204,7 @@ To count **websites with sound**, [add the browser extension](#add-the-browser-e
 | `--no-shell-hook` | Don't time terminal commands. |
 | `--no-autostart` | Don't start the tracker automatically at login. |
 
-### Dependencies
+#### Dependencies
 
 The installer installs these for you; this list is for reference.
 
@@ -175,7 +242,8 @@ There are two extension files. Which one you need depends on your browser:
 **Where to find it:**
 
 - **Linux, Firefox-type browsers:** the installer already put **`petaltime-firefox.xpi` in your Downloads folder**.
-  (Its last lines also print the exact path.)
+  (Its last lines also print the exact path. Installed with a package, the first setup put it there; the original is
+  `/usr/lib/petaltime/dist/petaltime-firefox.xpi`.)
 - **Windows, or if you can't find it:** open the [Releases page](https://github.com/fugaiii/petaltime/releases/latest),
   scroll down to **Assets**, and click the file to download it. It goes to your Downloads folder.
 
@@ -206,7 +274,8 @@ Chrome-type browsers need a **folder**, not a single file, and that folder must 
 
 1. **Windows:** right-click **`petaltime-chromium.zip`** in Downloads → **Extract All…** → extract it to a folder you'll
    keep, e.g. `Documents\petaltime-extension`.
-   **Linux:** the folder is already made for you: `~/.local/share/petaltime-app/dist/chromium`.
+   **Linux:** the folder is already made for you: `~/.local/share/petaltime-app/dist/chromium`
+   (installed with a package: `/usr/lib/petaltime/dist/chromium`).
    (In the file picker, press **Ctrl+H** to show hidden folders like `.local`, or **Ctrl+L** and paste the path.)
 2. Type **`chrome://extensions`** in the address bar (Brave: `brave://extensions`, Edge: `edge://extensions`).
 3. Turn on **Developer mode** (top right; on Edge it's on the left).
@@ -355,7 +424,13 @@ Your data and settings stay. "Start with Windows" automatically switches to the 
 **Coming from Screentime** (the old name)? Quit Screentime from its tray icon, run the Petaltime .exe, then delete the
 old Screentime .exe. Your tracked time, settings and "Start with Windows" move over by themselves.
 
-**Linux:** Petaltime tells you when there's a new version: a desktop notification with an **Update now** button,
+**Linux, installed with a package:** it updates together with the rest of your system (Software Updater, Discover,
+GNOME Software, or `sudo apt upgrade` / `sudo dnf upgrade` / `sudo zypper update` / `doas apk upgrade`).
+The tracker notices the new version within a couple of minutes, restarts into it, and shows "Petaltime updated".
+Petaltime also tells you when a new version is out, in case your system hasn't fetched it yet.
+If you installed a downloaded file instead of adding the package source, download and install the new file.
+
+**Linux, installed with git:** Petaltime tells you when there's a new version: a desktop notification with an **Update now** button,
 a banner on the dashboard, and a line at the bottom of the live view. Click **Update now**, or run:
 
 ```bash
@@ -388,7 +463,21 @@ are in `~/.config/petaltime`. The installer keeps your existing `apps.conf` and 
 **Windows:** right-click the tray icon → turn off **Start with Windows** → **Quit Petaltime**, then delete the .exe.
 To also delete your data, delete the folders `%LOCALAPPDATA%\petaltime` and `%APPDATA%\petaltime`.
 
-**Linux:**
+**Linux, installed with a package:** first remove your own part (tracked time, settings, shell hooks, GNOME
+extension), then the package:
+
+```bash
+/usr/lib/petaltime/uninstall.sh
+sudo apt remove petaltime     # Fedora: sudo dnf remove petaltime · openSUSE: sudo zypper remove petaltime
+                              # Alpine: doas apk del petaltime · Arch: sudo pacman -Rs petaltime
+```
+
+Removing only the package keeps your tracked time and settings, in case you install it again. To also remove the
+package source: `sudo rm /etc/apt/sources.list.d/petaltime.list /usr/share/keyrings/petaltime.gpg` (apt),
+`sudo rm /etc/yum.repos.d/petaltime.repo` (dnf), `sudo zypper removerepo petaltime` (openSUSE), or delete the
+Petaltime line from `/etc/apk/repositories` (Alpine).
+
+**Linux, installed with git:**
 
 ```bash
 ~/.local/share/petaltime-app/uninstall.sh
@@ -478,7 +567,8 @@ Everything you can type, press or set, in one place.
 | `petaltime color reset` | Back to pink (`default` works too) |
 | `petaltime dashboard` | Open the web dashboard |
 | `petaltime reset today` · `week` · `month` | Delete tracked time and commands for that period (asks first) |
-| `petaltime update` | Update to the newest version (keeps your data and settings) |
+| `petaltime update` | Update to the newest version (keeps your data and settings). Installed with a package, it tells you the command for your package manager instead |
+| `petaltime setup` | Set Petaltime up for you again: settings file, command timing, GNOME extension, autostart. Takes the same options as `install.sh`. With a package this happens by itself; this is for redoing it |
 | `petaltime updates` | Show whether the twice-a-day check for new versions is on |
 | `petaltime updates on` · `off` | Turn the check for new versions on or off |
 | `petaltime --version` | Show the version |
@@ -525,6 +615,8 @@ code · **Esc**, **c** or **q** to close.
 | `--help` (`-h`) | Show these options |
 
 Running `./install.sh` again is safe: it updates everything and keeps your data, `apps.conf` and colours.
+Installed with a package, `install.sh` (that's what `petaltime setup` runs) only does the steps for you, the person:
+settings, command timing, GNOME extension and autostart. The package already took care of the rest.
 
 ### `uninstall.sh` (Linux)
 
@@ -534,6 +626,9 @@ Running `./install.sh` again is safe: it updates everything and keeps your data,
 | `--keep-data` | Keep your tracked time and settings |
 | `--yes` (`-y`) | Don't ask |
 | `--help` (`-h`) | Show these options |
+
+Installed with a package, it's `/usr/lib/petaltime/uninstall.sh`. It removes your part only; then remove the package
+itself (see [Uninstalling](#uninstalling)).
 
 ### Windows app
 
@@ -562,7 +657,8 @@ Lines starting with `#` are comments. Changes apply within a few seconds, withou
 | App rules | `~/.config/petaltime/apps.conf` | `%APPDATA%\petaltime\apps.conf` |
 | Colours | `~/.config/petaltime/theme.json` | `%APPDATA%\petaltime\theme.json` |
 | Other settings (update check) | `~/.config/petaltime/settings.json` | `%APPDATA%\petaltime\settings.json` |
-| The program | `~/.local/share/petaltime-app` (where you cloned it) | wherever you put the .exe |
+| The program | `~/.local/share/petaltime-app` (where you cloned it), or `/usr/lib/petaltime` if installed with a package | wherever you put the .exe |
+| Setup log (package installs) | `~/.local/share/petaltime/setup.log` | |
 
 ### Environment variables (advanced)
 
@@ -580,6 +676,7 @@ Lines starting with `#` are comments. Changes apply within a few seconds, withou
 src/          the tracker (core.py, store.py), Linux daemon (petaltimed.py), Windows app (petaltime_windows.py),
               terminal command + live view, dashboard.html, default apps.conf
 linux/        KWin script, GNOME Shell extensions, Wayland idle helper (C), shell hooks, systemd unit
+packaging/    .deb/.rpm/.apk (nfpm), the AUR PKGBUILD, the package repositories' build script and start page
 extension/    the browser extension (one script, Firefox and Chromium manifests)
 windows/      Windows build script, requirements, icon
 tests/        unit tests, Linux desktop integration tests, shell hook tests
@@ -590,8 +687,12 @@ assets/       icon, screenshots, and scripts that make them from demo data
 - Try the dashboard with made-up data: `python3 assets/demo.py`, then open http://127.0.0.1:47777.
 - Build the Windows app (on Windows): `pip install -r windows\requirements.txt`, then `windows\build.ps1` → `dist\petaltime.exe`.
 - Debug logging of web requests: run the tracker with `PETALTIME_DEBUG=1`.
-- Every push runs the checks in `.github/workflows/ci.yml` (Linux desktops, five distros, Windows).
-  Pushing a tag like `v2.0.1` builds the Windows app and extensions and publishes a release.
+- Build a package: `packaging/build.sh deb` (or `rpm`, `apk`) → `dist/packages/`. Needs [nfpm](https://nfpm.goreleaser.com).
+  `make install DESTDIR=… PACKAGED=deb` makes the same file tree the packages contain.
+- Every push runs the checks in `.github/workflows/ci.yml` (Linux desktops, five distros, the packages on six, Windows).
+  Pushing a tag like `v2.0.1` builds the Windows app, the extensions and the Linux packages, publishes a release,
+  updates the package sources at https://fugaiii.github.io/petaltime/ (GitHub Pages), and the AUR package once
+  an `AUR_SSH_KEY` secret is set (the AUR isn't taking new accounts right now).
 
 ## License
 

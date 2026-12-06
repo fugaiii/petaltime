@@ -8,6 +8,7 @@
   petaltime dashboard        open the web dashboard (http://127.0.0.1:7777)
   petaltime reset RANGE      delete tracked time for today, week or month
   petaltime update           update to the newest version (keeps your data)
+  petaltime setup            set Petaltime up for you again (shell hooks, GNOME extension, autostart)
   petaltime updates on|off   turn the twice-a-day check for new versions on or off
   petaltime --version        show the version
   petaltime --help           show this help
@@ -299,7 +300,8 @@ def status():
     up = st.get("update_available")
     print(head("Updates"))
     if up:
-        print(f"  version {up['version']} is available: run `petaltime update`")
+        import core
+        print(f"  version {up['version']} is available: run `{core.update_command()}`")
     else:
         import core
         print("  " + ("up to date (checked twice a day)" if core.updates_enabled()
@@ -413,6 +415,12 @@ def update(args):
     def git(*a):
         return subprocess.run(["git", "-C", ROOT, *a], text=True, capture_output=True)
 
+    import core
+    if core.packaged(ROOT):
+        print("Petaltime was installed as a package, so your package manager updates it.")
+        print(core.package_update_how(ROOT).replace("`", ""))
+        print(f"(Or download the newest package from {RELEASES})")
+        return
     if not os.path.isdir(os.path.join(ROOT, ".git")) or not shutil.which("git"):
         fail(f"this copy wasn't installed with git, so it can't update itself. Download the newest version from {RELEASES}")
     if git("status", "--porcelain", "--untracked-files=no").stdout.strip():
@@ -442,6 +450,35 @@ def update(args):
     print(f"Updated from {old} to {code_version()}. Your data and settings are unchanged.")
 
 
+def setup(args, first=False):
+    """Runs install.sh. For a package install that only does the per-person part: shell hooks,
+    settings, the GNOME extension, autostart (the package can't touch anyone's home folder)."""
+    import subprocess
+    if first:
+        print("Setting Petaltime up for you (only needed once)...", flush=True)
+    r = subprocess.run([os.path.join(ROOT, "install.sh"), *args], cwd=ROOT)
+    if first:
+        print(flush=True)
+    return r.returncode
+
+
+def update_command():
+    import core
+    return core.update_command(ROOT)
+
+
+def needs_setup():
+    """Installed by a package, but not set up for this person yet (or set up by an older version)."""
+    import core
+    if not core.packaged(ROOT) or os.geteuid() == 0:
+        return False
+    try:
+        with open(os.path.join(store.CONFIG_DIR, ".setup-version"), encoding="utf-8") as f:
+            return f.read().strip() != core.VERSION
+    except OSError:
+        return True
+
+
 def updates_setting(args):
     import core
     if args and args[0].lower() in ("on", "off"):
@@ -454,6 +491,8 @@ def updates_setting(args):
 
 
 def main():
+    if len(sys.argv) == 1 and needs_setup() and sys.stdin.isatty() and sys.stdout.isatty():
+        setup(["--yes"], first=True)
     if len(sys.argv) == 1 or sys.argv[1].lower() == "live":
         if sys.stdout.isatty() and sys.stdin.isatty():
             import petaltime_live
@@ -467,6 +506,10 @@ def main():
         import core
         print("petaltime", core.VERSION)
         return
+    if arg in ("setup", "install"):
+        sys.exit(setup(sys.argv[2:]))
+    if needs_setup() and sys.stdin.isatty() and sys.stdout.isatty():
+        setup(["--yes"], first=True)
     if arg == "status":
         return status()
     if arg in ("color", "colour", "colors", "colours", "theme"):

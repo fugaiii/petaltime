@@ -1,0 +1,26 @@
+# Maintainer: fugaiii <321936819+fugaiii@users.noreply.github.com>
+# The release workflow fills in pkgver and sha256sums and publishes this to the AUR.
+pkgname=petaltime
+pkgver=0.0.0
+pkgrel=1
+pkgdesc="Screen-time tracker: apps you use, apps making sound, websites with sound, Zoom and terminal commands"
+arch=('x86_64' 'aarch64')
+url="https://github.com/fugaiii/petaltime"
+license=('GPL-3.0-only')
+depends=('python' 'python-dbus' 'python-gobject' 'libpulse' 'wayland')
+makedepends=('zip' 'pkgconf')
+optdepends=('pipewire: tells which apps are making sound on PipeWire systems'
+            'libxss: idle time on X11')
+install=petaltime.install
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+    cd "$pkgname-$pkgver"
+    make idle extensions
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    make install DESTDIR="$pkgdir" PACKAGED=arch
+}

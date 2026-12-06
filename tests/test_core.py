@@ -259,6 +259,106 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(t.summary("today")["apps"], [])
 
 
+class PackageTests(unittest.TestCase):
+    """Installed with a package manager (.deb/.rpm/.apk/AUR): see `make install` and packaging/."""
+
+    def make_app(self, kind=None, version=core.VERSION):
+        app = tempfile.mkdtemp(dir=TMP)
+        os.makedirs(os.path.join(app, "src"))
+        with open(os.path.join(app, "src", "core.py"), "w") as f:
+            f.write(f'"""Petaltime"""\nVERSION = "{version}"\n')
+        if kind is not None:
+            with open(os.path.join(app, ".packaged"), "w") as f:
+                f.write(kind + "\n")
+        return app
+
+    def test_packaged_or_not(self):
+        self.assertEqual(core.packaged(self.make_app()), "")             # git install
+        self.assertEqual(core.packaged(self.make_app("rpm")), "rpm")
+        self.assertEqual(core.packaged(self.make_app("something")), "deb")
+        self.assertEqual(core.packaged(), "")                            # (this checkout)
+
+    def test_how_to_update(self):
+        self.assertEqual(core.update_command(self.make_app()), "petaltime update")
+        self.assertEqual(core.package_update_how(self.make_app()), "")
+        for kind, word in [("deb", "apt"), ("rpm", "dnf"), ("apk", "apk"), ("arch", "yay")]:
+            app = self.make_app(kind)
+            self.assertIn(word, core.update_command(app))
+            self.assertIn(word, core.package_update_how(app))
+
+    def test_version_on_disk_notices_upgrades_and_removal(self):
+        self.assertEqual(core.version_on_disk(self.make_app(version=core.VERSION)), core.VERSION)
+        self.assertEqual(core.version_on_disk(self.make_app(version="99.0.0")), "99.0.0")
+        self.assertIsNone(core.version_on_disk(os.path.join(TMP, "no-such-app")))
+        self.assertEqual(core.version_on_disk(), core.VERSION)
+
+    def test_update_command_points_to_the_package_manager(self):
+        import contextlib
+        import io
+        old = cli.ROOT
+        cli.ROOT = self.make_app("deb")
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli.update([])          # must not try git or the installer
+        finally:
+            cli.ROOT = old
+        self.assertIn("installed as a package", out.getvalue())
+        self.assertIn("sudo apt update && sudo apt upgrade", out.getvalue())
+
+    def test_needs_setup_once_per_version(self):
+        old = cli.ROOT
+        marker = os.path.join(store.CONFIG_DIR, ".setup-version")
+        try:
+            cli.ROOT = self.make_app()
+            self.assertFalse(cli.needs_setup())                   # git installs run install.sh themselves
+            cli.ROOT = self.make_app("deb")
+            if os.path.exists(marker):
+                os.unlink(marker)
+            self.assertTrue(cli.needs_setup())
+            os.makedirs(store.CONFIG_DIR, exist_ok=True)
+            with open(marker, "w") as f:
+                f.write("1.0.0\n")
+            self.assertTrue(cli.needs_setup())                    # set up by an older version
+            with open(marker, "w") as f:
+                f.write(core.VERSION + "\n")
+            self.assertFalse(cli.needs_setup())
+        finally:
+            cli.ROOT = old
+            if os.path.exists(marker):
+                os.unlink(marker)
+
+    def test_tracker_restarts_only_after_seeing_a_change_twice(self):
+        try:
+            import petaltimed
+        except ImportError as e:
+            self.skipTest(f"needs the Linux tracker's modules ({e})")
+        tracker = core.Tracker(FakePlatform(), os.path.join(TMP, "pkg-apps.conf"))
+        quit_calls, execs = [], []
+        watch = petaltimed.PackageWatch(tracker, lambda: quit_calls.append(1))
+        real_disk, real_exec = core.version_on_disk, os.execv
+        try:
+            os.execv = lambda *a: execs.append(a)
+            petaltimed.own_children = lambda: []
+            core.version_on_disk = lambda app_dir=None: core.VERSION
+            self.assertTrue(watch.check())
+            core.version_on_disk = lambda app_dir=None: "99.0.0"
+            watch.check()
+            self.assertEqual(execs, [])                     # maybe mid-upgrade: wait
+            watch.check()
+            self.assertEqual(len(execs), 1)                 # same new version again: restart into it
+            with open(petaltimed.UPDATED_MARKER) as f:
+                self.assertEqual(f.read(), core.VERSION)    # so the new one says "Petaltime updated"
+            os.unlink(petaltimed.UPDATED_MARKER)
+            core.version_on_disk = lambda app_dir=None: None
+            watch.check()
+            self.assertEqual(quit_calls, [])
+            watch.check()
+            self.assertEqual(quit_calls, [1])               # uninstalled: stop
+        finally:
+            core.version_on_disk, os.execv = real_disk, real_exec
+
+
 class ReportTests(unittest.TestCase):
     def sample(self, rng):
         start, end, now = store.range_bounds(rng)

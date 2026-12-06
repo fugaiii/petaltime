@@ -18,6 +18,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -265,6 +266,8 @@ class LinuxPlatform(core.Platform):
     update_how = "Run `petaltime update` in a terminal, or click Update now in the notification."
 
     def __init__(self):
+        if core.packaged():
+            self.update_how = core.package_update_how()
         self.names = Names()
         self.audio = Audio()
         self.focus_backend = "none"
@@ -780,8 +783,7 @@ def open_url(url):
         pass
 
 
-def setup_updates(bus, tracker):
-    notifier = Notifier(bus)
+def setup_updates(bus, tracker, notifier):
 
     def announce(found):
         actions = [("default", "What's new", lambda: open_url(found["url"])),
@@ -806,6 +808,92 @@ def setup_updates(bus, tracker):
         pass
 
 
+# ---------------------------------------------------------------- installed as a package
+SETUP_MARKER = os.path.join(store.CONFIG_DIR, ".setup-version")
+
+
+def setup_if_needed(notifier):
+    """A package can't set anything up in people's home folders, so the tracker does it the first
+    time it runs for someone (and again after an upgrade): install.sh, which for a package only
+    adds the shell hooks, settings and the GNOME extension. Then the tracker says hello once."""
+    try:
+        with open(SETUP_MARKER, encoding="utf-8") as f:
+            done = f.read().strip()
+    except OSError:
+        done = ""
+    if done == core.VERSION:
+        return
+    os.makedirs(store.DATA_DIR, exist_ok=True)
+    try:
+        with open(os.path.join(store.DATA_DIR, "setup.log"), "w") as out:
+            proc = subprocess.Popen([os.path.join(ROOT, "install.sh"), "--yes", "--no-autostart"], cwd=ROOT,
+                                    stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+    except OSError as e:
+        log("could not set up:", e)
+        return
+    log("setting up for this person (install.sh), log in", out.name)
+
+    def wait():
+        proc.wait()
+        ok = proc.returncode == 0
+        log("setup", "finished" if ok else "failed, see " + out.name)
+        if ok and not done:
+            GLib.idle_add(notifier.send, "Petaltime is running",
+                          "Open http://127.0.0.1:7777 to see your screen time, or type petaltime in a terminal. "
+                          "New terminals will also time your commands.")
+    threading.Thread(target=wait, name="setup", daemon=True).start()
+
+
+def own_children():
+    """Process ids of the helpers this tracker started (idle helper, sound checks)."""
+    me, kids = os.getpid(), []
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            try:
+                with open(f"/proc/{entry}/stat") as f:
+                    stat = f.read()
+                if int(stat[stat.rindex(")") + 2:].split()[1]) == me:
+                    kids.append(int(entry))
+            except (OSError, ValueError, IndexError):
+                pass
+    return kids
+
+
+class PackageWatch:
+    """When the package manager upgrades or removes Petaltime, the running tracker's files change
+    under it. Restart into the new version (saying "Petaltime updated"), or stop if it was removed.
+    Acts only when it sees the same change twice in a row, so a half-finished upgrade is left alone."""
+    EVERY = 60
+
+    def __init__(self, tracker, quit_loop):
+        self.tracker, self.quit_loop, self.seen = tracker, quit_loop, None
+
+    def check(self):
+        on_disk = core.version_on_disk()
+        change = None if on_disk == core.VERSION else on_disk or "removed"
+        if change is None or change != self.seen:
+            self.seen = change
+            return True
+        self.tracker.tick()
+        self.tracker.flush()
+        if change == "removed":
+            log("Petaltime was uninstalled: stopping")
+            self.quit_loop()
+            return False
+        log(f"Petaltime {change} was installed: restarting into it")
+        try:
+            with open(UPDATED_MARKER, "w", encoding="utf-8") as f:
+                f.write(core.VERSION)
+        except OSError:
+            pass
+        for pid in own_children():
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        os.execv(sys.executable, [sys.executable, os.path.join(HERE, "petaltimed.py"), *sys.argv[1:]])
+
+
 def main():
     if "--version" in sys.argv:
         print("petaltimed", core.VERSION)
@@ -822,10 +910,14 @@ def main():
 
     platform = LinuxPlatform()
     tracker = core.Tracker(platform, store.CONFIG_PATH)
-    try:
-        bus_name = dbus.service.BusName(BUS_NAME, bus, do_not_queue=True)  # noqa: F841
-    except dbus.NameExistsException:
-        sys.exit("petaltimed: already running")
+    for attempt in range(5):   # (right after a restart, the bus may still be letting go of the old name)
+        try:
+            bus_name = dbus.service.BusName(BUS_NAME, bus, do_not_queue=True)  # noqa: F841
+            break
+        except dbus.NameExistsException:
+            if attempt == 4:
+                sys.exit("petaltimed: already running")
+            time.sleep(1)
     service = Service(bus, tracker, platform)
     watch_lock(bus, system_bus, tracker)
 
@@ -835,7 +927,8 @@ def main():
 
     core.start_server(tracker)
     tracker.start_audio()
-    setup_updates(bus, tracker)
+    notifier = Notifier(bus)
+    setup_updates(bus, tracker, notifier)
     GLib.timeout_add_seconds(POLL, core.safe(session.poll))
     GLib.timeout_add_seconds(core.TICK, core.safe(tracker.tick))
     GLib.timeout_add_seconds(core.FLUSH, core.safe(tracker.flush))
@@ -850,6 +943,9 @@ def main():
 
     add_signal(signal.SIGTERM, stop)
     add_signal(signal.SIGINT, stop)
+    if core.packaged():
+        setup_if_needed(notifier)
+        GLib.timeout_add_seconds(PackageWatch.EVERY, core.safe(PackageWatch(tracker, loop.quit).check))
     log(f"petaltimed {core.VERSION} running; dashboard at http://127.0.0.1:{core.PORT}")
     loop.run()
 

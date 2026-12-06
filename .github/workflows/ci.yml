@@ -27,7 +27,7 @@ jobs:
           node --check linux/gnome-extension-legacy/extension.js
           node --check --input-type=module < linux/gnome-extension/extension.js
       - name: Shell scripts
-        run: shellcheck -S warning install.sh uninstall.sh linux/shell/hook.bash tests/hooks_test.sh
+        run: shellcheck -S warning install.sh uninstall.sh linux/shell/hook.bash tests/hooks_test.sh packaging/*.sh packaging/scripts/*.sh
 
   desktops:
     name: Linux desktops (X11, Sway) and shell hooks
@@ -87,6 +87,122 @@ jobs:
       - run: make
       - run: python3 src/petaltimed.py --version
       - run: python3 -m unittest discover -s tests
+
+  # .deb/.rpm/.apk packages: build them, then install, set up and remove them on several distros.
+  packages:
+    name: Build .deb and .rpm
+    runs-on: ubuntu-latest
+    container: debian:bullseye
+    steps:
+      - run: apt-get update && apt-get install -y gcc make pkg-config libwayland-dev libwayland-bin zip curl ca-certificates
+      - uses: actions/checkout@v4
+      - run: packaging/install-nfpm.sh x86_64
+      - run: packaging/build.sh deb && packaging/build.sh rpm
+      - run: dpkg-deb --contents dist/packages/*.deb
+      - uses: actions/upload-artifact@v4
+        with: { name: ci-packages, path: dist/packages/ }
+
+  package-install:
+    name: Package on ${{ matrix.image }}
+    needs: packages
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    continue-on-error: ${{ matrix.image == 'opensuse/tumbleweed' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:stable", file: "*.deb" }
+          - { image: "ubuntu:22.04", file: "*.deb" }
+          - { image: "fedora:latest", file: "*.rpm" }
+          - { image: "opensuse/tumbleweed", file: "*.rpm" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: ci-packages, path: dist/packages }
+      - run: packaging/test-package.sh dist/packages/${{ matrix.file }}
+
+  alpine-package:
+    name: Alpine .apk (build and install)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src alpine:3.21 sh -euc '
+            apk add -q bash build-base pkgconf wayland-dev zip curl
+            packaging/install-nfpm.sh x86_64
+            packaging/build.sh apk'
+      - name: Install, set up and remove on the newest Alpine
+        run: docker run --rm -v "$PWD:/src" -w /src alpine:latest sh -c 'packaging/test-package.sh dist/packages/*.apk'
+
+  # The same signed package sources the release publishes (with throwaway keys), installed
+  # the way the README says, with signature checks on.
+  repositories:
+    name: Package sources (apt, dnf, apk) with signatures
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y apt-utils createrepo-c libwayland-dev libwayland-bin zip
+      - run: sudo NFPM_VERSION=2.49.0 packaging/install-nfpm.sh x86_64
+      - name: Throwaway signing keys
+        run: |
+          gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key "CI test <ci@example.invalid>" rsa3072 sign never
+          gpg --armor --export > /tmp/test.asc
+          gpg --armor --pinentry-mode loopback --passphrase '' --export-secret-keys > /tmp/test-private.asc
+          openssl genrsa -traditional -out /tmp/test.rsa 2048
+          openssl rsa -in /tmp/test.rsa -pubout -out /tmp/test.rsa.pub
+      - name: Build signed packages and the package sources
+        run: |
+          RPM_KEY_FILE=/tmp/test-private.asc packaging/build.sh rpm
+          packaging/build.sh deb
+          cp /tmp/test.rsa apk.key
+          docker run --rm -v "$PWD:/src" -w /src alpine:3.21 sh -euc '
+            apk add -q bash build-base pkgconf wayland-dev zip curl
+            packaging/install-nfpm.sh x86_64
+            make -s -B idle
+            APK_KEY_FILE=/src/apk.key packaging/build.sh apk
+            chown -R '"$(id -u):$(id -g)"' dist linux'
+          GPG_KEY_ID=$(gpg --show-keys --with-colons /tmp/test.asc | awk -F: '/^fpr/ {print $10; exit}') \
+          APK_KEY_FILE=/tmp/test.rsa PUBLIC_GPG_KEY=/tmp/test.asc PUBLIC_APK_KEY=/tmp/test.rsa.pub \
+            packaging/make-repos.sh dist/packages site
+      - name: apt (Debian)
+        run: |
+          docker run --rm -v "$PWD/site:/site:ro" debian:stable sh -euxc '
+            cp /site/petaltime.gpg /usr/share/keyrings/petaltime.gpg
+            echo "deb [signed-by=/usr/share/keyrings/petaltime.gpg] file:/site/deb stable main" > /etc/apt/sources.list.d/petaltime.list
+            apt-get update && apt-get install -y petaltime && petaltime --version'
+      - name: dnf (Fedora)
+        run: |
+          docker run --rm -v "$PWD/site:/site:ro" fedora:latest sh -euxc '
+            sed -e "s|https://fugaiii.github.io/petaltime|file:///site|" /site/petaltime.repo > /etc/yum.repos.d/petaltime.repo
+            dnf install -y petaltime && petaltime --version'
+      - name: apk (Alpine)
+        run: |
+          docker run --rm -v "$PWD/site:/site:ro" alpine:latest sh -euxc '
+            cp /site/petaltime.rsa.pub /etc/apk/keys/petaltime.rsa.pub
+            echo /site/alpine >> /etc/apk/repositories
+            apk add petaltime && petaltime --version'
+
+  aur:
+    name: AUR package (makepkg on Arch)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel python python-dbus python-gobject libpulse wayland zip pkgconf
+      - uses: actions/checkout@v4
+      - name: makepkg, from this checkout instead of a release download
+        run: |
+          version=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/core.py)
+          useradd -m builder
+          install -d -o builder /home/builder/pkg
+          tar -czf "/home/builder/pkg/petaltime-$version.tar.gz" --exclude=.git --transform "s,^\.,petaltime-$version," .
+          sed "s/^pkgver=.*/pkgver=$version/" packaging/aur/PKGBUILD > /home/builder/pkg/PKGBUILD
+          cp packaging/aur/petaltime.install /home/builder/pkg/
+          chown -R builder /home/builder/pkg
+          su builder -c 'cd ~/pkg && makepkg --noconfirm && makepkg --printsrcinfo > .SRCINFO'
+          pacman -U --noconfirm /home/builder/pkg/petaltime-*.pkg.tar.zst
+      - run: packaging/test-package.sh installed
 
   windows:
     name: Windows app

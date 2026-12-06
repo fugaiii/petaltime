@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import store
 
-VERSION = "3.1.1"
+VERSION = "3.2.0"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 PORT = 7777
 TICK = 5            # seconds between samples
@@ -107,6 +107,56 @@ def resource(name):
         if base and os.path.exists(os.path.join(base, name)):
             return os.path.join(base, name)
     return os.path.join(here, name)
+
+
+# ---------------------------------------------------------------- installed by a package?
+APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# How to update, per package type ("make install PACKAGED=..." writes the type into .packaged).
+PACKAGE_UPDATE = {
+    "deb": ("sudo apt update && sudo apt upgrade",
+            "Update it with your system's updater, or run `sudo apt update && sudo apt upgrade`."),
+    "rpm": ("sudo dnf upgrade --refresh",
+            "Update it with your system's updater, or run `sudo dnf upgrade --refresh` "
+            "(openSUSE: `sudo zypper update`)."),
+    "apk": ("doas apk upgrade -U",
+            "Update it with `doas apk upgrade -U` (or `sudo apk upgrade -U`)."),
+    "arch": ("yay -Syu",
+             "Update it with your AUR helper, for example `yay -Syu` or `paru`."),
+}
+
+
+def packaged(app_dir=None):
+    """'deb', 'rpm', 'apk' or 'arch' when a package manager installed this copy; '' otherwise."""
+    try:
+        with open(os.path.join(app_dir or APP_DIR, ".packaged"), encoding="utf-8") as f:
+            kind = f.read().strip()
+    except OSError:
+        return ""
+    return kind if kind in PACKAGE_UPDATE else "deb" if kind else ""
+
+
+def update_command(app_dir=None):
+    """The command to type to update: `petaltime update`, or the package manager's."""
+    kind = packaged(app_dir)
+    return PACKAGE_UPDATE[kind][0] if kind else "petaltime update"
+
+
+def package_update_how(app_dir=None):
+    kind = packaged(app_dir)
+    return PACKAGE_UPDATE[kind][1] if kind else ""
+
+
+def version_on_disk(app_dir=None):
+    """VERSION as written in src/core.py right now (None if the file is gone).
+    Differs from VERSION when a package manager has updated the files under a running tracker."""
+    import re
+    try:
+        with open(os.path.join(app_dir or APP_DIR, "src", "core.py"), encoding="utf-8") as f:
+            m = re.search(r'^VERSION = "([^"]+)"', f.read(), re.M)
+    except OSError:
+        return None
+    return m.group(1) if m else VERSION
 
 
 _log_file = None

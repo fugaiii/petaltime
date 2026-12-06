@@ -1,11 +1,15 @@
 name: Release
-# Push a tag like v2.0.0 to build everything and publish a GitHub release.
+# Push a tag like v2.0.0 to build everything, publish a GitHub release, update the
+# apt/dnf/apk repositories (GitHub Pages) and the AUR package.
 on:
   push:
     tags: ["v*"]
 
 permissions:
   contents: write
+
+env:
+  NFPM_VERSION: "2.49.0"
 
 jobs:
   windows:
@@ -23,8 +27,59 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist/petaltime.exe }
 
+  # .deb and .rpm, built on Debian 11 so they run on older systems too (glibc 2.31).
+  linux-packages:
+    name: .deb and .rpm (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    container: debian:bullseye
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest, nfpm: x86_64 }
+          - { arch: arm64, runner: ubuntu-24.04-arm, nfpm: arm64 }
+    steps:
+      - run: apt-get update && apt-get install -y gcc make pkg-config libwayland-dev libwayland-bin zip curl ca-certificates
+      - uses: actions/checkout@v4
+      - run: packaging/install-nfpm.sh ${{ matrix.nfpm }}
+      - name: Build (the .rpm is signed)
+        env:
+          GPG_KEY: ${{ secrets.PACKAGES_GPG_KEY }}
+        run: |
+          printf '%s\n' "$GPG_KEY" > /tmp/gpg.key
+          RPM_KEY_FILE=/tmp/gpg.key packaging/build.sh rpm ${{ matrix.arch }}
+          packaging/build.sh deb ${{ matrix.arch }}
+          rm /tmp/gpg.key
+      - uses: actions/upload-artifact@v4
+        with: { name: "packages-${{ matrix.arch }}", path: dist/packages/ }
+
+  # Alpine uses musl instead of glibc, so its package is built on Alpine itself.
+  # (In Docker: GitHub's own actions can't run inside an Alpine container.)
+  alpine-package:
+    name: .apk (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest, nfpm: x86_64 }
+          - { arch: arm64, runner: ubuntu-24.04-arm, nfpm: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (signed)
+        env:
+          APK_KEY: ${{ secrets.PACKAGES_APK_KEY }}
+        run: |
+          printf '%s\n' "$APK_KEY" > apk.key
+          docker run --rm -v "$PWD:/src" -w /src alpine:3.21 sh -euc '
+            apk add -q bash build-base pkgconf wayland-dev zip curl
+            packaging/install-nfpm.sh ${{ matrix.nfpm }}
+            APK_KEY_FILE=/src/apk.key packaging/build.sh apk ${{ matrix.arch }}
+            chown -R '"$(id -u):$(id -g)"' dist'
+          rm apk.key
+      - uses: actions/upload-artifact@v4
+        with: { name: "apk-${{ matrix.arch }}", path: dist/packages/ }
+
   release:
-    needs: windows
+    needs: [windows, linux-packages, alpine-package]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +87,10 @@ jobs:
       - run: make extensions
       - uses: actions/download-artifact@v4
         with: { name: windows, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "packages-*", path: dist/packages, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "apk-*", path: dist/packages, merge-multiple: true }
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -39,4 +98,73 @@ jobs:
           mv dist/petaltime.exe "dist/Petaltime-${GITHUB_REF_NAME}-windows.exe"
           gh release create "$GITHUB_REF_NAME" --title "Petaltime ${GITHUB_REF_NAME}" \
             --notes-file .github/release-notes.md \
-            "dist/Petaltime-${GITHUB_REF_NAME}-windows.exe" dist/petaltime-firefox.xpi dist/petaltime-chromium.zip
+            "dist/Petaltime-${GITHUB_REF_NAME}-windows.exe" dist/petaltime-firefox.xpi dist/petaltime-chromium.zip \
+            dist/packages/*
+
+  # The apt, dnf/zypper and apk repositories at https://fugaiii.github.io/petaltime/
+  repositories:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y apt-utils createrepo-c
+      - uses: actions/download-artifact@v4
+        with: { pattern: "packages-*", path: packages, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "apk-*", path: packages, merge-multiple: true }
+      - name: Build the repositories
+        env:
+          GPG_KEY: ${{ secrets.PACKAGES_GPG_KEY }}
+          APK_KEY: ${{ secrets.PACKAGES_APK_KEY }}
+        run: |
+          printf '%s\n' "$GPG_KEY" | gpg --batch --import
+          printf '%s\n' "$APK_KEY" > "$RUNNER_TEMP/apk.key"
+          GPG_KEY_ID=$(gpg --show-keys --with-colons packaging/keys/petaltime.asc | awk -F: '/^fpr/ {print $10; exit}') \
+          APK_KEY_FILE="$RUNNER_TEMP/apk.key" packaging/make-repos.sh packages site
+          rm "$RUNNER_TEMP/apk.key"
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  # https://aur.archlinux.org/packages/petaltime (only once the AUR_SSH_KEY secret is set)
+  aur:
+    needs: release
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish to the AUR
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          if [ -z "$AUR_SSH_KEY" ]; then echo "No AUR_SSH_KEY secret yet: skipping the AUR."; exit 0; fi
+          pacman -Syu --noconfirm --needed base-devel git openssh
+          version=${GITHUB_REF_NAME#v}
+          sum=$(curl -fsSL "https://github.com/fugaiii/petaltime/archive/refs/tags/v$version.tar.gz" | sha256sum | cut -d' ' -f1)
+          useradd -m builder
+          install -d -o builder /home/builder/aur-new
+          sed -e "s/^pkgver=.*/pkgver=$version/" -e "s/^sha256sums=.*/sha256sums=('$sum')/" \
+              packaging/aur/PKGBUILD > /home/builder/aur-new/PKGBUILD
+          cp packaging/aur/petaltime.install /home/builder/aur-new/
+          chown -R builder /home/builder/aur-new
+          su builder -c 'cd ~/aur-new && makepkg --printsrcinfo > .SRCINFO'
+          install -d -m700 ~/.ssh
+          printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
+          ssh-keyscan -t ed25519 aur.archlinux.org >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur"
+          git clone ssh://aur@aur.archlinux.org/petaltime.git /tmp/aur
+          cp /home/builder/aur-new/PKGBUILD /home/builder/aur-new/petaltime.install /home/builder/aur-new/.SRCINFO /tmp/aur/
+          cd /tmp/aur
+          git config user.name fugaiii
+          git config user.email 321936819+fugaiii@users.noreply.github.com
+          git add PKGBUILD petaltime.install .SRCINFO
+          git diff --cached --quiet || git commit -m "Update to $version"
+          git push origin HEAD:master

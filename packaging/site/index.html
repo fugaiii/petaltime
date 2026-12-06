@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Petaltime packages</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem;
+         color: #3a2a33; background: #fff7fa; }
+  h1 { color: #d6458b; margin-bottom: .2rem; }
+  h2 { color: #b8336f; margin-top: 2.2rem; font-size: 1.2rem; }
+  pre { background: #fde6f0; border-radius: 12px; padding: .9rem 1.1rem; overflow-x: auto; font-size: .9rem; }
+  a { color: #b8336f; }
+  .note { color: #7a5a6a; font-size: .95rem; }
+</style>
+</head>
+<body>
+<h1>🌸 Petaltime packages</h1>
+<p>Package repositories for <a href="https://github.com/fugaiii/petaltime">Petaltime</a>, a screen-time tracker.
+Add one once, then Petaltime updates together with the rest of your system.
+Full instructions are in the <a href="https://github.com/fugaiii/petaltime#install-with-a-package">README</a>.</p>
+
+<h2>Debian, Ubuntu, Linux Mint, Pop!_OS (apt)</h2>
+<pre>curl -fsSL https://fugaiii.github.io/petaltime/petaltime.gpg | sudo tee /usr/share/keyrings/petaltime.gpg &gt;/dev/null
+echo "deb [signed-by=/usr/share/keyrings/petaltime.gpg] https://fugaiii.github.io/petaltime/deb stable main" | sudo tee /etc/apt/sources.list.d/petaltime.list
+sudo apt update &amp;&amp; sudo apt install petaltime</pre>
+
+<h2>Fedora (dnf)</h2>
+<pre>sudo curl -fsSL -o /etc/yum.repos.d/petaltime.repo https://fugaiii.github.io/petaltime/petaltime.repo
+sudo dnf install petaltime</pre>
+
+<h2>openSUSE (zypper)</h2>
+<pre>sudo zypper addrepo https://fugaiii.github.io/petaltime/petaltime.repo
+sudo zypper install petaltime</pre>
+
+<h2>Alpine (apk)</h2>
+<pre>doas wget -O /etc/apk/keys/petaltime.rsa.pub https://fugaiii.github.io/petaltime/petaltime.rsa.pub
+echo https://fugaiii.github.io/petaltime/alpine | doas tee -a /etc/apk/repositories
+doas apk add petaltime</pre>
+
+
+<p class="note">Signing keys: <a href="petaltime.asc">petaltime.asc</a> (apt and dnf),
+<a href="petaltime.rsa.pub">petaltime.rsa.pub</a> (Alpine).</p>
+</body>
+</html>

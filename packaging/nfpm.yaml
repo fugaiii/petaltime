@@ -1,0 +1,84 @@
+# .deb, .rpm and .apk packages, built by packaging/build.sh (which fills in the ${...} values).
+name: petaltime
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: 1
+section: utils
+priority: optional
+maintainer: fugaiii <321936819+fugaiii@users.noreply.github.com>
+vendor: fugaiii
+homepage: https://github.com/fugaiii/petaltime
+license: GPL-3.0-only
+description: |-
+  Screen-time tracker for Linux.
+  Counts the apps you use, apps that make sound, websites with sound (with the browser
+  extension), Zoom meetings and terminal commands. Shows it all on a local web dashboard
+  and in the terminal. Nothing leaves your computer.
+
+contents:
+  - src: ${STAGE}/usr/lib/petaltime
+    dst: /usr/lib/petaltime
+    type: tree
+  - src: /usr/lib/petaltime/src/petaltime_cli.py
+    dst: /usr/bin/petaltime
+    type: symlink
+  - src: /usr/lib/petaltime/src/petaltime_cli.py
+    dst: /usr/bin/petal
+    type: symlink
+  - src: ${STAGE}/usr/share/licenses/petaltime/LICENSE
+    dst: /usr/share/licenses/petaltime/LICENSE
+  - src: ${STAGE}/usr/lib/systemd/user/petaltimed.service
+    dst: /usr/lib/systemd/user/petaltimed.service
+    packager: deb
+  - src: ${STAGE}/usr/lib/systemd/user/petaltimed.service
+    dst: /usr/lib/systemd/user/petaltimed.service
+    packager: rpm
+  - src: ${STAGE}/etc/xdg/autostart/petaltimed.desktop
+    dst: /etc/xdg/autostart/petaltimed.desktop
+    packager: apk
+
+scripts:
+  postinstall: packaging/scripts/postinstall.sh
+  preremove: packaging/scripts/preremove.sh
+
+overrides:
+  deb:
+    depends:
+      - python3 (>= 3.9)
+      - python3-dbus
+      - python3-gi
+      - pulseaudio-utils
+      - libwayland-client0
+    recommends:
+      - pipewire-bin
+      - libxss1
+  rpm:
+    # (names that work on both Fedora and openSUSE)
+    depends:
+      - python3
+      - python3dist(dbus-python)
+      - python3dist(pygobject)
+      - /usr/bin/parec
+      - libwayland-client.so.0()(64bit)
+    recommends:
+      - (pipewire-utils or pipewire-tools)
+      - libXss.so.1()(64bit)
+  apk:
+    depends:
+      - bash
+      - python3
+      - py3-dbus
+      - py3-gobject3
+      - pulseaudio-utils
+      - wayland-libs-client
+      - pipewire-tools
+      - libxscrnsaver
+
+rpm:
+  signature:
+    key_file: ${RPM_KEY_FILE}
+apk:
+  signature:
+    key_file: ${APK_KEY_FILE}
+    key_name: petaltime

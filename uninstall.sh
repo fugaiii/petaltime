@@ -8,6 +8,9 @@
 #
 # Not removed: the browser extension (remove it in your browser's add-ons page) and system
 # packages such as python3-dbus (other programs may use them).
+#
+# Installed Petaltime as a package? This removes your part (data, settings, shell hooks...);
+# then remove the package itself, e.g.  sudo apt remove petaltime
 set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,7 +20,7 @@ for a in "$@"; do
         -y|--yes) YES=1 ;;
         --keep-data) KEEP=1 ;;
         --purge) ;;   # (older option name; removing everything is now the default)
-        -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $a (see --help)"; exit 1 ;;
     esac
 done
@@ -28,9 +31,18 @@ RUNTIME="${XDG_RUNTIME_DIR:-/tmp/petaltime-$(id -u)}/petaltime"
 UNIT="$CONF/systemd/user/petaltimed.service"
 UUID="screentime@fugaiii.github.io"
 
-# Only delete the program folder if it really is a Petaltime folder (never $HOME or /).
+# Only delete the program folder if it really is a Petaltime folder (never $HOME or /),
+# and never one a package manager installed (that one goes with the package).
+PACKAGED=""; [[ -f $DIR/.packaged ]] && PACKAGED=$(<"$DIR/.packaged")
+case $PACKAGED in
+    "") REMOVE_PKG="" ;;
+    rpm) REMOVE_PKG="sudo dnf remove petaltime   (openSUSE: sudo zypper remove petaltime)" ;;
+    apk) REMOVE_PKG="doas apk del petaltime" ;;
+    arch) REMOVE_PKG="sudo pacman -Rs petaltime" ;;
+    *) REMOVE_PKG="sudo apt remove petaltime" ;;
+esac
 OWN_DIR=0
-[[ -f $DIR/src/petaltimed.py && -f $DIR/install.sh && $DIR != "$HOME" && $DIR != / ]] && OWN_DIR=1
+[[ -z $PACKAGED && -f $DIR/src/petaltimed.py && -f $DIR/install.sh && $DIR != "$HOME" && $DIR != / ]] && OWN_DIR=1
 
 echo "This removes Petaltime completely:"
 echo "  • the tracker and its autostart, the petaltime command, shell hooks, GNOME extension"
@@ -38,6 +50,7 @@ if [[ $KEEP == 0 ]]; then
     echo "  • ALL your tracked screen time and settings ($DATA/petaltime, $CONF/petaltime)"
 fi
 [[ $OWN_DIR == 1 ]] && echo "  • this folder: $DIR"
+[[ -n $REMOVE_PKG ]] && echo "  (Petaltime itself is a package: remove it afterwards with  $REMOVE_PKG)"
 if [[ $YES == 0 ]]; then
     read -r -p "Continue? [y/N] " r </dev/tty || r=""
     [[ $r == [yY]* ]] || { echo "Nothing removed."; exit 0; }
@@ -45,7 +58,9 @@ fi
 echo
 
 # 1. Stop the tracker (only if it's this copy's tracker).
-if [[ -f $UNIT ]] && grep -qF "$DIR/" "$UNIT"; then
+if [[ -n $PACKAGED ]]; then
+    systemctl --user disable --now petaltimed.service >/dev/null 2>&1
+elif [[ -f $UNIT ]] && grep -qF "$DIR/" "$UNIT"; then
     systemctl --user disable --now petaltimed.service >/dev/null 2>&1
     rm -f "$UNIT"
     systemctl --user daemon-reload >/dev/null 2>&1
@@ -72,7 +87,7 @@ for c in petaltime petal screentime; do
         rm -f "$HOME/.local/bin/$c"
     fi
 done
-echo "✓ petaltime command removed"
+[[ -z $PACKAGED ]] && echo "✓ petaltime command removed"
 
 # 4. Shell hooks and PATH lines.
 for f in "$HOME/.bashrc" "$HOME/.zshrc"; do
@@ -108,10 +123,15 @@ if [[ $KEEP == 0 ]]; then
     echo "✓ tracked data and settings deleted"
 else
     echo "  kept your data ($DATA/petaltime) and settings ($CONF/petaltime)"
+    rm -f "$CONF/petaltime/.setup-version"   # (so a reinstalled package sets itself up again)
 fi
 
 echo
 echo "Last step: remove the browser extension from your browser's add-ons page, if you added it."
+if [[ -n $REMOVE_PKG ]]; then
+    echo "And remove the Petaltime package:  $REMOVE_PKG"
+    echo "(Until then, the tracker starts again the next time you log in.)"
+fi
 
 # 7. This folder, including this script (last: bash has already read what it needs).
 if [[ $OWN_DIR == 1 ]]; then

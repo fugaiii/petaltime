@@ -1,0 +1,10 @@
+# Starts the tracker at login for everyone. It sets itself up for each person the first time
+# it runs, and restarts itself into the new version after an upgrade.
+post_install() {
+    systemctl --global enable petaltimed.service >/dev/null 2>&1 || true
+    echo "Petaltime starts by itself when you log in. To start it now, type:  petaltime"
+}
+
+pre_remove() {
+    systemctl --global disable petaltimed.service >/dev/null 2>&1 || true
+}
