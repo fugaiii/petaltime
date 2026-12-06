@@ -179,6 +179,53 @@ def month_grid(d, lay):
     return lines
 
 
+DAY_W = 56        # narrowest column for one day of commands
+DAY_GAP = " │ "   # between two of those columns
+
+
+def day_lines(items, cells):
+    """One day's commands, each line exactly `cells` wide: 14:05  (3×)  make — 2 m  (failed, exit 2)"""
+    counters = [f"({x['runs']}×)" if x["runs"] > 1 else "" for x in items]
+    cw = max(len(k) for k in counters)
+    out = []
+    for x, k in zip(items, counters):
+        start = dt.datetime.fromtimestamp(x["last"]).strftime("%H:%M") + "  " + (f"{k:>{cw}}  " if cw else "")
+        took, note = f" — {store.fmt(x['seconds'])}", store.exit_note(x)
+        room = cells - width(start) - width(took)
+        if note and width(x["cmd"]) + 2 + width(note) > room:   # tight: just the exit code
+            note = "(exit " + ", ".join(map(str, x["exit_codes"][:2])) + ")"
+        note = "  " + note if note else ""
+        cmd = clip(x["cmd"], max(1, min(width(x["cmd"]), room - width(note))))
+        pad = cells - width(start + cmd + took + note)
+        out.append([(start, "dim"), (cmd + took, None), (note + " " * max(0, pad), "dim")])
+    return out
+
+
+def days_grid(top, lay):
+    """Latest commands, one block per day with the date centred above it. As many days next to each
+    other as fit the window; in a narrow one they're stacked, two empty lines apart."""
+    days = {}
+    for x in top:
+        days.setdefault(dt.date.fromtimestamp(x["last"]), []).append(x)
+    days = list(days.items())
+    usable, gap = lay.cols - 4, len(DAY_GAP)      # (2 cells free on both sides)
+    n = max(1, min(len(days), (usable + gap) // (DAY_W + gap)))
+    cells = (usable - gap * (n - 1)) // n
+    lines = []
+    for i in range(0, len(days), n):
+        blocks = [[[(f"{day:%a %d %b}".center(cells), "bold")], [(" " * cells, None)]] + day_lines(items, cells)
+                  for day, items in days[i: i + n]]
+        lines += [[], []] if i else [[]]
+        for row in range(max(map(len, blocks))):
+            line = [("  ", None)]
+            for j, block in enumerate(blocks):
+                if j:
+                    line.append((DAY_GAP, "dim"))
+                line += block[row] if row < len(block) else [(" " * cells, None)]
+            lines.append(line)
+    return lines
+
+
 def report(d, live=True, cols=None, max_cmd=None, sort_button=False):
     """sort_button: the live view's clickable "sorted by" line under Top commands."""
     rng = d["range"]
@@ -229,21 +276,17 @@ def report(d, live=True, cols=None, max_cmd=None, sort_button=False):
         lines[-1].append((f"  {store.COMMAND_SORTS[sort][0]} first", "dim"))
     if not c["top"]:
         lines.append([("  nothing yet", "dim")])
+    if sort == "recent" and daily and c["top"]:
+        return lines + days_grid(c["top"], lay)
     max_cmd = max_cmd or max(20, lay.cols - (54 if sort == "recent" else 40))
     # Run counters sit in their own right-aligned column so the commands all start together.
     counters = [f"({x['runs']}×)" if x["runs"] > 1 else "" for x in c["top"]]
     cw = max([len(k) for k in counters] + [0])
-    day = None
     for x, k in zip(c["top"], counters):
         cmd = x["cmd"] if len(x["cmd"]) <= max_cmd else x["cmd"][: max_cmd - 1] + "…"
         line = [("  ", None)]
         if sort == "recent":
-            last = dt.datetime.fromtimestamp(x["last"])
-            if daily:   # the date only where a new day starts
-                date = last.strftime("%d %b")
-                line.append((date + " " if date != day else " " * (width(date) + 1), "dim"))
-                day = date
-            line.append((last.strftime("%H:%M") + "  ", "dim"))
+            line.append((dt.datetime.fromtimestamp(x["last"]).strftime("%H:%M") + "  ", "dim"))
         if cw:
             line.append((f"{k:>{cw}}  ", "dim"))
         line.append((f"{cmd} — {store.fmt(x['seconds'])}", None))

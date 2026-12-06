@@ -196,7 +196,7 @@ def summarize(db, name, top_commands=None, extra_intervals=(), extra_commands=()
 
     # Commands, grouped by identical command line. Latest first, each day is counted separately:
     # "(7×)" next to a date has to mean 7 times that day, not 7 times that week.
-    top_commands = top_commands or (50 if sort == "recent" else 15)
+    top_commands = top_commands or (200 if sort == "recent" else 15)
     crows = db.execute(
         "SELECT cmd, duration, exit, start FROM commands WHERE start >= ? AND start < ?", (s, e)
     ).fetchall()
@@ -214,7 +214,11 @@ def summarize(db, name, top_commands=None, extra_intervals=(), extra_commands=()
         if ex:
             g["failed"] += 1
             g["exit_codes"].add(ex)
-    top = sorted(groups.values(), key=COMMAND_SORTS[sort][1])[:top_commands]   # (sort first, then cut)
+    ordered = sorted(groups.values(), key=COMMAND_SORTS[sort][1])   # (sort first, then cut)
+    top = ordered[:top_commands]
+    if sort == "recent" and top:   # never stop in the middle of a day
+        last_day = dt.date.fromtimestamp(top[-1]["last"])
+        top += [g for g in ordered[top_commands:] if dt.date.fromtimestamp(g["last"]) == last_day]
     for g in top:
         g["seconds"] = round(g["seconds"], 1)
         g["exit_codes"] = sorted(g["exit_codes"])

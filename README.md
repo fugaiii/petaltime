@@ -606,7 +606,7 @@ or a hex code: `#87afff`, `87afff` or the short `#8af`.
 | **→** **Tab** **l** / **←** **Shift+Tab** **h** | Next / previous tab |
 | **↓** **j** / **↑** **k**, mouse wheel | Scroll |
 | **PgDn** / **PgUp** | Scroll a page |
-| **s**, or click the sort line under "Top commands" | Sort the commands: longest, latest or most run. "Latest" lists the 50 latest, day by day, and counts each day separately. Remembered, and used by `petaltime today` and the other reports too |
+| **s**, or click the sort line under "Top commands" | Sort the commands: longest, latest or most run. "Latest" shows each day as its own block (side by side when the window is wide enough) and counts each day separately. Remembered, and used by `petaltime today` and the other reports too |
 | **c** | Open the colour picker |
 | **u** | Copy the update command, when there's a new version (then quit, paste it and press Enter) |
 | **?** | Show the key help |
@@ -623,7 +623,7 @@ code · **Esc**, **c** or **q** to close.
 | Address | http://127.0.0.1:7777 |
 | Open straight on a tab | add `#r=` and the tab: `#r=today`, `yesterday`, `week`, `last-week`, `month`, `last-month` (e.g. http://127.0.0.1:7777/#r=week) |
 | Colours | the round button at the top right |
-| Sort the commands (Linux) | the **Longest / Latest / Most run** switch next to "Top commands": total time, when it last ran, or how many times it ran. **Latest** lists the 50 latest, day by day, and counts each day separately. Your browser remembers it |
+| Sort the commands (Linux) | the **Longest / Latest / Most run** switch next to "Top commands": total time, when it last ran, or how many times it ran. **Latest** shows each day as its own block (side by side when the window is wide enough) and counts each day separately. Your browser remembers it |
 | Delete tracked time | **Reset** button at the bottom: today, this week or this month |
 | Update | when there's a new version, a banner at the top: **What's new** opens the newest version's page, and on Linux **Copy command** copies the update command |
 

@@ -224,9 +224,11 @@ class TrackerTests(unittest.TestCase):
                                            store.dt.datetime.fromtimestamp(now + 1).astimezone())
         try:
             for sort, first in (("time", "long"), ("recent", "new"), ("runs", "often")):
-                # only one is kept: sorting has to happen before the list is cut
+                # top_commands=1: sorting has to happen before the list is cut
                 d = store.summarize(self.tracker.db, "today", top_commands=1, extra_commands=rows, sort=sort)
-                self.assertEqual([c["cmd"] for c in d["commands"]["top"]], [first])
+                self.assertEqual(d["commands"]["top"][0]["cmd"], first)
+                if sort != "recent":   # ("recent" always finishes the day)
+                    self.assertEqual(len(d["commands"]["top"]), 1)
                 self.assertEqual(d["commands"]["sort"], sort)
         finally:
             store.range_bounds = real
@@ -244,6 +246,9 @@ class TrackerTests(unittest.TestCase):
                 return [c["runs"] for c in d["commands"]["top"] if c["cmd"] == "ls"]
             self.assertEqual(runs("recent"), [1, 5])
             self.assertEqual(runs("runs"), [6])
+            many = [(f"cmd {i}", 1, 0, today + i) for i in range(5)] + [("old", 1, 0, before)]
+            d = store.summarize(self.tracker.db, "week", top_commands=2, extra_commands=many, sort="recent")
+            self.assertEqual(len(d["commands"]["top"]), 5)   # whole days only
         finally:
             store.range_bounds = real
 
@@ -545,17 +550,27 @@ class ReportTests(unittest.TestCase):
                     on = [t.strip() for line in lines for t, style in line if style == "sort_on"]
                     self.assertEqual(on, [store.COMMAND_SORTS[sort][0]])
 
-    def test_date_is_written_once_per_day(self):
+    def test_latest_commands_get_a_column_per_day(self):
         noon = dt.datetime(2026, 12, 6, 12, 0)
-        times = [noon, noon - dt.timedelta(hours=1), noon - dt.timedelta(days=1), noon - dt.timedelta(days=1, hours=1)]
         d = self.sample("week")
-        d["commands"] = {"count": 4, "total": 4, "sort": "recent", "top": [
-            {"cmd": "cmd", "seconds": 1, "runs": 1, "failed": 0, "exit_codes": [], "last": t.timestamp()} for t in times]}
-        text = ["".join(t for t, _ in line) for line in cli.report(d, True, 100)][-4:]
-        dates = [noon.strftime("%d %b"), (noon - dt.timedelta(days=1)).strftime("%d %b")]
-        self.assertEqual([[x in line for x in dates] for line in text],
-                         [[True, False], [False, False], [False, True], [False, False]])
-        self.assertEqual(len({line.index("cmd") for line in text}), 1)   # still lined up
+        d["commands"] = {"count": 12, "total": 12, "sort": "recent", "top": [
+            {"cmd": cmd, "seconds": 73000, "runs": 12, "failed": 3, "exit_codes": [1, 127],
+             "last": (noon - dt.timedelta(days=day, hours=h)).timestamp()}
+            for day in range(4) for h, cmd in enumerate(("ls", "x" * 300, "日本" * 60))]}
+        dates = [f"{noon - dt.timedelta(days=i):%a %d %b}" for i in range(4)]
+        for cols, per_row in ((50, 1), (97, 1), (119, 2), (180, 3), (240, 4), (400, 4)):
+            lines = ["".join(t for t, _ in line) for line in cli.report(d, True, cols, sort_button=True)]
+            for line in lines:
+                self.assertLessEqual(cli.width(line), cols)
+            heads = [line for line in lines if any(x in line for x in dates)]
+            self.assertEqual([sum(x in line for x in dates) for line in heads],
+                             [len(dates[i: i + per_row]) for i in range(0, 4, per_row)], cols)
+            if per_row == 1:   # centred in the window, two empty lines before the next day
+                left = heads[0].index(dates[0])
+                self.assertLessEqual(abs(left - (cols - left - len(dates[0]))), 2)
+                i = lines.index(heads[1])
+                self.assertEqual([x.strip() for x in lines[i - 2: i]], ["", ""])
+                self.assertTrue(lines[i - 3].strip())
 
     def test_month_grid_formats(self):
         d = self.sample("month")

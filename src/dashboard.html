@@ -41,6 +41,7 @@
   .tabs { display: inline-flex; background: color-mix(in srgb, var(--surface) 50%, transparent); border: 1px solid var(--border); border-radius: 999px; padding: 4px; }
   .tabs button { border: 0; background: none; color: var(--ink-2); font: inherit; padding: 6px 15px; border-radius: 999px; cursor: pointer; }
   .tabs button[aria-pressed="true"] { background: var(--bar-soft); color: var(--ink); font-weight: 600; }
+  @media (max-width: 600px) { .tabs { flex-wrap: wrap; border-radius: 22px; } .right { flex-wrap: nowrap; } }
   .card { background: var(--surface); border: 6px solid var(--outline); border-radius: 16px; padding: 16px 20px; }
   .hero { display: flex; flex-wrap: wrap; gap: 28px; align-items: baseline; margin-bottom: 16px; }
   .hero .big { font-size: 44px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
@@ -75,9 +76,11 @@
   .cmdhead .tabs button { font-size: 14px; padding: 3px 12px; }
   .cmds table { width: 100%; border-collapse: collapse; }
   .cmds td { padding: 6px 0; border-top: 1px solid var(--grid); vertical-align: top; }
-  .cmds tr:first-child td, .cmds tr.day + tr td { border-top: 0; }
-  .cmds th { text-align: left; padding: 18px 0 4px; color: var(--bar); font-weight: 650; }
-  .cmds tr:first-child th { padding-top: 0; }
+  .cmds tr:first-child td { border-top: 0; }
+  .days { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 44px 48px; align-items: start; }
+  .days section { min-width: 0; }
+  .days h3 { margin: 0 0 8px; padding-bottom: 8px; text-align: center; font-size: 17px; font-weight: 650;
+             color: var(--bar); border-bottom: 2px solid var(--outline); }
   .cmds code { font: inherit; word-break: break-all; }
   .cmds .d { text-align: right; white-space: nowrap; padding-left: 16px; font-variant-numeric: tabular-nums; }
   .cmds .when { color: var(--ink-2); font-size: 15px; }
@@ -230,23 +233,28 @@ function drawRank(el, items, emptyText) {
 
 function drawCmds(c) {
   if (!c.top.length) { $("cmds").innerHTML = `<div class="empty">No commands logged yet.</div>`; return; }
-  // Latest first: a heading where each day starts, then only times.
+  // Latest first: a block per day, next to each other when the window is wide enough.
   const byDay = c.sort === "recent" && !["today", "yesterday"].includes(range);
-  let day = "";
-  $("cmds").innerHTML = "<table>" + c.top.map(x => {
-    const last = new Date(x.last * 1000);
-    const thisDay = last.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
-    const heading = byDay && thisDay !== day ? `<tr class="day"><th colspan="2">${esc(thisDay)}</th></tr>` : "";
-    day = thisDay;
-    const when = last.toLocaleString([], byDay ? { hour: "2-digit", minute: "2-digit" } : range.includes("month")
-      ? { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }
+  const row = x => {
+    const when = new Date(x.last * 1000).toLocaleString([], byDay ? { hour: "2-digit", minute: "2-digit" }
+      : range.includes("month") ? { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }
       : { weekday: "short", hour: "2-digit", minute: "2-digit" });
     const runs = x.runs > 1 ? `${x.runs} runs · last ${when}` : when;
     const codes = (x.exit_codes || []).join(", ");
     const fail = x.failed ? ` · <span class="fail">${x.runs > 1 ? x.failed + " failed" : "failed"}, exit ${codes}</span>` : "";
-    return heading + `<tr><td><code>${esc(x.cmd)}</code><div class="when">${runs}${fail}</div></td>` +
+    return `<tr><td><code>${esc(x.cmd)}</code><div class="when">${runs}${fail}</div></td>` +
       `<td class="d">${fmt(x.seconds)}</td></tr>`;
-  }).join("") + "</table>";
+  };
+  const table = items => "<table>" + items.map(row).join("") + "</table>";
+  if (!byDay) { $("cmds").innerHTML = table(c.top); return; }
+  const days = new Map();
+  for (const x of c.top) {
+    const day = new Date(x.last * 1000).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+    if (!days.has(day)) days.set(day, []);
+    days.get(day).push(x);
+  }
+  $("cmds").innerHTML = `<div class="days">` +
+    [...days].map(([day, items]) => `<section><h3>${esc(day)}</h3>${table(items)}</section>`).join("") + "</div>";
 }
 
 const RANGE_LABEL = { today: "today", week: "this week", month: "this month" };
