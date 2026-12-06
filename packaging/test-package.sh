@@ -5,7 +5,7 @@ set -eu
 pkg=$1
 case $pkg in installed|/*|./*) ;; *) pkg=./$pkg ;; esac   # (apt and dnf want a path, not a name)
 # tools for the test itself (minimal containers lack them)
-if command -v dnf >/dev/null; then dnf install -y -q shadow-utils util-linux-core; fi
+if command -v dnf >/dev/null; then dnf install -y -q shadow-utils util-linux; fi
 if command -v zypper >/dev/null; then zypper --non-interactive install shadow util-linux; fi
 case $pkg in
     *.deb) apt-get update -q && apt-get install -y -q "$pkg" ;;

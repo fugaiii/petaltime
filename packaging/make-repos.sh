@@ -53,7 +53,10 @@ arches=""
 for arch in x86_64 aarch64; do
     have "*$arch*.apk" || continue
     mkdir -p "$site/alpine/$arch"
-    cp "$pkgs"/*"$arch"*.apk "$site/alpine/$arch/"
+    for f in "$pkgs"/*"$arch"*.apk; do   # apk looks for NAME-VERSION.apk (nfpm names them NAME_VERSION_ARCH.apk)
+        name=$(basename "$f" "_$arch.apk")
+        cp "$f" "$site/alpine/$arch/${name/_/-}.apk"
+    done
     arches="$arches $arch"
 done
 [[ -n $arches ]] && docker run --rm -v "$site/alpine:/repo" -v "$(realpath "$APK_KEY_FILE"):/keys/petaltime.rsa:ro" alpine:3.21 sh -euc '

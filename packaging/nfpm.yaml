@@ -57,8 +57,8 @@ overrides:
     # (names that work on both Fedora and openSUSE)
     depends:
       - python3
-      - python3dist(dbus-python)
-      - python3dist(pygobject)
+      - (python3-dbus or python3-dbus-python)
+      - python3-gobject
       - /usr/bin/parec
       - libwayland-client.so.0()(64bit)
     recommends:
