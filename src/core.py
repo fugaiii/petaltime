@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import store
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 PORT = 7777
 TICK = 5            # seconds between samples
@@ -23,6 +23,33 @@ FLUSH = 60          # seconds between database writes
 IDLE_SECS = 300     # 5 minutes without keyboard/mouse = idle
 WEB_FRESH = 45      # browser extension silent for longer than this = browser closed
 AUDIO_HOLD = 15     # a sound stream counts this long after its last sound (pauses between songs)
+AWAY_SECS = 900     # 15 minutes without keyboard/mouse (or a locked screen) = you've left the computer:
+                    # sound stops counting, back to your last input, except from LISTEN_APPS
+
+# Apps people listen to without touching the computer (music, video, calls). Their sound keeps
+# counting while you're away; sound from anything else (a game sitting in its lobby, ...) doesn't.
+# More can be added in the [listen] section of apps.conf. Matched like apps.conf (".exe" optional).
+LISTEN_APPS = {
+    # music and video players
+    "spotify", "com.spotify.client", "vlc", "org.videolan.vlc", "mpv", "io.mpv.mpv",
+    "celluloid", "io.github.celluloid_player.celluloid", "totem", "org.gnome.totem", "org.gnome.showtime",
+    "haruna", "org.kde.haruna", "dragon", "dragonplayer", "org.kde.dragonplayer", "elisa", "org.kde.elisa",
+    "rhythmbox", "org.gnome.rhythmbox3", "strawberry", "org.strawberrymusicplayer.strawberry",
+    "clementine", "audacious", "lollypop", "org.gnome.lollypop", "amberol", "io.bassi.amberol",
+    "cider", "sh.cider.cider", "tidal-hifi", "com.mastermindzh.tidal-hifi", "deezer", "smplayer",
+    "kodi", "tv.kodi.kodi", "jellyfinmediaplayer", "com.github.iwalton3.jellyfin-media-player",
+    "plex", "plexamp", "foobar2000", "musicbee", "aimp", "itunes", "applemusic", "wmplayer",
+    "mpc-hc", "mpc-hc64", "mpc-be", "mpc-be64", "potplayer", "potplayermini", "potplayermini64",
+    "microsoft.media.player", "video.ui", "obs", "com.obsproject.studio", "obs64",
+    # calls and voice chat
+    "discord", "com.discordapp.discord", "vesktop", "dev.vencord.vesktop", "webcord",
+    "telegram-desktop", "org.telegram.desktop", "telegram", "ayugram-desktop",
+    "teamspeak", "teamspeak3", "ts3client_linux_amd64", "ts3client_win64", "com.teamspeak.teamspeak",
+    "mumble", "info.mumble.mumble", "skype", "teams", "ms-teams", "teams-for-linux",
+    "com.github.isaacmarovitz.teams-for-linux", "signal", "signal-desktop", "org.signal.signal",
+    "element", "element-desktop", "im.riot.riot", "slack", "com.slack.slack", "whatsapp",
+    "zoom", "us.zoom.zoom", "jitsi-meet", "org.jitsi.jitsi-meet",
+}
 
 # Browsers the extension can report for, by program name / app id. Sound from these is
 # logged per website while the extension is running in that browser family.
@@ -49,6 +76,28 @@ def browser_family(*ids):
             if i in names:
                 return family
     return None
+
+
+def add_missing_section(path, section):
+    """Settings files made by older versions: append a newer section (with its explanation)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        if f"[{section}]" in text.lower():
+            return
+        with open(resource("apps.default.conf"), encoding="utf-8") as f:
+            block = f.read().split(f"[{section}]", 1)[1].split("\n[", 1)[0]
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(("" if text.endswith("\n") else "\n") + f"\n[{section}]" + block.rstrip() + "\n")
+        log(f"added a [{section}] section to {path}")
+    except (OSError, IndexError) as e:
+        log(f"could not add [{section}] to app rules:", e)
+
+
+def plain_id(i):
+    """App id for matching LISTEN_APPS: lower case, without ".exe"."""
+    i = str(i).strip().lower()
+    return i[:-4] if i.endswith(".exe") else i
 
 
 def resource(name):
@@ -86,7 +135,8 @@ def log_to_file(path):
 # ---------------------------------------------------------------- app rules
 class AppRules:
     """apps.conf: [hidden] apps never count; [always] apps count whenever their window is
-    open and you're active; [names] renames apps. Reloaded when the file changes."""
+    open and you're active; [names] renames apps; [listen] adds apps whose sound counts even
+    while you're away (see LISTEN_APPS; "-name" removes a built-in one). Reloaded when the file changes."""
 
     def __init__(self, path):
         self.path = path
@@ -94,6 +144,7 @@ class AppRules:
         self.hidden = set()
         self.always = {}  # id -> display name (or None)
         self.names = {}   # id -> display name
+        self.listen = set(LISTEN_APPS)
         if not os.path.exists(path):
             try:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -101,6 +152,8 @@ class AppRules:
                 log(f"created {path}")
             except OSError as e:
                 log("could not create app rules:", e)
+        else:
+            add_missing_section(path, "listen")
 
     def refresh(self):
         try:
@@ -110,7 +163,7 @@ class AppRules:
         if mtime == self.mtime:
             return
         self.mtime = mtime
-        hidden, always, names = set(), {}, {}   # built aside, then swapped in (other threads read these)
+        hidden, always, names, listen = set(), {}, {}, set(LISTEN_APPS)   # built aside, then swapped in (other threads read these)
         section = None
         try:
             with open(self.path, encoding="utf-8") as f:
@@ -122,6 +175,11 @@ class AppRules:
                         section = line[1:-1].strip().lower()
                     elif section == "hidden":
                         hidden.add(line.lower())
+                    elif section == "listen":
+                        if line.startswith("-"):
+                            listen -= {plain_id(line[1:]), line[1:].strip().lower()}
+                        else:
+                            listen.add(plain_id(line))
                     elif section in ("always", "names"):
                         key, _, name = line.partition("=")
                         key, name = key.strip().lower(), name.strip()
@@ -131,11 +189,16 @@ class AppRules:
                             names[key] = name
         except OSError:
             pass
-        self.hidden, self.always, self.names = hidden, always, names
-        log(f"app rules: {len(self.hidden)} hidden, {len(self.always)} always-count, {len(self.names)} renamed")
+        self.hidden, self.always, self.names, self.listen = hidden, always, names, listen
+        log(f"app rules: {len(self.hidden)} hidden, {len(self.always)} always-count, {len(self.names)} renamed, "
+            f"{len(self.listen)} listened to")
 
     def is_hidden(self, *ids):
         return any(i and str(i).lower() in self.hidden for i in ids)
+
+    def is_listen(self, *ids):
+        """Whether this app's sound counts even while you're away (music, video, calls)."""
+        return any(i and plain_id(i) in self.listen for i in ids)
 
     def rename(self, *ids):
         for i in ids:
@@ -181,6 +244,9 @@ class Tracker:
         self.open_windows = set()   # window classes / app ids currently open (not minimized)
         self.idle = False
         self.locked = False
+        self.away_since = None      # your last keyboard/mouse input, while idle or locked
+        self._sound_cut = False     # whether sound has been trimmed back to away_since yet
+        self.quiet_apps = set()     # names of sound apps that stop counting while you're away
         self.focus = None
         self.zoom_meeting = False
         self.web = {}               # browser family -> (set of sites, last report time)
@@ -215,13 +281,27 @@ class Tracker:
         with self.lock:
             if idle != self.idle:
                 self.idle = idle
+                self._note_away()
                 self.tick()
 
     def set_locked(self, locked):
         with self.lock:
             if bool(locked) != self.locked:
                 self.locked = bool(locked)
+                self._note_away()
                 self.tick()
+
+    def _note_away(self):
+        if self.idle or self.locked:
+            left = time.time() - (IDLE_SECS if self.idle else 0)   # idle is reported IDLE_SECS late
+            if self.away_since is None or left < self.away_since:
+                self.away_since = left
+        else:
+            self.away_since, self._sound_cut = None, False
+
+    def away(self, now):
+        """Away from the computer: screen locked, or no keyboard/mouse for AWAY_SECS."""
+        return self.away_since is not None and (self.locked or now - self.away_since >= AWAY_SECS)
 
     def set_web(self, sites, family="firefox"):
         family = family if family in BROWSERS else "firefox"
@@ -267,7 +347,11 @@ class Tracker:
                 if loud is None or loud:
                     self.last_loud[key] = now
                 if now - self.last_loud.get(key, 0) < AUDIO_HOLD:
-                    apps.add((self.name(ids, pid) or "Unknown", browser_family(*ids)))
+                    name, family = self.name(ids, pid) or "Unknown", browser_family(*ids)
+                    listen = family is not None or rules.is_listen(*ids)   # (browsers: videos)
+                    if not listen:
+                        self.quiet_apps.add(name)
+                    apps.add((name, family, listen))
             self.last_loud = {k: t for k, t in self.last_loud.items() if now - t < AUDIO_HOLD}
             changed = set(self._audio[1]) != apps
             self._audio = (now, list(apps))
@@ -275,7 +359,8 @@ class Tracker:
                 self.tick()   # start/stop counting now rather than at the next tick
 
     def audio_apps(self, now):
-        """(name, browser family) for every app that made sound in the last AUDIO_HOLD seconds."""
+        """(name, browser family, listen) for every app that made sound in the last AUDIO_HOLD
+        seconds. listen: its sound counts even while you're away (see LISTEN_APPS)."""
         if now - self._audio[0] > 3 * TICK + 5:   # sound thread stuck: don't keep counting old results
             return []
         return self._audio[1]
@@ -289,9 +374,12 @@ class Tracker:
         alive = self.web_alive(now)
         for f in alive:
             keys |= {("web", s) for s in self.web[f][0]}
-        for name, family in self.audio_apps(now):
+        away = self.away(now)
+        for name, family, listen in self.audio_apps(now):
             if family in alive:
                 continue  # the extension already logs this browser's sound by website
+            if away and not listen:
+                continue  # e.g. a game's lobby music while you're making food
             keys.add(("audio", name))
         if self.zoom_meeting:
             keys.add(("meeting", self.name(["zoom", "zoom.exe", "us.zoom.zoom"])))
@@ -305,6 +393,9 @@ class Tracker:
         with self.lock:
             self.rules.refresh()
             now = time.time()
+            if self.away(now) and not self._sound_cut:
+                self._sound_cut = True
+                self.cut_sound(self.away_since)
             keys = self.active_keys(now)
             for k in list(self.open):
                 iv = self.open[k]
@@ -320,6 +411,22 @@ class Tracker:
                 else:
                     self.open[k] = [None, now, now, k]
         return True
+
+    def cut_sound(self, cut):
+        """You left the computer at `cut`: sound from apps that don't count while you're away
+        stops counting from then on, including what was already counted or saved since."""
+        names = sorted(self.quiet_apps)
+        if not names:
+            return
+        for k in [k for k in self.open if k[0] == "audio" and k[1] in self.quiet_apps]:
+            self.closed.append(self.open.pop(k))
+        for iv in self.closed:
+            if iv[3][0] == "audio" and iv[3][1] in self.quiet_apps and iv[2] > cut:
+                iv[2] = max(iv[1], cut)
+        with self.db:
+            marks = ",".join("?" * len(names))
+            self.db.execute(f"UPDATE intervals SET end = max(start, ?) WHERE kind = 'audio' AND end > ? "
+                            f"AND name IN ({marks})", [cut, cut] + names)
 
     def flush(self):
         with self.lock:
@@ -419,7 +526,7 @@ class Tracker:
                 "version": VERSION,
                 "platform": self.platform.name,
                 "backends": self.platform.describe(),
-                "idle": self.idle, "locked": self.locked, "focus": self.focus,
+                "idle": self.idle, "locked": self.locked, "away": self.away(now), "focus": self.focus,
                 "zoom_meeting": self.zoom_meeting,
                 "open_windows": sorted(self.open_windows),
                 "counting_now": sorted(f"{k}: {n}" for k, n in self.open),

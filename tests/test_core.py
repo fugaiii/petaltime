@@ -112,9 +112,58 @@ class TrackerTests(unittest.TestCase):
         t = self.tracker
         self.platform.streams = [("1", ["telegram-desktop"], 1, False), ("2", ["spotify"], 2, True)]
         t.sample_audio()
-        apps = dict(t.audio_apps(time.time()))
+        apps = {a[0] for a in t.audio_apps(time.time())}
         self.assertIn("Spotify", apps)
         self.assertNotIn("Telegram-Desktop", apps)
+
+    def test_game_sound_stops_counting_when_you_leave(self):
+        t = self.tracker
+        self.platform.streams = [("1", ["cs2"], 1, True), ("2", ["spotify"], 2, True),
+                                 ("3", ["Discord.exe"], 3, True)]
+        t.sample_audio()
+        t.set_idle(True)                       # no input for 5 minutes: both still count
+        self.assertIn(("audio", "Cs2"), t.open)
+        left = t.away_since
+        self.assertAlmostEqual(left, time.time() - core.IDLE_SECS, delta=2)
+        game = t.open[("audio", "Cs2")]
+        game[1] = left - 600                   # the game was playing for 10 minutes before you left
+        t.flush()                              # ...and was saved, up to now
+        t.away_since = left = time.time() - core.AWAY_SECS - 1   # 15 minutes without input
+        game[1] = left - 600
+        t.db.execute("UPDATE intervals SET start=? WHERE id=?", (game[1], game[0]))
+        t.tick()
+        keys = t.active_keys(time.time())
+        self.assertNotIn(("audio", "Cs2"), keys)          # the game's lobby music stops counting...
+        self.assertIn(("audio", "Spotify"), keys)         # ...music and calls don't
+        self.assertIn(("audio", "Discord.Exe"), keys)
+        t.flush()
+        start, end = t.db.execute("SELECT start, end FROM intervals WHERE id=?", (game[0],)).fetchone()
+        self.assertAlmostEqual(end, left, delta=1)        # trimmed back to when you left
+        self.assertAlmostEqual(end - start, 600, delta=1)
+        t.set_idle(False)                                 # back: counts again
+        self.assertIn(("audio", "Cs2"), t.open)
+        self.assertIsNone(t.away_since)
+
+    def test_locking_stops_game_sound_at_once(self):
+        t = self.tracker
+        self.platform.streams = [("1", ["portal2_linux"], 1, True), ("2", ["vlc"], 2, True)]
+        t.sample_audio()
+        self.assertIn(("audio", "Portal2_Linux"), t.open)
+        t.set_locked(True)
+        self.assertNotIn(("audio", "Portal2_Linux"), t.open)
+        self.assertIn(("audio", "Vlc"), t.open)
+        t.set_locked(False)
+
+    def test_listen_rules(self):
+        path = os.path.join(TMP, "listen.conf")
+        with open(path, "w") as f:
+            f.write("[listen]\nmy-radio.exe\n-Discord\n")
+        rules = core.AppRules(path)
+        rules.refresh()
+        self.assertTrue(rules.is_listen("MY-RADIO"))
+        self.assertTrue(rules.is_listen("spotify.exe"))
+        self.assertFalse(rules.is_listen("discord"))
+        self.assertFalse(rules.is_listen("cs2.exe"))
 
     def test_browser_sound_goes_to_websites_when_extension_runs(self):
         t = self.tracker

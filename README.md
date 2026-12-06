@@ -41,6 +41,7 @@ Nothing about you ever leaves your computer.
 |---|---|
 | **The app you're using** | While its window is focused, until you've been away from the keyboard and mouse for **5 minutes**. Locking the screen stops it immediately. |
 | **Anything playing sound** | Music, videos, games, calls: even in the background and even when you're not touching the computer. Petaltime checks for *real* sound, so apps that keep a silent audio channel open don't count. |
+| **...unless you've left** | If you lock the screen or don't touch the keyboard and mouse for **15 minutes**, sound from games and other apps stops counting, and the time since you last touched anything is taken off. So a game left in its lobby while you make food doesn't count. Music, videos and calls (Spotify, VLC, Discord, Zoom, browsers...) keep counting; you can [add more](#settings-appsconf). |
 | **Websites with sound** | With the [browser extension](#add-the-browser-extension), sound from your browser is listed **by website** (youtube.com, music.apple.com, ...) instead of just "Firefox". |
 | **Zoom meetings** | The whole meeting, even if you just listen and never touch the keyboard. |
 | **"Always" apps** | Apps you choose (a desktop pet, a timer...) count whenever they're open and you're at the computer. See [Settings](#settings-appsconf). |
@@ -285,7 +286,7 @@ They're saved in `theme.json` next to `apps.conf`. In terminals that show only 2
 | Linux | `~/.config/petaltime/apps.conf` |
 | Windows | `%APPDATA%\petaltime\apps.conf` (paste that into the File Explorer address bar) |
 
-Open it in any text editor. Changes apply within a few seconds; no restart needed. It has three sections:
+Open it in any text editor. Changes apply within a few seconds; no restart needed. It has four sections:
 
 ```ini
 [hidden]
@@ -297,6 +298,12 @@ spotify.exe
 # Count these whenever they're open and you're at the computer, even if never focused.
 # Optional "= Name" sets the name shown in reports.
 clawd-pet = Clawd
+
+[listen]
+# Sound from these keeps counting while you're away (music, videos, calls).
+# Players, call apps and browsers are already included; "-name" removes one.
+my-radio-app
+-discord
 
 [names]
 # Rename apps in reports.
@@ -542,6 +549,7 @@ Running `./install.sh` again is safe: it updates everything and keeps your data,
 |---|---|---|
 | `[hidden]` | `appname` | Never count this app |
 | `[always]` | `appname` or `appname = Name` | Count it whenever it's open and you're at the computer |
+| `[listen]` | `appname` or `-appname` | Its sound keeps counting while you're away (music, videos, calls); `-` removes a built-in one |
 | `[names]` | `appname = Name` | Show it under a different name |
 
 Lines starting with `#` are comments. Changes apply within a few seconds, without restarting. See [Settings](#settings-appsconf).

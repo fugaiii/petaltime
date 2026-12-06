@@ -290,7 +290,8 @@ def status():
     ext = st.get("browser_extension_seen_secs_ago") or {}
     print("  browser extension    " + (", ".join(f"{k} ({v} s ago)" for k, v in ext.items()) or "not seen yet"))
     print(head("Right now"))
-    state = "screen locked" if st["locked"] else "idle" if st["idle"] else "active"
+    state = ("screen locked" if st["locked"] else "away (only music, videos and calls count)" if st.get("away")
+             else "idle" if st["idle"] else "active")
     print(f"  you are              {state}")
     print(f"  focused app          {st.get('focus') or '-'}")
     print("  counting             " + (", ".join(st.get("counting_now", [])) or "nothing"))
