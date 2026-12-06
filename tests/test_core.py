@@ -213,6 +213,35 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(top[0]["runs"], 3)
         self.assertEqual(top[0]["exit_codes"], [1])
 
+    def test_commands_can_be_sorted(self):
+        now = time.time()
+        rows = [("long", 500, 0, now - 4), ("often", 1, 0, now - 3), ("often", 1, 0, now - 2), ("new", 2, 0, now - 1)]
+        with self.tracker.db:
+            self.tracker.db.execute("DELETE FROM commands")
+        real = store.range_bounds     # (a fixed range, so this also works just after midnight)
+        store.range_bounds = lambda name: (store.dt.datetime.fromtimestamp(now - 3600).astimezone(),
+                                           store.dt.datetime.fromtimestamp(now + 3600).astimezone(),
+                                           store.dt.datetime.fromtimestamp(now + 1).astimezone())
+        try:
+            for sort, first in (("time", "long"), ("recent", "new"), ("runs", "often")):
+                # only one is kept: sorting has to happen before the list is cut
+                d = store.summarize(self.tracker.db, "today", top_commands=1, extra_commands=rows, sort=sort)
+                self.assertEqual([c["cmd"] for c in d["commands"]["top"]], [first])
+                self.assertEqual(d["commands"]["sort"], sort)
+        finally:
+            store.range_bounds = real
+
+    def test_command_sort_is_remembered(self):
+        self.assertEqual(store.command_sort(), "time")
+        try:
+            store.save_setting("command_sort", "runs")
+            self.assertEqual(store.command_sort(), "runs")
+            for bad in ("nonsense", ["runs"], None):
+                store.save_setting("command_sort", bad)
+                self.assertEqual(store.command_sort(), "time")
+        finally:
+            store.save_setting("command_sort", "time")
+
     def test_leftover_ingest_file_is_saved(self):
         t = self.tracker
         start = int((time.time() - 5) * 1e6)
@@ -486,6 +515,19 @@ class ReportTests(unittest.TestCase):
                 for line in lines:
                     text = "".join(t for t, _ in line)
                     self.assertLessEqual(cli.width(text.rstrip()), max(cols, 50), (rng, cols, text))
+
+    def test_sorted_commands_fit_the_window(self):
+        for sort in store.COMMAND_SORTS:
+            for rng in ("today", "month"):
+                d = self.sample(rng)
+                d["commands"] = {"count": 12, "total": 900, "sort": sort, "top": [
+                    {"cmd": "x" * 300, "seconds": 900, "runs": 12, "failed": 0, "exit_codes": [], "last": time.time()}]}
+                for cols in (80, 120):
+                    lines = cli.report(d, True, cols, sort_button=True)
+                    for line in lines:
+                        self.assertLessEqual(cli.width("".join(t for t, _ in line).rstrip()), cols)
+                    on = [t.strip() for line in lines for t, style in line if style == "sort_on"]
+                    self.assertEqual(on, [store.COMMAND_SORTS[sort][0]])
 
     def test_month_grid_formats(self):
         d = self.sample("month")

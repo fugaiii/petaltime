@@ -60,16 +60,16 @@ def ansi_styles(theme=None):
 _db = None
 
 
-def fetch(rng):
+def fetch(rng, sort="time"):
     """Live numbers from the daemon (includes the last unsaved minute); saved data if it's down."""
     global _db
     try:
-        with urllib.request.urlopen(f"{API}/api/summary?range={rng}", timeout=2) as r:
+        with urllib.request.urlopen(f"{API}/api/summary?range={rng}&sort={sort}", timeout=2) as r:
             return json.load(r), True
     except Exception:
         if _db is None:   # (the live view asks every second: keep one connection)
             _db = store.connect()
-        return store.summarize(_db, rng), False
+        return store.summarize(_db, rng, sort=sort), False
 
 
 # ---------------------------------------------------------------- text helpers
@@ -179,7 +179,13 @@ def month_grid(d, lay):
     return lines
 
 
-def report(d, live=True, cols=None, max_cmd=None):
+def when(ts, rng):
+    """When a command last ran: 14:05, with the date in reports longer than a day."""
+    return dt.datetime.fromtimestamp(ts).strftime("%H:%M" if rng in store.SINGLE_DAY else "%d %b %H:%M")
+
+
+def report(d, live=True, cols=None, max_cmd=None, sort_button=False):
+    """sort_button: the live view's clickable "sorted by" line under Top commands."""
     rng = d["range"]
     lay = Layout(cols or shutil.get_terminal_size((100, 30)).columns)
     daily = rng not in store.SINGLE_DAY
@@ -220,15 +226,23 @@ def report(d, live=True, cols=None, max_cmd=None):
 
     c = d["commands"]
     lines += [[], [("Top commands", "head"), (f"  ({c['count']} run, {store.fmt(c['total'])} total)", "dim")]]
+    sort = c.get("sort", "time")
+    if sort_button:
+        lines.append([("  sort (s): ", "sort")] + [
+            (f" {label} ", "sort_on" if key == sort else "sort") for key, (label, _) in store.COMMAND_SORTS.items()])
+    elif sort != "time":
+        lines[-1].append((f"  {store.COMMAND_SORTS[sort][0]} first", "dim"))
     if not c["top"]:
         lines.append([("  nothing yet", "dim")])
-    max_cmd = max_cmd or max(20, lay.cols - 40)
+    max_cmd = max_cmd or max(20, lay.cols - (54 if sort == "recent" else 40))
     # Run counters sit in their own right-aligned column so the commands all start together.
     counters = [f"({x['runs']}×)" if x["runs"] > 1 else "" for x in c["top"]]
     cw = max([len(k) for k in counters] + [0])
     for x, k in zip(c["top"], counters):
         cmd = x["cmd"] if len(x["cmd"]) <= max_cmd else x["cmd"][: max_cmd - 1] + "…"
         line = [("  ", None)]
+        if sort == "recent":
+            line.append((when(x["last"], rng) + "  ", "dim"))
         if cw:
             line.append((f"{k:>{cw}}  ", "dim"))
         line.append((f"{cmd} — {store.fmt(x['seconds'])}", None))
@@ -532,7 +546,7 @@ def main():
         os.execvp("xdg-open", ["xdg-open", API])
     if arg not in store.RANGES:
         sys.exit(f"petaltime: unknown option '{arg}' (try: petaltime --help)")
-    d, live = fetch(arg)
+    d, live = fetch(arg, store.command_sort())
     print_report(report(d, live), d.get("theme"))
 
 

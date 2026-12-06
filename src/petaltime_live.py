@@ -24,6 +24,8 @@ class Live:
         self.theme = None
         self.picker = None           # colour picker: {"sel": index, "target": "main"|"accent", "rows": [...]}
         self.message = ("", 0.0)
+        self.sort = store.command_sort()
+        self.sort_spans = []         # (y, x_start, x_end, sort) for mouse clicks
 
     # --- drawing helpers
     def put(self, y, x, text, attr=0):
@@ -62,10 +64,15 @@ class Live:
         body = self.lines[1:]
         room = max(1, h - 3)
         self.scroll = max(0, min(self.scroll, max(0, len(body) - room)))
+        self.sort_spans = []
+        by_label = {f" {label} ": key for key, (label, _) in store.COMMAND_SORTS.items()}
         for row, line in enumerate(body[self.scroll: self.scroll + room]):
             x = 0
             for text, style in line:
+                start = x
                 x = self.put(row + 2, x, text, self.styles.get(style, 0))
+                if style in ("sort", "sort_on") and text in by_label:
+                    self.sort_spans.append((row + 2, start, x, by_label[text]))
 
         if self.picker:
             self.draw_picker()
@@ -73,7 +80,7 @@ class Live:
         # Footer
         more = "  ↓ more" if self.scroll + room < len(body) else ""
         state = "" if self.live else "  daemon not running — saved data"
-        hint = " click a tab or press 1–6 · ←/→ switch · ↑/↓ or wheel scroll · c colours · q quit" \
+        hint = " click a tab or press 1–6 · ←/→ switch · ↑/↓ or wheel scroll · s sort commands · c colours · q quit" \
             if time.monotonic() < self.hint_until else ""
         if time.monotonic() < self.message[1]:
             hint = " " + self.message[0]
@@ -202,9 +209,9 @@ class Live:
 
     # --- data
     def refresh_data(self):
-        d, self.live = cli.fetch(TABS[self.tab])
+        d, self.live = cli.fetch(TABS[self.tab], self.sort)
         self.apply_theme(d.get("theme") or store.load_theme())
-        self.lines = cli.report(d, self.live, cols=self.scr.getmaxyx()[1] - 1)
+        self.lines = cli.report(d, self.live, cols=self.scr.getmaxyx()[1] - 1, sort_button=True)
         self.update = d.get("update")
         self.updated = time.strftime("%H:%M:%S")
 
@@ -212,6 +219,16 @@ class Live:
         if i != self.tab:
             self.tab, self.scroll = i % len(TABS), 0
             self.refresh_data()
+
+    def sort_by(self, sort):
+        """Change the order of the commands, and remember it."""
+        self.sort = sort
+        try:
+            store.save_setting("command_sort", sort)
+        except OSError:
+            pass
+        self.refresh_data()
+        self.message = (f"commands: {store.COMMAND_SORTS[sort][0]} first", time.monotonic() + 3)
 
     # --- main loop
     def run(self):
@@ -227,6 +244,8 @@ class Live:
             "bold": curses.color_pair(3) | curses.A_BOLD,
             "dim": curses.A_DIM,
             "head": curses.color_pair(1) | curses.A_BOLD,
+            "sort": curses.A_DIM,
+            "sort_on": curses.A_REVERSE | curses.A_BOLD,
             "bar": 0,
             "bar2": curses.color_pair(2) if many else curses.A_DIM,
         }
@@ -261,6 +280,9 @@ class Live:
                 text = (f"copied `{cmd}`: quit (q), paste it (Ctrl+Shift+V) and press Enter"
                         if core.copy_to_clipboard(cmd) else f"couldn't copy: quit (q) and type `{cmd}`")
                 self.message = (text, time.monotonic() + 15)
+            if key == ord("s"):
+                sorts = list(store.COMMAND_SORTS)
+                self.sort_by(sorts[(sorts.index(self.sort) + 1) % len(sorts)])
             if ord("1") <= key <= ord(str(len(TABS))):
                 self.select(key - ord("1"))
             elif key in (curses.KEY_RIGHT, ord("\t"), ord("l")):
@@ -288,6 +310,11 @@ class Live:
                     for start, end, i in self.tab_spans:
                         if start <= mx < end:
                             self.select(i)
+                elif bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+                    for y, start, end, sort in self.sort_spans:
+                        if y == my and start <= mx < end:
+                            self.sort_by(sort)
+                            break
             elif key == curses.KEY_RESIZE:
                 curses.update_lines_cols()   # pick up the new window size, then re-lay out
                 self.refresh_data()

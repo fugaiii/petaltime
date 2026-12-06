@@ -319,7 +319,7 @@ The **Reset** button at the bottom deletes the tracked time for today, this week
 </p>
 
 **Live view keys:** click a tab or press **1–6** · **←/→** or **Tab** switch tabs · **↑/↓**, **PgUp/PgDn** or the
-mouse wheel scroll · **c** choose colours · **u** copies the update command (when there's a new version) · **?** shows the key help again · **q** or **Esc** quits.
+mouse wheel scroll · **s** (or a click on the sort line) sorts the commands by longest, latest or most run · **c** choose colours · **u** copies the update command (when there's a new version) · **?** shows the key help again · **q** or **Esc** quits.
 
 ### Terminal commands (Linux)
 
@@ -606,6 +606,7 @@ or a hex code: `#87afff`, `87afff` or the short `#8af`.
 | **→** **Tab** **l** / **←** **Shift+Tab** **h** | Next / previous tab |
 | **↓** **j** / **↑** **k**, mouse wheel | Scroll |
 | **PgDn** / **PgUp** | Scroll a page |
+| **s**, or click the sort line under "Top commands" | Sort the commands: longest, latest or most run. Remembered, and used by `petaltime today` and the other reports too |
 | **c** | Open the colour picker |
 | **u** | Copy the update command, when there's a new version (then quit, paste it and press Enter) |
 | **?** | Show the key help |
@@ -622,6 +623,7 @@ code · **Esc**, **c** or **q** to close.
 | Address | http://127.0.0.1:7777 |
 | Open straight on a tab | add `#r=` and the tab: `#r=today`, `yesterday`, `week`, `last-week`, `month`, `last-month` (e.g. http://127.0.0.1:7777/#r=week) |
 | Colours | the round button at the top right |
+| Sort the commands (Linux) | the **Longest / Latest / Most run** switch next to "Top commands": total time, when it last ran, or how many times it ran. Your browser remembers it |
 | Delete tracked time | **Reset** button at the bottom: today, this week or this month |
 | Update | when there's a new version, a banner at the top: **What's new** opens the newest version's page, and on Linux **Copy command** copies the update command |
 
@@ -679,7 +681,7 @@ Lines starting with `#` are comments. Changes apply within a few seconds, withou
 | Tracked time (database) | `~/.local/share/petaltime/petaltime.db` | `%LOCALAPPDATA%\petaltime\petaltime.db` |
 | App rules | `~/.config/petaltime/apps.conf` | `%APPDATA%\petaltime\apps.conf` |
 | Colours | `~/.config/petaltime/theme.json` | `%APPDATA%\petaltime\theme.json` |
-| Other settings (update check) | `~/.config/petaltime/settings.json` | `%APPDATA%\petaltime\settings.json` |
+| Other settings (update check, command order in the terminal) | `~/.config/petaltime/settings.json` | `%APPDATA%\petaltime\settings.json` |
 | The program | `~/.local/share/petaltime-app` (where you cloned it), or `/usr/lib/petaltime` if installed with a package | wherever you put the .exe |
 | Setup log (package installs) | `~/.local/share/petaltime/setup.log` | |
 

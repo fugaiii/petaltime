@@ -69,6 +69,9 @@
   .rank .track i { display: block; height: 100%; background: var(--bar); border-radius: 3px; }
   .empty { color: var(--ink-2); padding: 8px 0; }
   .cmds { margin-top: var(--gap); }
+  .cmdhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; }
+  .cmdhead h2 { margin: 0; }
+  .cmdhead .tabs button { font-size: 14px; padding: 3px 12px; }
   .cmds table { width: 100%; border-collapse: collapse; }
   .cmds td { padding: 6px 0; border-top: 1px solid var(--grid); vertical-align: top; }
   .cmds tr:first-child td { border-top: 0; }
@@ -155,7 +158,10 @@
     <section class="card"><h2>Websites with sound</h2><ul class="rank" id="sites"></ul></section>
   </div>
 
-  <section class="card cmds" id="cmdsCard"><h2>Top commands</h2><div id="cmds"></div></section>
+  <section class="card cmds" id="cmdsCard"><div class="cmdhead"><h2>Top commands</h2>
+    <div class="tabs" id="cmdSort" role="group" aria-label="Sort commands">
+      <button data-s="time">Longest</button><button data-s="recent">Latest</button><button data-s="runs">Most run</button>
+    </div></div><div id="cmds"></div></section>
   <footer><span>Counts focused apps (until 5 min without input), anything playing sound, Zoom meetings, and always-on apps from your apps.conf while you're here. Overlaps are counted once in the total. Apps and sites used under 15 s aren't listed. Keeps this month and last month. Refreshes every minute.</span>
     <button class="reset" id="reset">Reset</button></footer>
 </main>
@@ -222,7 +228,9 @@ function drawRank(el, items, emptyText) {
 function drawCmds(c) {
   if (!c.top.length) { $("cmds").innerHTML = `<div class="empty">No commands logged yet.</div>`; return; }
   $("cmds").innerHTML = "<table>" + c.top.map(x => {
-    const when = new Date(x.last * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    const when = new Date(x.last * 1000).toLocaleString([], range.includes("month")
+      ? { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }
+      : { weekday: "short", hour: "2-digit", minute: "2-digit" });
     const runs = x.runs > 1 ? `${x.runs} runs · last ${when}` : when;
     const codes = (x.exit_codes || []).join(", ");
     const fail = x.failed ? ` · <span class="fail">${x.runs > 1 ? x.failed + " failed" : "failed"}, exit ${codes}</span>` : "";
@@ -241,15 +249,20 @@ $("reset").addEventListener("click", async () => {
   load();
 });
 
+let cmdSort = "time";   // order of the commands, remembered by this browser
+try { cmdSort = localStorage.getItem("cmdSort") || "time"; } catch (e) {}
+if (!["time", "recent", "runs"].includes(cmdSort)) cmdSort = "time";
+
 let loadTicket = 0;
 async function load() {
-  document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === range));
+  document.querySelectorAll(".tabs button[data-r]").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === range));
+  document.querySelectorAll("#cmdSort button").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === cmdSort));
   $("reset").hidden = !RANGE_LABEL[range];
   $("reset").textContent = RANGE_LABEL[range] ? "Reset " + RANGE_LABEL[range] : "Reset";
   let d;
   const asked = range, ticket = ++loadTicket;
   try {
-    d = await (await fetch("/api/summary?range=" + asked)).json();
+    d = await (await fetch("/api/summary?range=" + asked + "&sort=" + cmdSort)).json();
     if (ticket !== loadTicket) return;   // a newer tab was clicked meanwhile
   } catch (e) {
     $("sub").textContent = "Can't reach the petaltime daemon — is it running?";
@@ -299,7 +312,12 @@ async function load() {
   drawCmds(d.commands);
 }
 
-document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
+document.querySelectorAll("#cmdSort button").forEach(b => b.addEventListener("click", () => {
+  cmdSort = b.dataset.s;
+  try { localStorage.setItem("cmdSort", cmdSort); } catch (e) {}
+  load();
+}));
+document.querySelectorAll(".tabs button[data-r]").forEach(b => b.addEventListener("click", () => {
   range = b.dataset.r; history.replaceState(null, "", "#r=" + range); load();
 }));
 load();

@@ -146,7 +146,21 @@ def clean_text(text):
     return " ".join("".join(out).split())
 
 
-def summarize(db, name, top_commands=15, extra_intervals=(), extra_commands=()):
+# Ways to sort the commands list: key -> (label, sort key). The first one is the default.
+COMMAND_SORTS = {
+    "time": ("longest", lambda g: (-g["seconds"], -g["last"])),
+    "recent": ("latest", lambda g: -g["last"]),
+    "runs": ("most run", lambda g: (-g["runs"], -g["last"])),
+}
+
+
+def command_sort():
+    """The order last chosen in the terminal."""
+    value = load_settings().get("command_sort")
+    return value if isinstance(value, str) and value in COMMAND_SORTS else "time"
+
+
+def summarize(db, name, top_commands=15, extra_intervals=(), extra_commands=(), sort="time"):
     """extra_intervals / extra_commands: data the daemon holds in memory and hasn't written yet,
     so live views stay current without writing to disk every second."""
     start, end, now = range_bounds(name)
@@ -197,7 +211,7 @@ def summarize(db, name, top_commands=15, extra_intervals=(), extra_commands=()):
         if ex:
             g["failed"] += 1
             g["exit_codes"].add(ex)
-    top = sorted(groups.values(), key=lambda g: -g["seconds"])[:top_commands]
+    top = sorted(groups.values(), key=COMMAND_SORTS[sort][1])[:top_commands]   # (sort first, then cut)
     for g in top:
         g["seconds"] = round(g["seconds"], 1)
         g["exit_codes"] = sorted(g["exit_codes"])
@@ -211,7 +225,8 @@ def summarize(db, name, top_commands=15, extra_intervals=(), extra_commands=()):
         "buckets": buckets,
         "apps": ranked("apps", MIN_APP_SECONDS),
         "sites": ranked("sites", MIN_APP_SECONDS),
-        "commands": {"count": len(crows), "total": round(sum(c[1] for c in crows)), "top": top},
+        "commands": {"count": len(crows), "total": round(sum(c[1] for c in crows)), "top": top,
+                     "sort": sort},
     }
 
 

@@ -707,13 +707,13 @@ class Tracker:
                 self.open[k] = [None, now, now, k]
             return deleted
 
-    def summary(self, rng):
+    def summary(self, rng, sort="time"):
         """Report without writing to disk: unsaved intervals and commands come from memory
         (live views refresh every second, so they must not cause a write each time)."""
         with self.lock:
             extra = [(k[0], k[1], a, b) for _, a, b, k in self.closed + list(self.open.values())]
             cmds = [(cmd, dur, ex, st) for st, dur, ex, _cwd, cmd in self.read_cmd_log(self.platform.cmd_log)]
-            out = store.summarize(self.db, rng, extra_intervals=extra, extra_commands=cmds)
+            out = store.summarize(self.db, rng, extra_intervals=extra, extra_commands=cmds, sort=sort)
         out["commands_supported"] = self.platform.commands_supported
         out["theme"] = store.load_theme()
         out["update"] = self.update
@@ -785,10 +785,13 @@ def make_handler(tracker):
             elif url.path == "/api/status":
                 self._send(200, tracker.status())
             elif url.path == "/api/summary":
-                rng = parse_qs(url.query).get("range", ["today"])[0]
+                query = parse_qs(url.query)
+                rng, sort = query.get("range", ["today"])[0], query.get("sort", ["time"])[0]
                 if rng not in store.RANGES:
                     return self._send(400, {"error": "bad range"})
-                self._send(200, tracker.summary(rng))
+                if sort not in store.COMMAND_SORTS:
+                    return self._send(400, {"error": "bad sort"})
+                self._send(200, tracker.summary(rng, sort))
             else:
                 self._send(404, {"error": "not found"})
 
