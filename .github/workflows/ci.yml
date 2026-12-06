@@ -205,12 +205,16 @@ jobs:
       - run: packaging/test-package.sh installed
 
   windows:
-    name: Windows app
+    name: Windows app (${{ matrix.arch }})
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]   # x86: the 32-bit build, run here on 64-bit Windows like on any 32-bit-capable PC
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
+        with: { python-version: "3.12", architecture: "${{ matrix.arch }}" }
       - run: pip install -r windows/requirements.txt
       - run: python -m unittest discover -s tests -v
       - name: Self-test from source
@@ -243,4 +247,4 @@ jobs:
           if ("$($r.update_check_live)" -match '^ERROR') { Write-Warning "live update check: $($r.update_check_live)" }
           if (-not ($r.sample[0] -contains 'notepad.exe')) { Write-Warning "foreground window wasn't Notepad: $($r.sample[0])" }
       - uses: actions/upload-artifact@v4
-        with: { name: petaltime-windows, path: dist/petaltime.exe }
+        with: { name: "petaltime-windows-${{ matrix.arch }}", path: dist/petaltime.exe }

@@ -81,7 +81,9 @@ Sound needs **PipeWire** or **PulseAudio** (every mainstream distro has one of t
 ## Install on Windows
 
 1. Go to the [**Releases page**](https://github.com/fugaiii/petaltime/releases/latest), scroll down to **Assets**, and
-   download **`Petaltime-…-windows.exe`**.
+   download **`Petaltime-…-windows-x64.exe`**.
+   - On an old **32-bit** Windows, take **`Petaltime-…-windows-x86.exe`** instead. Not sure? Take x64: almost every
+     computer from the last 10+ years is 64-bit. (Settings → System → About shows "32-bit operating system" if not.)
    - ⚠️ **Not** "Source code (zip)" and not the green **Code** button: those are the raw program code. Run like that,
      it needs Python installed and shows a black terminal window. The `.exe` is the real app and runs quietly in the tray.
 2. Double-click it.
@@ -159,9 +161,9 @@ computer, the same happens the first time that person logs in. To count **websit
 also puts a copy in your Downloads folder.
 
 > **Just want the file?** Every [release](https://github.com/fugaiii/petaltime/releases/latest) also has the
-> packages: `petaltime_…_amd64.deb`, `petaltime-….x86_64.rpm`, `petaltime_…_x86_64.apk`, plus `arm64`/`aarch64` ones
+> packages: `petaltime_…_amd64.deb`, `petaltime_…_amd64.rpm`, `petaltime_…_amd64.apk`, plus `arm64` ones
 > for ARM computers like the Raspberry Pi. Install one with `sudo apt install ./petaltime_…_amd64.deb` (or
-> `sudo dnf install ./petaltime-….rpm`, `doas apk add --allow-untrusted ./petaltime_….apk`). Installed that way it
+> `sudo dnf install ./petaltime_…_amd64.rpm`, `doas apk add --allow-untrusted ./petaltime_…_amd64.apk`). Installed that way it
 > **doesn't update by itself**: Petaltime tells you when there's a new version, and you download the new file.
 >
 > Petaltime isn't available as a Flatpak or Snap: those keep apps in a sandbox that can't see other apps'

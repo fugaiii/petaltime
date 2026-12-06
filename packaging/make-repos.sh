@@ -51,11 +51,21 @@ fi
 # apk (Alpine)
 arches=""
 for arch in x86_64 aarch64; do
-    have "*$arch*.apk" || continue
+    if [[ $arch == x86_64 ]]; then have '*_amd64.apk' || have '*x86_64*.apk' || continue
+    else have '*_arm64.apk' || have '*aarch64*.apk' || continue; fi
     mkdir -p "$site/alpine/$arch"
-    for f in "$pkgs"/*"$arch"*.apk; do   # apk looks for NAME-VERSION.apk (nfpm names them NAME_VERSION_ARCH.apk)
-        name=$(basename "$f" "_$arch.apk")
-        cp "$f" "$site/alpine/$arch/${name/_/-}.apk"
+    # apk looks for NAME-VERSION-rN.apk. The release calls them petaltime_VERSION_amd64.apk
+    # (see release-names.sh); nfpm, petaltime_VERSION-r1_x86_64.apk. (The revision is always 1.)
+    for f in "$pkgs"/*.apk; do
+        case $f in
+            *amd64*|*x86_64*) a=x86_64 ;;
+            *arm64*|*aarch64*) a=aarch64 ;;
+            *) continue ;;
+        esac
+        [[ $a == "$arch" ]] || continue
+        v=$(basename "$f" .apk); v=${v#petaltime_}
+        v=${v%_x86_64}; v=${v%_aarch64}; v=${v%_amd64}; v=${v%_arm64}; v=${v%-r*}
+        cp "$f" "$site/alpine/$arch/petaltime-$v-r1.apk"
     done
     arches="$arches $arch"
 done

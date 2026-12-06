@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import store
 
-VERSION = "3.2.0"
+VERSION = "3.2.1"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 PORT = 7777
 TICK = 5            # seconds between samples

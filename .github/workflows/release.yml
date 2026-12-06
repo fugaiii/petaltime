@@ -12,12 +12,17 @@ env:
   NFPM_VERSION: "2.49.0"
 
 jobs:
+  # x64: almost every Windows computer. x86: old 32-bit Windows (built with 32-bit Python).
   windows:
+    name: Windows (${{ matrix.arch }})
     runs-on: windows-latest
+    strategy:
+      matrix:
+        arch: [x64, x86]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
+        with: { python-version: "3.12", architecture: "${{ matrix.arch }}" }
       - run: pip install -r windows/requirements.txt
       - run: windows/build.ps1
       - run: |
@@ -25,7 +30,7 @@ jobs:
           $r = Get-Content selftest.json | ConvertFrom-Json
           if ($r.dashboard_bytes -lt 1000) { throw "self-test failed" }
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: dist/petaltime.exe }
+        with: { name: "windows-${{ matrix.arch }}", path: dist/petaltime.exe }
 
   # .deb and .rpm, built on Ubuntu 22.04 so they run on older systems too (glibc 2.35).
   linux-packages:
@@ -86,7 +91,9 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y zip
       - run: make extensions
       - uses: actions/download-artifact@v4
-        with: { name: windows, path: dist }
+        with: { name: windows-x64, path: dist/x64 }
+      - uses: actions/download-artifact@v4
+        with: { name: windows-x86, path: dist/x86 }
       - uses: actions/download-artifact@v4
         with: { pattern: "packages-*", path: dist/packages, merge-multiple: true }
       - uses: actions/download-artifact@v4
@@ -94,12 +101,18 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+        # GitHub lists a release's files sorted by name, so the names decide the order:
+        # Windows, browser extensions, then the Linux packages for normal PCs (amd64) and ARM (arm64).
+        # (release-notes.md lists them in the same order.)
         run: |
-          mv dist/petaltime.exe "dist/Petaltime-${GITHUB_REF_NAME}-windows.exe"
+          v=${GITHUB_REF_NAME#v}
+          mv dist/x64/petaltime.exe "dist/Petaltime-$v-windows-x64.exe"
+          mv dist/x86/petaltime.exe "dist/Petaltime-$v-windows-x86.exe"
+          packaging/release-names.sh dist/packages "$v"
           gh release create "$GITHUB_REF_NAME" --title "Petaltime ${GITHUB_REF_NAME}" \
             --notes-file .github/release-notes.md \
-            "dist/Petaltime-${GITHUB_REF_NAME}-windows.exe" dist/petaltime-firefox.xpi dist/petaltime-chromium.zip \
-            dist/packages/*
+            "dist/Petaltime-$v-windows-x64.exe" "dist/Petaltime-$v-windows-x86.exe" \
+            dist/petaltime-firefox.xpi dist/petaltime-chromium.zip dist/packages/*
 
   # https://aur.archlinux.org/packages/petaltime (only once the AUR_SSH_KEY secret is set)
   aur:
