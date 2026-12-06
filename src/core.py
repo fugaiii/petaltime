@@ -899,12 +899,17 @@ def updates_enabled():
     return store.load_settings().get("check_updates", True) is not False
 
 
-def update_loop(tracker, on_new, first_delay=60):
-    """Check GitHub for a newer version shortly after starting, then twice a day.
+UPDATE_RETRY = 300   # after a failed check (not online yet at login, ...), try again this soon
+
+
+def update_loop(tracker, on_new, first_delay=5):
+    """Check GitHub for a newer version right after starting, then twice a day. A check that
+    fails (e.g. no network yet just after logging in) is retried after a few minutes.
     on_new(found) is called once per new version (from this thread)."""
     time.sleep(first_delay)
     told = None
     while True:
+        wait = UPDATE_EVERY
         if updates_enabled():
             try:
                 found = check_for_update()
@@ -917,12 +922,13 @@ def update_loop(tracker, on_new, first_delay=60):
                     told = found["version"]
                     log("update available:", found["version"])
                     on_new(found)
-            except Exception as e:   # offline, GitHub down, ...: just try again later
+            except Exception as e:   # offline, GitHub down, ...: try again soon
                 log("update check failed:", repr(e))
+                wait = UPDATE_RETRY
         else:
             with tracker.lock:
                 tracker.update = None
-        time.sleep(UPDATE_EVERY)
+        time.sleep(wait)
 
 
 def start_update_checks(tracker, on_new):

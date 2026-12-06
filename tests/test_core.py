@@ -249,6 +249,31 @@ class TrackerTests(unittest.TestCase):
         self.tracker.update = core.newer_release(rel, "1.0")
         self.assertEqual(self.tracker.summary("today")["update"]["version"], "2.10.0")
 
+    def test_update_check_runs_at_start_and_retries_soon(self):
+        calls, found = [], []
+        real = (core.check_for_update, time.sleep)
+
+        def check():
+            calls.append(1)
+            if calls.count(1) == 1:
+                raise OSError("not online yet")
+            return core.newer_release({"tag_name": "v99.0.0"}, "1.0")
+
+        def sleep(secs):
+            calls.append(secs)
+            if len([c for c in calls if c == 1]) >= 2:
+                raise StopIteration
+        core.check_for_update, time.sleep = check, sleep
+        try:
+            core.update_loop(self.tracker, found.append)
+        except StopIteration:
+            pass
+        finally:
+            core.check_for_update, time.sleep = real
+        # at start; failed -> again in 5 min; worked -> twice a day
+        self.assertEqual(calls, [5, 1, core.UPDATE_RETRY, 1, core.UPDATE_EVERY])
+        self.assertEqual(found[0]["version"], "99.0.0")
+
     def test_update_notice_talks_about_the_newest_version(self):
         found = core.newer_release({"tag_name": "v9.1.0"}, "8.0.0")
         text = core.update_text(found)

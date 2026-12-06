@@ -48,7 +48,7 @@ Nothing about you ever leaves your computer.
 | **Terminal commands** *(Linux)* | How long each command in bash, zsh or fish takes, grouped by command, with exit codes when they fail. |
 
 Things happening at the same time (e.g. music while you code) are **counted once** in your total.
-Apps you used for less than 15 seconds aren't listed (they still count towards the total).
+Apps and websites you used for less than 15 seconds aren't listed (they still count towards the total).
 System parts (panels, the lock screen, screenshot tools, the Windows taskbar...) are never counted.
 
 Data is kept for **this month and last month**; anything older is deleted automatically.
@@ -391,8 +391,8 @@ Windows: open http://127.0.0.1:7777/api/status and look at `open_windows` (e.g. 
 
 - **Everything stays on your computer.** Petaltime has no account, no cloud and no telemetry. The dashboard is served
   only to your own machine (127.0.0.1); other devices on your network can't open it.
-- **The one exception: checking for updates.** About twice a day Petaltime asks GitHub what the newest version
-  is (the same as opening the Releases page). Nothing about you or your screen time is sent.
+- **The one exception: checking for updates.** When it starts, and then about twice a day, Petaltime asks GitHub what the newest
+  version is (the same as opening the Releases page). Nothing about you or your screen time is sent.
   Turn it off with `petaltime updates off` (Linux) or right-click the tray icon → **Check for updates** (Windows).
 - It records **which app** and **which website** (just the name, like `youtube.com`, never the full address or page title),
   and **when**. On Linux it also records the terminal commands you run (not their output).
