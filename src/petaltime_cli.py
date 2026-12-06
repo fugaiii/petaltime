@@ -127,7 +127,7 @@ def ranked(title, items, lay):
     lines = [[], [(title, "head")]]
     if not items:
         return lines + [[("  nothing yet", "dim")]]
-    vmax = items[0]["seconds"]
+    vmax = max(i["seconds"] for i in items)   # (not items[0]: "By day" is in calendar order)
     for n, i in enumerate(items):
         lines.append([(f"  {clip(i['name'], lay.name)}  {store.fmt(i['seconds']):>{TIME_W}}   ", None),
                       (bar(i["seconds"], vmax, lay.bar), "bar" if n % 2 == 0 else "bar2")])

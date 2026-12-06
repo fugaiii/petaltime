@@ -165,6 +165,13 @@ class TrackerTests(unittest.TestCase):
         self.assertFalse(rules.is_listen("discord"))
         self.assertFalse(rules.is_listen("cs2.exe"))
 
+    def test_only_the_biggest_bar_is_full_width(self):
+        lay = cli.Layout(100)
+        days = [{"name": "Mon", "seconds": 3600}, {"name": "Tue", "seconds": 7200}]
+        bars = [line[1][0] for line in cli.ranked("By day", days, lay)[2:]]
+        self.assertEqual(len(bars[1]), lay.bar)            # Tue, the biggest, fills the row
+        self.assertLess(len(bars[0]), lay.bar * 0.6)        # Mon is about half
+
     def test_browser_sound_goes_to_websites_when_extension_runs(self):
         t = self.tracker
         self.platform.streams = [("1", ["firefox"], 1, True), ("2", ["chrome"], 2, True)]
