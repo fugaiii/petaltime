@@ -47,7 +47,7 @@ install: idle extensions
 	install -m644 linux/shell/hook.bash linux/shell/hook.zsh linux/shell/hook.fish $(DESTDIR)$(APPDIR)/linux/shell/
 	install -m644 linux/gnome-extension/* $(DESTDIR)$(APPDIR)/linux/gnome-extension/
 	install -m644 linux/gnome-extension-legacy/* $(DESTDIR)$(APPDIR)/linux/gnome-extension-legacy/
-	install -m644 assets/icon.png $(DESTDIR)$(APPDIR)/assets/
+	install -m644 assets/icon.png assets/icon-small.png $(DESTDIR)$(APPDIR)/assets/
 	install -m644 dist/petaltime-firefox.xpi $(DESTDIR)$(APPDIR)/dist/
 	install -m644 dist/chromium/* $(DESTDIR)$(APPDIR)/dist/chromium/
 	install -m755 install.sh uninstall.sh $(DESTDIR)$(APPDIR)/

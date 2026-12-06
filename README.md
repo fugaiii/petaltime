@@ -709,6 +709,8 @@ assets/       icon, screenshots, and scripts that make them from demo data
 ```
 
 - Run the tests: `make test`.
+- The icon is drawn in `assets/icon.svg` (and `assets/icon-small.svg`, a simpler one for browser tabs and the tray).
+  After changing it, run `python3 assets/make_icons.py` (needs Playwright) to make all the icon files.
 - Try the dashboard with made-up data: `python3 assets/demo.py`, then open http://127.0.0.1:47777.
 - Build the Windows app (on Windows): `pip install -r windows\requirements.txt`, then `windows\build.ps1` → `dist\petaltime.exe`.
 - Debug logging of web requests: run the tracker with `PETALTIME_DEBUG=1`.

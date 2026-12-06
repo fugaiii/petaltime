@@ -557,6 +557,13 @@ class ServerTests(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, e.read()
 
+    def test_tab_icon(self):
+        for path in ("/icon.png", "/favicon.ico"):
+            code, body = self.req(path)
+            self.assertEqual(code, 200)
+            self.assertTrue(body.startswith(b"\x89PNG"))
+        self.assertIn(b'href="/icon.png"', self.req("/")[1])
+
     def test_dashboard_and_summary(self):
         code, body = self.req("/")
         self.assertEqual(code, 200)

@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 import store
 
-VERSION = "3.2.3"
+VERSION = "3.2.4"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 LATEST_URL = "https://github.com/fugaiii/petaltime/releases/latest"   # always the newest release
 PORT = 7777
@@ -780,6 +780,12 @@ def make_handler(tracker):
             if url.path == "/":
                 with open(resource("dashboard.html"), "rb") as f:
                     self._send(200, f.read(), "text/html; charset=utf-8")
+            elif url.path in ("/icon.png", "/favicon.ico"):   # the browser tab's icon
+                try:
+                    with open(resource("icon-small.png"), "rb") as f:
+                        self._send(200, f.read(), "image/png")
+                except FileNotFoundError:
+                    self._send(404, {"error": "not found"})
             elif url.path == "/api/theme":
                 self._send(200, store.load_theme())
             elif url.path == "/api/status":

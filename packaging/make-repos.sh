@@ -15,7 +15,7 @@ sign() { gpg --batch --yes --local-user "$GPG_KEY_ID" "$@"; }
 have() { compgen -G "$pkgs/$1" >/dev/null; }
 
 # Start page and keys
-cp "$here/site/index.html" "$here/site/petaltime.repo" "$site/"
+cp "$here/site/index.html" "$here/site/petaltime.repo" "$here/site/icon.png" "$site/"
 cp "${PUBLIC_GPG_KEY:-$here/keys/petaltime.asc}" "$site/petaltime.asc"
 cp "${PUBLIC_APK_KEY:-$here/keys/petaltime.rsa.pub}" "$site/petaltime.rsa.pub"
 gpg --dearmor < "$site/petaltime.asc" > "$site/petaltime.gpg"

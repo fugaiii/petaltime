@@ -7,7 +7,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed `
     --paths src `
     --add-data "src/dashboard.html;." `
     --add-data "src/apps.default.conf;." `
-    --add-data "assets/icon.png;." `
+    --add-data "assets/icon-small.png;." `
     --hidden-import pystray._win32 `
     --collect-submodules pycaw `
     src/petaltime_windows.py

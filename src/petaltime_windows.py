@@ -382,7 +382,7 @@ def run_tray(runner):
     import pystray
     from PIL import Image
 
-    image = Image.open(core.resource("icon.png"))
+    image = Image.open(core.resource("icon-small.png"))
     tracker = runner.tracker
 
     def open_dashboard(*_):
@@ -446,6 +446,12 @@ def selftest(path):
             report[name] = f"ERROR: {e!r}"
     attempt("sample", lambda: [list(x) if isinstance(x, set) else x for x in sample()])
     attempt("idle_seconds", idle_seconds)
+
+    def tray_icon():
+        from PIL import Image
+        with Image.open(core.resource("icon-small.png")) as im:
+            return list(im.size)
+    attempt("tray_icon", tray_icon)
     attempt("locked", lambda: is_locked([]))
     def audio():
         platform.thread_init()
