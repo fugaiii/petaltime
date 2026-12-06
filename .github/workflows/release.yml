@@ -27,18 +27,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist/petaltime.exe }
 
-  # .deb and .rpm, built on Debian 11 so they run on older systems too (glibc 2.31).
+  # .deb and .rpm, built on Ubuntu 22.04 so they run on older systems too (glibc 2.35).
   linux-packages:
     name: .deb and .rpm (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    container: debian:bullseye
+    container: ubuntu:22.04
     strategy:
       matrix:
         include:
           - { arch: amd64, runner: ubuntu-latest, nfpm: x86_64 }
           - { arch: arm64, runner: ubuntu-24.04-arm, nfpm: arm64 }
     steps:
-      - run: apt-get update && apt-get install -y gcc make pkg-config libwayland-dev libwayland-bin zip curl ca-certificates
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make pkg-config libwayland-dev libwayland-bin zip curl ca-certificates
       - uses: actions/checkout@v4
       - run: packaging/install-nfpm.sh ${{ matrix.nfpm }}
       - name: Build (the .rpm is signed)

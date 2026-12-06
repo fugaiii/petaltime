@@ -92,9 +92,9 @@ jobs:
   packages:
     name: Build .deb and .rpm
     runs-on: ubuntu-latest
-    container: debian:bullseye
+    container: ubuntu:22.04
     steps:
-      - run: apt-get update && apt-get install -y gcc make pkg-config libwayland-dev libwayland-bin zip curl ca-certificates
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y gcc make pkg-config libwayland-dev libwayland-bin zip curl ca-certificates
       - uses: actions/checkout@v4
       - run: packaging/install-nfpm.sh x86_64
       - run: packaging/build.sh deb && packaging/build.sh rpm

@@ -14,6 +14,10 @@ STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 make -s install DESTDIR="$STAGE" PACKAGED="$fmt"
 mkdir -p dist/packages
-VERSION=$VERSION ARCH=$arch STAGE=$STAGE RPM_KEY_FILE=${RPM_KEY_FILE:-} APK_KEY_FILE=${APK_KEY_FILE:-} \
-    nfpm package --config packaging/nfpm.yaml --packager "$fmt" --target dist/packages/
+# (nfpm doesn't fill in ${...} everywhere, e.g. not in file paths: do it here)
+sed -e "s|\${VERSION}|$VERSION|g" -e "s|\${ARCH}|$arch|g" -e "s|\${STAGE}|$STAGE|g" \
+    -e "s|\${RPM_KEY_FILE}|${RPM_KEY_FILE:-}|g" -e "s|\${APK_KEY_FILE}|${APK_KEY_FILE:-}|g" \
+    packaging/nfpm.yaml > "$STAGE/nfpm.yaml"
+if grep -n '\${' "$STAGE/nfpm.yaml"; then echo "unfilled value in nfpm.yaml"; exit 1; fi
+nfpm package --config "$STAGE/nfpm.yaml" --packager "$fmt" --target dist/packages/
 ls -l dist/packages/

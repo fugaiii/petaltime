@@ -467,10 +467,14 @@ def update_command():
     return core.update_command(ROOT)
 
 
+def is_root():
+    return getattr(os, "geteuid", lambda: -1)() == 0   # (Windows has no geteuid)
+
+
 def needs_setup():
     """Installed by a package, but not set up for this person yet (or set up by an older version)."""
     import core
-    if not core.packaged(ROOT) or os.geteuid() == 0:
+    if not core.packaged(ROOT) or is_root():
         return False
     try:
         with open(os.path.join(store.CONFIG_DIR, ".setup-version"), encoding="utf-8") as f:

@@ -1,4 +1,4 @@
-# .deb, .rpm and .apk packages, built by packaging/build.sh (which fills in the ${...} values).
+# .deb, .rpm and .apk packages, built by packaging/build.sh (which fills in the values like VERSION and STAGE).
 name: petaltime
 arch: ${ARCH}
 platform: linux

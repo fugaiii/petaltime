@@ -307,9 +307,10 @@ class PackageTests(unittest.TestCase):
         self.assertIn("sudo apt update && sudo apt upgrade", out.getvalue())
 
     def test_needs_setup_once_per_version(self):
-        old = cli.ROOT
+        old, old_is_root = cli.ROOT, cli.is_root
         marker = os.path.join(store.CONFIG_DIR, ".setup-version")
         try:
+            cli.is_root = lambda: False     # (CI containers run as root, where setup is never offered)
             cli.ROOT = self.make_app()
             self.assertFalse(cli.needs_setup())                   # git installs run install.sh themselves
             cli.ROOT = self.make_app("deb")
@@ -323,15 +324,18 @@ class PackageTests(unittest.TestCase):
             with open(marker, "w") as f:
                 f.write(core.VERSION + "\n")
             self.assertFalse(cli.needs_setup())
+            cli.is_root = lambda: True
+            os.unlink(marker)
+            self.assertFalse(cli.needs_setup())                   # never for root (sudo petaltime ...)
         finally:
-            cli.ROOT = old
+            cli.ROOT, cli.is_root = old, old_is_root
             if os.path.exists(marker):
                 os.unlink(marker)
 
     def test_tracker_restarts_only_after_seeing_a_change_twice(self):
         try:
             import petaltimed
-        except ImportError as e:
+        except (ImportError, SystemExit) as e:   # (it exits when dbus or gi are missing)
             self.skipTest(f"needs the Linux tracker's modules ({e})")
         tracker = core.Tracker(FakePlatform(), os.path.join(TMP, "pkg-apps.conf"))
         quit_calls, execs = [], []
