@@ -319,7 +319,7 @@ The **Reset** button at the bottom deletes the tracked time for today, this week
 </p>
 
 **Live view keys:** click a tab or press **1–6** · **←/→** or **Tab** switch tabs · **↑/↓**, **PgUp/PgDn** or the
-mouse wheel scroll · **s** (or a click on the sort line) sorts the commands by longest, latest or most run · **c** choose colours · **u** copies the update command (when there's a new version) · **?** shows the key help again · **q** or **Esc** quits.
+mouse wheel scroll · **s** (or a click on the sort line) sorts the commands by longest, latest or most run · **y** copies a command · **c** choose colours · **u** copies the update command (when there's a new version) · **?** shows the key help again · **q** or **Esc** quits.
 
 ### Terminal commands (Linux)
 
@@ -607,6 +607,7 @@ or a hex code: `#87afff`, `87afff` or the short `#8af`.
 | **↓** **j** / **↑** **k**, mouse wheel | Scroll |
 | **PgDn** / **PgUp** | Scroll a page |
 | **s**, or click the sort line under "Top commands" | Sort the commands: longest, latest or most run. "Latest" shows each day as its own block (side by side when the window is wide enough) and counts each day separately. Remembered, and used by `petaltime today` and the other reports too |
+| **y**, or click **copy (y)** under "Top commands" | Copy a command: **↑/↓** choose one, **←/→** switch between columns, **Enter** or a click copies it, **Esc** cancels. The numbers pause meanwhile. (Outside KDE this needs `wl-clipboard`, `xclip` or `xsel`) |
 | **c** | Open the colour picker |
 | **u** | Copy the update command, when there's a new version (then quit, paste it and press Enter) |
 | **?** | Show the key help |
@@ -624,6 +625,8 @@ code · **Esc**, **c** or **q** to close.
 | Open straight on a tab | add `#r=` and the tab: `#r=today`, `yesterday`, `week`, `last-week`, `month`, `last-month` (e.g. http://127.0.0.1:7777/#r=week) |
 | Colours | the round button at the top right |
 | Sort the commands (Linux) | the **Longest / Latest / Most run** switch next to "Top commands": total time, when it last ran, or how many times it ran. **Latest** shows each day as its own block (side by side when the window is wide enough) and counts each day separately. Your browser remembers it |
+| Copy a command (Linux) | **Copy a command** next to "Top commands", then click one. Or choose with the **arrow keys** and press **Enter**. **Esc**, or a click anywhere else, cancels |
+| Less movement | the fades and smooth scrolling are off when your system is set to reduce animations |
 | Delete tracked time | **Reset** button at the bottom: today, this week or this month |
 | Update | when there's a new version, a banner at the top: **What's new** opens the newest version's page, and on Linux **Copy command** copies the update command |
 

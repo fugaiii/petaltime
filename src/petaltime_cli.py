@@ -180,7 +180,7 @@ def month_grid(d, lay):
 
 
 DAY_W = 56        # narrowest column for one day of commands
-DAY_GAP = " │ "   # between two of those columns
+DAY_GAP = " │  "  # between two of those columns
 
 
 def day_lines(items, cells):
@@ -201,9 +201,21 @@ def day_lines(items, cells):
     return out
 
 
-def days_grid(top, lay):
+def stat_lines(stats, cells):
+    """"a  ·  b  ·  c" on one line, or on as few lines as fit `cells`."""
+    out = [stats[0]]
+    for s in stats[1:]:
+        if width(out[-1]) + 5 + width(s) <= cells:
+            out[-1] += "  ·  " + s
+        else:
+            out.append(s)
+    return out
+
+
+def days_grid(top, lay, picks, first_line):
     """Latest commands, one block per day with the date centred above it. As many days next to each
-    other as fit the window; in a narrow one they're stacked, two empty lines apart."""
+    other as fit the window; in a narrow one they're stacked, two empty lines apart. A single day
+    has its date on the left, right above its commands. Fills `picks` (see report)."""
     days = {}
     for x in top:
         days.setdefault(dt.date.fromtimestamp(x["last"]), []).append(x)
@@ -213,9 +225,16 @@ def days_grid(top, lay):
     cells = (usable - gap * (n - 1)) // n
     lines = []
     for i in range(0, len(days), n):
-        blocks = [[[(f"{day:%a %d %b}".center(cells), "bold")], [(" " * cells, None)]] + day_lines(items, cells)
-                  for day, items in days[i: i + n]]
+        if len(days) == 1:
+            blocks = [[[(clip(f"{days[0][0]:%a %d %b}", cells), "bold")]] + day_lines(days[0][1], cells)]
+        else:
+            blocks = [[[(f"{day:%a %d %b}".center(cells), "bold")], [(" " * cells, None)]] + day_lines(items, cells)
+                      for day, items in days[i: i + n]]
         lines += [[], []] if i else [[]]
+        for j, (_, items) in enumerate(days[i: i + n]):
+            top_line = first_line + len(lines) + len(blocks[j]) - len(items)
+            picks += [{"line": top_line + k, "x": 2 + j * (cells + gap), "width": cells, "cmd": x["cmd"]}
+                      for k, x in enumerate(items)]
         for row in range(max(map(len, blocks))):
             line = [("  ", None)]
             for j, block in enumerate(blocks):
@@ -226,8 +245,11 @@ def days_grid(top, lay):
     return lines
 
 
-def report(d, live=True, cols=None, max_cmd=None, sort_button=False):
-    """sort_button: the live view's clickable "sorted by" line under Top commands."""
+def report(d, live=True, cols=None, max_cmd=None, sort_button=False, picks=None):
+    """sort_button: the live view's clickable "sorted by" line under Top commands.
+    picks: a list that gets {"line", "x", "width", "cmd"} for every command shown: where it is in the
+    report, and its full text (the live view copies commands with it)."""
+    picks = [] if picks is None else picks
     rng = d["range"]
     lay = Layout(cols or shutil.get_terminal_size((100, 30)).columns)
     daily = rng not in store.SINGLE_DAY
@@ -239,45 +261,50 @@ def report(d, live=True, cols=None, max_cmd=None, sort_button=False):
     lines.append(title)
 
     days_so_far = [b for b in d["buckets"] if not b["future"]]
-    right = store.fmt(d["total"]) + " total"
+    c = d["commands"]
+    stats = [store.fmt(d["total"]) + " total"]
     if daily:
         used = [b for b in days_so_far if b["seconds"] > 0]   # average over days you actually used
-        right += f"  ·  {store.fmt(d['total'] / max(1, len(used)))} a day"
+        stats.append(f"{store.fmt(d['total'] / max(1, len(used)))} a day")
+    stats += [f"{store.fmt(c['total'])} spent in commands", f"{c['count']} command{'' if c['count'] == 1 else 's'} run"]
     left = f"  {clip('Name', lay.name)}  {'Time spent':>{TIME_W}}"
     header = [(left, "dim")]
 
     if rng in ("month", "last-month"):
         # Months: totals centred on their own line, the calendar, then the column names for the
         # lists below (they don't describe the calendar).
-        pad = max(0, (lay.cols - width(right)) // 2)
-        lines.append([(" " * pad, None), (right, "bold")])
+        for text in stat_lines(stats, lay.cols - 2):
+            lines.append([(" " * max(0, (lay.cols - width(text)) // 2), None), (text, "bold")])
         lines += month_grid(d, lay)
         lines += [[], header]
     else:
-        # Column header, with the total on the right.
+        # Column header, with the totals on the right.
+        right = "  ·  ".join(stats)
         gap = lay.cols - 1 - width(left) - width(right)
         if gap >= 2:
             lines.append(header + [(" " * gap, None), (right, "bold")])
         else:  # narrow window: totals get their own line
-            lines.append([(" " * max(0, lay.cols - 1 - width(right)), None), (right, "bold")])
+            for text in stat_lines(stats, lay.cols - 3):
+                lines.append([(" " * max(0, lay.cols - 1 - width(text)), None), (text, "bold")])
             lines.append(header)
         if daily:
             lines += ranked("By day", [{"name": b["label"], "seconds": b["seconds"]} for b in days_so_far], lay)
     lines += ranked("Apps", d["apps"], lay)
     lines += ranked("Websites with sound", d["sites"], lay)
 
-    c = d["commands"]
-    lines += [[], [("Top commands", "head"), (f"  ({c['count']} run, {store.fmt(c['total'])} total)", "dim")]]
+    lines += [[], [("Top commands", "head")]]
     sort = c.get("sort", "time")
     if sort_button:
         lines.append([("  sort (s): ", "sort")] + [
             (f" {label} ", "sort_on" if key == sort else "sort") for key, (label, _) in store.COMMAND_SORTS.items()])
+        if c["top"]:
+            lines[-1] += [(" ", None), (" copy (y) ", "copy")]
     elif sort != "time":
         lines[-1].append((f"  {store.COMMAND_SORTS[sort][0]} first", "dim"))
     if not c["top"]:
         lines.append([("  nothing yet", "dim")])
     if sort == "recent" and daily and c["top"]:
-        return lines + days_grid(c["top"], lay)
+        return lines + days_grid(c["top"], lay, picks, len(lines))
     max_cmd = max_cmd or max(20, lay.cols - (54 if sort == "recent" else 40))
     # Run counters sit in their own right-aligned column so the commands all start together.
     counters = [f"({x['runs']}×)" if x["runs"] > 1 else "" for x in c["top"]]
@@ -293,6 +320,7 @@ def report(d, live=True, cols=None, max_cmd=None, sort_button=False):
         note = store.exit_note(x)
         if note:
             line.append((f"  {note}", "dim"))
+        picks.append({"line": len(lines), "x": 2, "width": lay.cols - 2, "cmd": x["cmd"]})
         lines.append(line)
     return lines
 

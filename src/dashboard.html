@@ -73,6 +73,10 @@
   .cmds { margin-top: var(--gap); }
   .cmdhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; }
   .cmdhead h2 { margin: 0; }
+  .cmdtools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .copybtn { border: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 50%, transparent); color: var(--ink-2);
+             font: inherit; font-size: 14px; padding: 7px 16px; border-radius: 999px; cursor: pointer; transition: background .15s, color .15s; }
+  .copybtn:hover, .copybtn[aria-pressed="true"] { background: var(--bar-soft); color: var(--ink); }
   .cmdhead .tabs button { font-size: 14px; padding: 3px 12px; }
   .cmds table { width: 100%; border-collapse: collapse; }
   .cmds td { padding: 6px 0; border-top: 1px solid var(--grid); vertical-align: top; }
@@ -81,6 +85,7 @@
   .days section { min-width: 0; }
   .days h3 { margin: 0 0 8px; padding-bottom: 8px; text-align: center; font-size: 17px; font-weight: 650;
              color: var(--bar); border-bottom: 2px solid var(--outline); }
+  .days.one h3 { text-align: left; }
   .cmds code { font: inherit; word-break: break-all; }
   .cmds .d { text-align: right; white-space: nowrap; padding-left: 16px; font-variant-numeric: tabular-nums; }
   .cmds .when { color: var(--ink-2); font-size: 15px; }
@@ -114,6 +119,31 @@
   .update button { margin-left: 6px; border: 2px solid var(--outline); background: var(--surface); color: inherit;
                    font: inherit; font-size: 14px; padding: 3px 12px; border-radius: 999px; cursor: pointer; }
   .update button:hover { filter: brightness(1.05); }
+
+  /* Copying a command: one frame glides to the chosen line; its huge shadow dims everything else. */
+  .picker { position: absolute; z-index: 40; pointer-events: none; border-radius: 12px; opacity: 0;
+            box-shadow: 0 0 0 2px var(--bar), 0 0 0 300vmax rgba(0,0,0,.42);
+            transition: opacity .16s ease, left .14s ease-out, top .14s ease-out, width .14s ease-out, height .14s ease-out; }
+  .picker.on { opacity: 1; }
+  .picker.jump { transition: opacity .16s ease; }
+  .picker span { position: absolute; right: 10px; bottom: 6px; padding: 2px 12px; border-radius: 999px; font-size: 14px;
+                 background: var(--ink); color: var(--surface); opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; }
+  .picker.done span { opacity: 1; transform: none; }
+  .copying #cmds tr { cursor: pointer; }
+  .copying #cmds { user-select: none; -webkit-user-select: none; }
+
+  /* A soft light follows the cursor, visible only on the cards and the top menu. */
+  .card { position: relative; isolation: isolate; }
+  .card::before, header::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: 10px; opacity: 0;
+             background: radial-gradient(circle 340px at var(--mx, -999px) var(--my, -999px), color-mix(in srgb, var(--c1) 22%, transparent), transparent);
+             transition: opacity .25s; }
+  header::after { border-radius: inherit; }
+  .lit .card::before, .lit header::after { opacity: 1; }
+
+  /* Things fade in the first time you scroll to them. */
+  .reveal { opacity: 0; transform: translateY(16px); }
+  .reveal.shown { opacity: 1; transform: none; transition: opacity .45s ease, transform .45s cubic-bezier(.2,.7,.3,1); transition-delay: var(--wait, 0ms); }
+  @media (prefers-reduced-motion: reduce) { .picker, .picker span, .card::before, header::after { transition: none !important; } }
 </style>
 </head>
 <body>
@@ -152,7 +182,8 @@
   <section class="card">
     <div class="hero">
       <div><div class="big" id="total">–</div><div class="sub" id="sub"></div></div>
-      <div class="stat"><b id="avg">–</b><span id="avgLabel">daily average</span></div>
+      <div class="stat" id="avgStat"><b id="avg">–</b><span id="avgLabel">daily average</span></div>
+      <div class="stat" id="tcmdStat"><b id="tcmd">–</b><span>spent in commands</span></div>
       <div class="stat" id="ncmdStat"><b id="ncmd">–</b><span>commands run</span></div>
     </div>
     <h2 id="chartTitle">By hour</h2>
@@ -165,13 +196,15 @@
   </div>
 
   <section class="card cmds" id="cmdsCard"><div class="cmdhead"><h2>Top commands</h2>
+    <div class="cmdtools"><button class="copybtn" id="copyBtn" aria-pressed="false" title="Choose a command to copy (click, or arrow keys and Enter)">Copy a command</button>
     <div class="tabs" id="cmdSort" role="group" aria-label="Sort commands">
       <button data-s="time">Longest</button><button data-s="recent">Latest</button><button data-s="runs">Most run</button>
-    </div></div><div id="cmds"></div></section>
+    </div></div></div><div id="cmds"></div></section>
   <footer><span>Counts focused apps (until 5 min without input), anything playing sound, Zoom meetings, and always-on apps from your apps.conf while you're here. Overlaps are counted once in the total. Apps and sites used under 15 s aren't listed. Keeps this month and last month. Refreshes every minute.</span>
     <button class="reset" id="reset">Reset</button></footer>
 </main>
 <div class="tip" id="tip"></div>
+<div class="picker" id="picker" hidden><span role="status"></span></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -208,12 +241,14 @@ function drawChart(d) {
     const pct = (b.seconds / max) * 100;
     const label = b.label;
     const name = /month/.test(d.range) ? "Day " + b.label : daily ? b.label : b.label + ":00";
-    return `<div class="col${b.future ? " future" : ""}" data-t="${esc(name)}: ${b.future ? "—" : fmt(b.seconds)}">` +
+    return `<div class="col${b.future ? " future" : ""}" data-t="${b.future || b.seconds < 1 ? "" : esc(name) + ": " + fmt(b.seconds)}">` +
       `<i style="height:${pct}%"></i>${i % every === 0 ? `<em>${esc(label)}</em>` : ""}</div>`;
   }).join("") + `</div>`;
+  tip.style.opacity = 0;
   el.innerHTML = html;
   el.setAttribute("aria-label", d.buckets.map(b => `${b.label}: ${fmt(b.seconds)}`).join(", "));
   el.querySelectorAll(".col").forEach(c => {
+    if (!c.dataset.t) return;   // nothing happened then: no popup
     c.addEventListener("mousemove", e => {
       tip.textContent = c.dataset.t; tip.style.opacity = 1;
       tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + "px";
@@ -239,7 +274,7 @@ function drawCmds(c) {
     const when = new Date(x.last * 1000).toLocaleString([], byDay ? { hour: "2-digit", minute: "2-digit" }
       : range.includes("month") ? { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }
       : { weekday: "short", hour: "2-digit", minute: "2-digit" });
-    const runs = x.runs > 1 ? `${x.runs} runs · last ${when}` : when;
+    const runs = `${when} · ${x.runs} ${x.runs === 1 ? "run" : "runs"}`;
     const codes = (x.exit_codes || []).join(", ");
     const fail = x.failed ? ` · <span class="fail">${x.runs > 1 ? x.failed + " failed" : "failed"}, exit ${codes}</span>` : "";
     return `<tr><td><code>${esc(x.cmd)}</code><div class="when">${runs}${fail}</div></td>` +
@@ -253,7 +288,7 @@ function drawCmds(c) {
     if (!days.has(day)) days.set(day, []);
     days.get(day).push(x);
   }
-  $("cmds").innerHTML = `<div class="days">` +
+  $("cmds").innerHTML = `<div class="days${days.size === 1 ? " one" : ""}">` +
     [...days].map(([day, items]) => `<section><h3>${esc(day)}</h3>${table(items)}</section>`).join("") + "</div>";
 }
 
@@ -281,7 +316,7 @@ async function load() {
   const asked = range, ticket = ++loadTicket;
   try {
     d = await (await fetch("/api/summary?range=" + asked + "&sort=" + cmdSort)).json();
-    if (ticket !== loadTicket) return;   // a newer tab was clicked meanwhile
+    if (ticket !== loadTicket || picked) return;   // a newer tab was clicked, or a command is being copied
   } catch (e) {
     $("sub").textContent = "Can't reach the petaltime daemon — is it running?";
     return;
@@ -315,19 +350,20 @@ async function load() {
     up.hidden = false;
   } else { up.hidden = true; delete up.dataset.version; }
   const cmds = d.commands_supported !== false;   // Windows doesn't time shell commands
-  $("ncmdStat").hidden = $("cmdsCard").hidden = !cmds;
+  $("tcmdStat").hidden = $("ncmdStat").hidden = $("cmdsCard").hidden = !cmds;
+  $("avgStat").hidden = !multi && cmds;
   if (multi) {
     $("avg").textContent = fmt(d.total / Math.max(days, 1)); $("avgLabel").textContent = "daily average";
-  } else if (cmds) {
-    $("avg").textContent = fmt(d.commands.total); $("avgLabel").textContent = "spent in commands";
   } else {
     $("avg").textContent = d.apps.length; $("avgLabel").textContent = "apps used";
   }
+  $("tcmd").textContent = fmt(d.commands.total);
   $("ncmd").textContent = d.commands.count;
   drawChart(d);
   drawRank($("apps"), d.apps, "Nothing tracked yet.");
   drawRank($("sites"), d.sites, "No websites with sound yet. Is the browser extension installed?");
   drawCmds(d.commands);
+  revealNew();
 }
 
 document.querySelectorAll("#cmdSort button").forEach(b => b.addEventListener("click", () => {
@@ -338,6 +374,171 @@ document.querySelectorAll("#cmdSort button").forEach(b => b.addEventListener("cl
 document.querySelectorAll(".tabs button[data-r]").forEach(b => b.addEventListener("click", () => {
   range = b.dataset.r; history.replaceState(null, "", "#r=" + range); load();
 }));
+
+// ---- scroll reveal: everything fades in once per page load, the first time it's on screen
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const LISTS = [["apps", "li"], ["sites", "li"], ["cmds", "h3, tr"]];
+const seen = { apps: new Set(), sites: new Set(), cmds: new Set() };   // rows already shown: redraws don't hide them again
+function show(el, wait) {
+  revealer.unobserve(el);
+  if (el.dataset.row) seen[el.dataset.list].add(el.dataset.row);
+  el.style.setProperty("--wait", wait + "ms");
+  el.classList.add("shown");
+  setTimeout(() => { el.classList.remove("reveal", "shown"); el.style.removeProperty("--wait"); }, wait + 500);
+}
+const revealer = new IntersectionObserver(entries =>
+  entries.filter(e => e.isIntersecting).forEach((e, i) => show(e.target, Math.min(i * 30, 300))), { rootMargin: "0px 0px -24px 0px" });
+function hideUntilSeen(el) { el.classList.add("reveal"); revealer.observe(el); }
+function revealNew() {
+  if (calm.matches) return;
+  for (const [id, rows] of LISTS) $(id).querySelectorAll(rows).forEach((el, i) => {
+    if (seen[id].has(String(i))) return;
+    el.dataset.list = id; el.dataset.row = i;
+    hideUntilSeen(el);
+  });
+}
+function revealAll() {
+  document.querySelectorAll(".reveal").forEach(el => {
+    revealer.unobserve(el);
+    if (el.dataset.row) seen[el.dataset.list].add(el.dataset.row);
+    el.classList.remove("reveal", "shown");
+  });
+}
+if (!calm.matches) document.querySelectorAll(".card, footer").forEach(hideUntilSeen);
+
+// ---- smooth scrolling with a mouse wheel (touchpads are smooth already and left alone)
+let goal = null, lastFrame = 0;
+function glide(now) {
+  if (goal === null) return;
+  const dt = Math.max(0, Math.min(now - lastFrame, 50)), left = goal - scrollY;
+  lastFrame = now;
+  if (Math.abs(left) < 1) { scrollTo({ top: goal, behavior: "instant" }); goal = null; return; }
+  const step = left * (1 - Math.exp(-dt / 75));
+  const before = scrollY;
+  scrollTo({ top: before + (Math.abs(step) < 1 ? Math.sign(left) : step), behavior: "instant" });
+  if (scrollY === before && dt > 0) { goal = null; return; }   // (reached the end of the page)
+  requestAnimationFrame(glide);
+}
+function glideTo(y) {
+  const start = goal === null;
+  goal = Math.max(0, Math.min(Math.round(y), document.documentElement.scrollHeight - innerHeight));
+  if (calm.matches) { scrollTo({ top: goal, behavior: "instant" }); goal = null; return; }
+  if (start) { lastFrame = performance.now(); requestAnimationFrame(glide); }
+}
+addEventListener("wheel", e => {
+  const lines = e.deltaMode === 1, pages = e.deltaMode === 2;
+  if (e.ctrlKey || e.shiftKey || e.deltaX || calm.matches || !e.cancelable) return;
+  if (!lines && !pages && Math.abs(e.deltaY) < 50) { goal = null; return; }
+  e.preventDefault();
+  glideTo((goal === null ? scrollY : goal) + e.deltaY * (lines ? 36 : pages ? innerHeight * .9 : 1));
+}, { passive: false });
+for (const stop of ["pointerdown", "touchstart"]) addEventListener(stop, () => goal = null, { passive: true });
+
+// ---- cursor spotlight
+let mouse = null, lightQueued = false;
+function light() {
+  lightQueued = false;
+  if (!mouse) return;
+  const boxes = [...document.querySelectorAll(".card, header")].map(el => [el, el.getBoundingClientRect()]);
+  for (const [el, r] of boxes) {
+    el.style.setProperty("--mx", mouse[0] - r.left - el.clientLeft + "px");
+    el.style.setProperty("--my", mouse[1] - r.top - el.clientTop + "px");
+  }
+}
+function queueLight() { if (!lightQueued) { lightQueued = true; requestAnimationFrame(light); } }
+addEventListener("pointermove", e => {
+  if (e.pointerType !== "mouse") return;
+  mouse = [e.clientX, e.clientY]; document.body.classList.add("lit"); queueLight();
+}, { passive: true });
+addEventListener("scroll", queueLight, { passive: true });
+document.documentElement.addEventListener("pointerleave", () => document.body.classList.remove("lit"));
+
+// ---- copy a command: click one, or choose with the arrow keys and press Enter
+let picked = null, pickerTimer = 0;
+const picker = $("picker");
+const cmdRows = () => [...$("cmds").querySelectorAll("tr")];
+function frame(jump) {
+  const r = picked.getBoundingClientRect();
+  picker.classList.toggle("jump", !!jump);
+  Object.assign(picker.style, { left: r.left + scrollX - 10 + "px", top: r.top + scrollY - 1 + "px",
+                                width: r.width + 20 + "px", height: r.height + 2 + "px" });
+  if (jump) picker.offsetWidth;   // (apply the position before anything moves)
+}
+function pick(row, follow) {
+  if (!row || row === picked) return;
+  picked = row;
+  frame();
+  if (!follow) return;
+  const r = row.getBoundingClientRect(), top = 120, bottom = innerHeight - 60;   // (clear of the top menu)
+  const base = goal === null ? scrollY : goal, y = r.top + scrollY - base;
+  if (y < top) glideTo(base + y - top);
+  else if (y + r.height > bottom) glideTo(base + y + r.height - bottom);
+}
+function startCopy() {
+  const rows = cmdRows();
+  if (!rows.length) return;
+  clearTimeout(pickerTimer);
+  revealAll();
+  picked = rows.find(r => r.getBoundingClientRect().top > 110 && r.getBoundingClientRect().bottom < innerHeight) || rows[0];
+  picker.hidden = false;
+  picker.classList.remove("done");
+  frame(true);
+  picker.classList.remove("jump");
+  picker.classList.add("on");
+  document.body.classList.add("copying");
+  $("copyBtn").setAttribute("aria-pressed", true);
+  $("copyBtn").blur();
+  const first = picked; picked = document.body; pick(first, true);   // (scrolls to it if it's off screen)
+}
+function stopCopy() {
+  if (!picked) return;
+  picked = null;
+  document.body.classList.remove("copying");
+  $("copyBtn").setAttribute("aria-pressed", false);
+  picker.classList.remove("on");
+  clearTimeout(pickerTimer);
+  pickerTimer = setTimeout(() => { picker.hidden = true; picker.classList.remove("done"); }, 200);
+}
+let copyBusy = false;
+async function copyPicked() {
+  if (copyBusy) return;
+  copyBusy = true;
+  const text = picked.querySelector("code").textContent, label = picker.querySelector("span");
+  try { await navigator.clipboard.writeText(text); label.textContent = "Copied ✓"; }
+  catch (e) { label.textContent = "Your browser didn't allow copying"; }
+  picker.classList.add("done");
+  setTimeout(() => { copyBusy = false; stopCopy(); }, 650);
+}
+function neighbour(key) {
+  const here = picked.getBoundingClientRect(), across = key === "ArrowLeft" || key === "ArrowRight";
+  const way = key === "ArrowUp" || key === "ArrowLeft" ? -1 : 1;
+  let best = null, score = Infinity;
+  for (const row of cmdRows()) {
+    const r = row.getBoundingClientRect(), dx = r.left - here.left, dy = r.top - here.top;
+    const ok = across ? dx * way > 5 : Math.abs(dx) < 5 && dy * way > 1;
+    const s = across ? Math.abs(dx) * 1000 + Math.abs(dy) : Math.abs(dy);   // the next column first, then the nearest line
+    if (ok && s < score) { best = row; score = s; }
+  }
+  return best;
+}
+$("copyBtn").addEventListener("click", e => { e.stopPropagation(); picked ? stopCopy() : startCopy(); });
+$("cmds").addEventListener("pointermove", e => {
+  if (picked && !copyBusy && (e.movementX || e.movementY)) pick(e.target.closest("tr"));   // (not when the page scrolls under a still mouse)
+});
+document.addEventListener("click", e => {
+  if (!picked || copyBusy || e.target === $("copyBtn")) return;
+  const row = e.target.closest("#cmds tr");
+  if (row) { pick(row); copyPicked(); } else stopCopy();
+}, true);
+document.addEventListener("keydown", e => {
+  if (!picked) { goal = null; return; }   // (keys scroll the page by themselves)
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key.startsWith("Arrow")) { e.preventDefault(); if (!copyBusy) pick(neighbour(e.key), true); }
+  else if (e.key === "Enter") { e.preventDefault(); copyPicked(); }
+  else if (e.key === "Escape") stopCopy();
+}, true);
+addEventListener("resize", () => { if (picked) frame(true); });
+
 load();
 setInterval(load, 60000);
 

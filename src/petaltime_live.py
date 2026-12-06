@@ -26,6 +26,9 @@ class Live:
         self.message = ("", 0.0)
         self.sort = store.command_sort()
         self.sort_spans = []         # (y, x_start, x_end, sort) for mouse clicks
+        self.copy_span = None        # (y, x_start, x_end) of the copy button
+        self.picks = []              # every command on the page: {"line", "x", "width", "cmd"}
+        self.pick = None             # copy mode: index of the chosen command in self.picks
 
     # --- drawing helpers
     def put(self, y, x, text, attr=0):
@@ -64,7 +67,7 @@ class Live:
         body = self.lines[1:]
         room = max(1, h - 3)
         self.scroll = max(0, min(self.scroll, max(0, len(body) - room)))
-        self.sort_spans = []
+        self.sort_spans, self.copy_span = [], None
         by_label = {f" {label} ": key for key, (label, _) in store.COMMAND_SORTS.items()}
         for row, line in enumerate(body[self.scroll: self.scroll + room]):
             x = 0
@@ -73,6 +76,13 @@ class Live:
                 x = self.put(row + 2, x, text, self.styles.get(style, 0))
                 if style in ("sort", "sort_on") and text in by_label:
                     self.sort_spans.append((row + 2, start, x, by_label[text]))
+                elif style == "copy":
+                    self.copy_span = (row + 2, start, x)
+        if self.pick is not None:   # an arrow in front of the chosen command
+            p = self.picks[self.pick]
+            y = p["line"] - 1 - self.scroll
+            if 0 <= y < room:
+                self.put(y + 2, p["x"] - 2, "▸", self.styles["head"])
 
         if self.picker:
             self.draw_picker()
@@ -80,10 +90,12 @@ class Live:
         # Footer
         more = "  ↓ more" if self.scroll + room < len(body) else ""
         state = "" if self.live else "  daemon not running — saved data"
-        hint = " click a tab or press 1–6 · ←/→ switch · ↑/↓ or wheel scroll · s sort commands · c colours · q quit" \
+        hint = " click a tab or press 1–6 · ←/→ switch · ↑/↓ or wheel scroll · s sort · y copy a command · c colours · q quit" \
             if time.monotonic() < self.hint_until else ""
         if time.monotonic() < self.message[1]:
             hint = " " + self.message[0]
+        elif self.pick is not None:
+            hint = " copy a command: arrow keys choose · Enter or a click copies · Esc cancels"
         elif not hint and getattr(self, "update", None):
             hint = (f" ✨ Petaltime {self.update['version']} is the newest version: run `{cli.update_command()}`"
                     " (press u to copy it)")
@@ -211,9 +223,87 @@ class Live:
     def refresh_data(self):
         d, self.live = cli.fetch(TABS[self.tab], self.sort)
         self.apply_theme(d.get("theme") or store.load_theme())
-        self.lines = cli.report(d, self.live, cols=self.scr.getmaxyx()[1] - 1, sort_button=True)
+        self.data = d
+        self.layout()
         self.update = d.get("update")
         self.updated = time.strftime("%H:%M:%S")
+
+    def layout(self):
+        self.picks = []
+        self.lines = cli.report(self.data, self.live, cols=self.scr.getmaxyx()[1] - 1, sort_button=True, picks=self.picks)
+
+    # --- copying a command (the numbers stand still meanwhile, so nothing moves under the cursor)
+    def start_copy(self):
+        if not self.picks:
+            self.message = ("no commands to copy yet", time.monotonic() + 3)
+            return
+        room = max(1, self.scr.getmaxyx()[0] - 3)
+        seen = [i for i, p in enumerate(self.picks) if 0 <= p["line"] - 1 - self.scroll < room]
+        self.pick = seen[0] if seen else 0
+        self.message = ("", 0.0)
+        self.show_pick()
+
+    def show_pick(self):
+        """Scroll so the chosen command is on screen, with a little room around it."""
+        room = max(1, self.scr.getmaxyx()[0] - 3)
+        row, margin = self.picks[self.pick]["line"] - 1, min(3, (room - 1) // 2)
+        self.scroll = max(row + margin - room + 1, min(self.scroll, row - margin))
+
+    def move_pick(self, dx, dy):
+        """The nearest command in that direction: up/down within a column, left/right to the next one."""
+        here = self.picks[self.pick]
+        if dy:
+            near = [(abs(p["line"] - here["line"]), i) for i, p in enumerate(self.picks)
+                    if p["x"] == here["x"] and (p["line"] - here["line"]) * dy > 0]
+        else:
+            near = [(abs(p["x"] - here["x"]), abs(p["line"] - here["line"]), i) for i, p in enumerate(self.picks)
+                    if (p["x"] - here["x"]) * dx > 0]
+        if near:
+            self.pick = min(near)[-1]
+            self.show_pick()
+
+    def copy_pick(self):
+        import core
+        cmd, self.pick = self.picks[self.pick]["cmd"], None
+        ok = core.copy_to_clipboard(cmd)
+        self.message = (f"✓ copied: {cmd}" if ok else "couldn't copy: install wl-clipboard (Wayland) or xclip (X11)",
+                        time.monotonic() + 4)
+
+    def pick_key(self, key):
+        moves = {curses.KEY_UP: (0, -1), ord("k"): (0, -1), curses.KEY_DOWN: (0, 1), ord("j"): (0, 1),
+                 curses.KEY_LEFT: (-1, 0), ord("h"): (-1, 0), curses.KEY_RIGHT: (1, 0), ord("l"): (1, 0)}
+        if key in moves:
+            self.move_pick(*moves[key])
+        elif key in (curses.KEY_ENTER, 10, 13):
+            self.copy_pick()
+        elif key in (27, ord("y"), ord("q")):
+            self.pick = None
+        elif key == curses.KEY_RESIZE:
+            curses.update_lines_cols()
+            self.layout()               # (same commands in the same order, so the choice stays)
+            self.show_pick()
+        elif key == curses.KEY_MOUSE:
+            try:
+                _, mx, my, _, bstate = curses.getmouse()
+            except curses.error:
+                return
+            if bstate & WHEEL_UP:
+                self.scroll -= 3
+            elif bstate & WHEEL_DOWN:
+                self.scroll += 3
+            elif bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+                if self.on_copy_button(mx, my):
+                    self.pick = None
+                    return
+                for i, p in enumerate(self.picks):
+                    if 2 <= my < self.scr.getmaxyx()[0] - 1 and p["line"] - 1 - self.scroll == my - 2 \
+                            and p["x"] <= mx < p["x"] + p["width"]:
+                        self.pick = i
+                        self.copy_pick()
+                        break
+
+    def on_copy_button(self, mx, my):
+        return bool(self.copy_span) and self.copy_span[0] == my and self.copy_span[1] <= mx < self.copy_span[2]
 
     def select(self, i):
         if i != self.tab:
@@ -245,6 +335,7 @@ class Live:
             "dim": curses.A_DIM,
             "head": curses.color_pair(1) | curses.A_BOLD,
             "sort": curses.A_DIM,
+            "copy": curses.color_pair(1) | curses.A_BOLD,
             "sort_on": curses.A_REVERSE | curses.A_BOLD,
             "bar": 0,
             "bar2": curses.color_pair(2) if many else curses.A_DIM,
@@ -255,7 +346,7 @@ class Live:
         self.scr.timeout(250)
         last = 0.0
         while True:
-            if time.monotonic() - last >= 1:
+            if time.monotonic() - last >= 1 and self.pick is None:
                 self.refresh_data()
                 last = time.monotonic()
             self.draw()
@@ -266,6 +357,13 @@ class Live:
                     self.refresh_data()
                 elif key != -1:
                     self.picker_key(key)
+                continue
+            if self.pick is not None:
+                if key != -1:
+                    self.pick_key(key)
+                continue
+            if key == ord("y"):
+                self.start_copy()
                 continue
             if key == ord("c"):
                 self.picker = {"sel": 0, "target": "main"}
@@ -311,6 +409,9 @@ class Live:
                         if start <= mx < end:
                             self.select(i)
                 elif bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+                    if self.on_copy_button(mx, my):
+                        self.start_copy()
+                        continue
                     for y, start, end, sort in self.sort_spans:
                         if y == my and start <= mx < end:
                             self.sort_by(sort)

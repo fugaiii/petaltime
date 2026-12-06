@@ -558,7 +558,7 @@ class ReportTests(unittest.TestCase):
              "last": (noon - dt.timedelta(days=day, hours=h)).timestamp()}
             for day in range(4) for h, cmd in enumerate(("ls", "x" * 300, "日本" * 60))]}
         dates = [f"{noon - dt.timedelta(days=i):%a %d %b}" for i in range(4)]
-        for cols, per_row in ((50, 1), (97, 1), (119, 2), (180, 3), (240, 4), (400, 4)):
+        for cols, per_row in ((50, 1), (97, 1), (120, 2), (180, 3), (240, 4), (400, 4)):
             lines = ["".join(t for t, _ in line) for line in cli.report(d, True, cols, sort_button=True)]
             for line in lines:
                 self.assertLessEqual(cli.width(line), cols)
@@ -571,6 +571,40 @@ class ReportTests(unittest.TestCase):
                 i = lines.index(heads[1])
                 self.assertEqual([x.strip() for x in lines[i - 2: i]], ["", ""])
                 self.assertTrue(lines[i - 3].strip())
+
+    def test_single_day_has_its_date_on_the_left(self):
+        d = self.sample("week")
+        d["commands"] = {"count": 1, "total": 480, "sort": "recent", "top": [
+            {"cmd": "petal", "seconds": 480, "runs": 1, "failed": 0, "exit_codes": [],
+             "last": dt.datetime(2026, 12, 7, 0, 51).timestamp()}]}
+        for cols in (80, 240):
+            text = ["".join(t for t, _ in line).rstrip() for line in cli.report(d, True, cols)]
+            self.assertEqual(text[-2:], [f"  {dt.date(2026, 12, 7):%a %d %b}", "  00:51  petal — 8 m"])
+
+    def test_totals_include_commands(self):
+        for rng in store.RANGES:
+            for cols in (50, 80, 200):
+                d = self.sample(rng)
+                d["commands"] = {"count": 1, "total": 480, "top": []}
+                text = "\n".join("".join(t for t, _ in line) for line in cli.report(d, True, cols))
+                self.assertIn("8 m spent in commands", text)
+                self.assertIn("1 command run", text)
+                self.assertEqual(" a day" in text, rng not in store.SINGLE_DAY)
+
+    def test_picks_point_at_the_commands(self):
+        """The live view's copy mode relies on where report() says each command is."""
+        top = [{"cmd": f"command{i} " + "x" * 200, "seconds": 5, "runs": 1 + i % 3, "failed": 0, "exit_codes": [],
+                "last": (dt.datetime(2026, 12, 6, 12, 0) - dt.timedelta(hours=9 * i)).timestamp()} for i in range(12)]
+        for rng in ("today", "week"):
+            for sort in store.COMMAND_SORTS:
+                for cols in (60, 130, 240):
+                    d, picks = self.sample(rng), []
+                    d["commands"] = {"count": 12, "total": 60, "sort": sort, "top": top}
+                    lines = cli.report(d, True, cols, sort_button=True, picks=picks)
+                    self.assertEqual([p["cmd"] for p in picks], [c["cmd"] for c in top])   # the full text
+                    for p in picks:
+                        text = "".join(t for t, _ in lines[p["line"]])[p["x"]: p["x"] + p["width"]]
+                        self.assertIn(p["cmd"].split()[0] + " ", text)
 
     def test_month_grid_formats(self):
         d = self.sample("month")
