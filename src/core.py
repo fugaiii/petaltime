@@ -5,6 +5,7 @@ Each platform (petaltimed.py for Linux, petaltime_windows.py for Windows) suppli
 `Platform` object that knows how to name apps and which apps are playing sound."""
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -14,8 +15,9 @@ from urllib.parse import parse_qs, urlparse
 
 import store
 
-VERSION = "3.2.1"
+VERSION = "3.2.2"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
+LATEST_URL = "https://github.com/fugaiii/petaltime/releases/latest"   # always the newest release
 PORT = 7777
 TICK = 5            # seconds between samples
 GAP = 20            # a gap longer than this starts a new interval (e.g. after suspend)
@@ -112,17 +114,17 @@ def resource(name):
 # ---------------------------------------------------------------- installed by a package?
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# How to update, per package type ("make install PACKAGED=..." writes the type into .packaged).
+# How to update, per package type ("make install PACKAGED=..." writes the type into .packaged):
+# a command that updates just Petaltime, straight to the newest version, and a line for people.
 PACKAGE_UPDATE = {
-    "deb": ("sudo apt update && sudo apt upgrade",
-            "Update it with your system's updater, or run `sudo apt update && sudo apt upgrade`."),
-    "rpm": ("sudo dnf upgrade --refresh",
-            "Update it with your system's updater, or run `sudo dnf upgrade --refresh` "
-            "(openSUSE: `sudo zypper update`)."),
-    "apk": ("doas apk upgrade -U",
-            "Update it with `doas apk upgrade -U` (or `sudo apk upgrade -U`)."),
-    "arch": ("yay -Syu",
-             "Update it with your AUR helper, for example `yay -Syu` or `paru`."),
+    "deb": ("sudo apt update && sudo apt install --only-upgrade petaltime",
+            "Update it with your system's updater, or run `{cmd}`."),
+    "rpm": ("sudo dnf upgrade --refresh petaltime",
+            "Update it with your system's updater, or run `{cmd}`."),
+    "apk": ("doas apk upgrade -U petaltime",
+            "Update it with `{cmd}`."),
+    "arch": ("yay -S petaltime",
+             "Update it with your AUR helper, for example `{cmd}`."),
 }
 
 
@@ -137,14 +139,46 @@ def packaged(app_dir=None):
 
 
 def update_command(app_dir=None):
-    """The command to type to update: `petaltime update`, or the package manager's."""
+    """The command to type to update to the newest version: `petaltime update`, or the
+    package manager's (for this computer: zypper on openSUSE, sudo when there's no doas)."""
     kind = packaged(app_dir)
-    return PACKAGE_UPDATE[kind][0] if kind else "petaltime update"
+    if not kind:
+        return "petaltime update"
+    cmd = PACKAGE_UPDATE[kind][0]
+    if kind == "rpm" and shutil.which("zypper") and not shutil.which("dnf"):
+        cmd = "sudo zypper refresh && sudo zypper update petaltime"
+    if kind == "apk" and shutil.which("sudo") and not shutil.which("doas"):
+        cmd = cmd.replace("doas ", "sudo ", 1)
+    return cmd
 
 
 def package_update_how(app_dir=None):
     kind = packaged(app_dir)
-    return PACKAGE_UPDATE[kind][1] if kind else ""
+    return PACKAGE_UPDATE[kind][1].format(cmd=update_command(app_dir)) if kind else ""
+
+
+def copy_to_clipboard(text):
+    """Put text on the clipboard (KDE, Wayland or X11). True if it worked."""
+    import subprocess
+    tries = []
+    if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper():
+        tries.append(["dbus-send", "--session", "--print-reply", "--dest=org.kde.klipper", "/klipper",
+                      "org.kde.klipper.klipper.setClipboardContents", "string:" + text])
+    if os.environ.get("WAYLAND_DISPLAY"):
+        tries.append(["wl-copy"])
+    if os.environ.get("DISPLAY"):
+        tries += [["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]]
+    for cmd in tries:
+        if not shutil.which(cmd[0]):
+            continue
+        try:
+            r = subprocess.run(cmd, input=text.encode(), stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=5)
+            if r.returncode == 0:
+                return True
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return False
 
 
 def version_on_disk(app_dir=None):
@@ -257,6 +291,103 @@ class AppRules:
         return None
 
 
+# ---------------------------------------------------------------- Steam games
+STEAM_APP = re.compile(r"^(?:steam_app_|steam game )(\d+)$", re.I)
+
+
+def steam_app_id(ident):
+    """'steam_app_620' (how Steam names a game's window) -> '620'. Also matches 'Steam game 620'."""
+    m = STEAM_APP.match(str(ident or "").strip())
+    return m.group(1) if m and m.group(1) != "0" else None
+
+
+def _vdf_values(text, key):
+    """Every value of "key" in one of Steam's text (VDF/ACF) files."""
+    return [v.replace('\\"', '"').replace("\\\\", "\\")
+            for v in re.findall(r'^\s*"%s"\s+"((?:[^"\\]|\\.)*)"' % re.escape(key), text, re.M | re.I)]
+
+
+class SteamGames:
+    """Names of the Steam games installed on this computer, read from Steam's own files
+    (steamapps/appmanifest_<id>.acf in every Steam library folder). Nothing is downloaded."""
+    RECHECK = 30   # seconds between looks for newly installed games
+
+    def __init__(self, roots=None):
+        self.roots = roots
+        self.names, self.stamp, self.checked = {}, None, 0.0
+
+    @staticmethod
+    def default_roots():
+        home = os.path.expanduser("~")
+        if sys.platform == "win32":
+            return [os.path.join(os.environ.get(v, ""), "Steam") for v in ("ProgramFiles(x86)", "ProgramFiles")
+                    if os.environ.get(v)]
+        return [os.path.join(home, p) for p in (
+            ".steam/steam", ".steam/root", ".steam/debian-installation", ".local/share/Steam",
+            ".var/app/com.valvesoftware.Steam/.local/share/Steam", "snap/steam/common/.local/share/Steam")]
+
+    def _libraries(self):
+        libs = []
+        for root in self.roots if self.roots is not None else self.default_roots():
+            apps = os.path.join(root, "steamapps")
+            if not os.path.isdir(apps):
+                continue
+            libs.append(apps)
+            try:
+                with open(os.path.join(apps, "libraryfolders.vdf"), encoding="utf-8", errors="replace") as f:
+                    libs += [os.path.join(p, "steamapps") for p in _vdf_values(f.read(), "path")]
+            except OSError:
+                pass
+        seen, out = set(), []
+        for lib in libs:
+            real = os.path.realpath(lib)
+            if real not in seen and os.path.isdir(real):
+                seen.add(real)
+                out.append(real)
+        return out
+
+    def _refresh(self):
+        now = time.time()
+        if self.stamp is not None and now - self.checked < self.RECHECK:
+            return
+        self.checked = now
+        libs = self._libraries()
+        stamp = []
+        for lib in libs:
+            try:
+                stamp.append((lib, os.stat(lib).st_mtime))
+            except OSError:
+                pass
+        if stamp == self.stamp:
+            return
+        self.stamp, names = stamp, {}
+        for lib in libs:
+            try:
+                files = [f for f in os.listdir(lib) if f.startswith("appmanifest_") and f.endswith(".acf")]
+            except OSError:
+                continue
+            for fn in files:
+                try:
+                    with open(os.path.join(lib, fn), encoding="utf-8", errors="replace") as f:
+                        text = f.read()
+                except OSError:
+                    continue
+                appid, name = _vdf_values(text, "appid"), _vdf_values(text, "name")
+                appid = appid[0] if appid else fn[len("appmanifest_"):-len(".acf")]
+                if name and name[0].strip():
+                    names.setdefault(appid, name[0].strip())
+        self.names = names
+
+    def name(self, ident):
+        """The game's real name for 'steam_app_<id>', 'Steam game <id>' or a bare id;
+        'Steam game <id>' when it isn't installed (so a raw 'steam_app_<id>' is never shown)."""
+        appid = str(ident) if str(ident).isdigit() else steam_app_id(ident)
+        if not appid:
+            return None
+        self._refresh()
+        return self.names.get(appid) or f"Steam game {appid}"
+
+
 # ---------------------------------------------------------------- platform interface
 class Platform:
     """What the tracker needs from the operating system. Subclassed per platform."""
@@ -264,6 +395,7 @@ class Platform:
     commands_supported = False   # whether shell commands are timed on this platform
     cmd_log = None               # path of the command log the shell hooks write
     update_how = ""              # one line telling people how to update (shown with update notices)
+    update_command = ""          # the command that updates it, when there is one (copied for people)
 
     def app_name(self, ids, pid=None):
         """Display name for an app identified by window class / app id / program name."""
@@ -306,6 +438,8 @@ class Tracker:
         self.last_loud = {}         # stream key -> last time it made sound
         self.last_prune = 0.0
         self._last_window = None
+        with self.db:
+            self.fix_steam_names()
 
     def name(self, ids, pid=None):
         return self.rules.rename(*ids) or self.platform.app_name(ids, pid)
@@ -495,11 +629,27 @@ class Tracker:
                 self.prune()
         return True
 
+    def fix_steam_names(self):
+        """Older versions could save a Steam game as "Steam_app_<id>", and a game that isn't installed
+        is saved as "Steam game <id>". Give those the game's real name as soon as it's known."""
+        with self.lock:
+            olds = [r[0] for r in self.db.execute(
+                "SELECT DISTINCT name FROM intervals WHERE kind != 'web' "
+                "AND (lower(name) LIKE 'steam_app_%' OR lower(name) LIKE 'steam game %')")]
+            for old in olds:
+                appid = steam_app_id(old)
+                new = appid and self.name([f"steam_app_{appid}"])
+                if new and new != old and not new.lower().startswith("steam_app_"):
+                    n = self.db.execute("UPDATE intervals SET name=? WHERE name=? AND kind != 'web'",
+                                        (new, old)).rowcount
+                    log(f"renamed {old} to {new} ({n} entries)")
+
     def prune(self):
         """Keep only this month and last month. Runs at most once an hour (caller commits)."""
         if time.time() - self.last_prune < 3600:
             return
         self.last_prune = time.time()
+        self.fix_steam_names()
         cutoff = store.retention_cutoff()
         deleted = store.prune(self.db, cutoff.timestamp())
         if deleted["intervals"] or deleted["commands"]:
@@ -710,16 +860,26 @@ def version_tuple(text):
 
 
 def newer_release(release, current=VERSION):
-    """From GitHub's 'latest release' answer: {"version", "url"} if it's newer than `current`."""
+    """From GitHub's 'latest release' answer: {"version", "url", "current"} if it's newer than `current`.
+    The url is always the newest release's page, so a notice read days later still leads to the
+    newest version, never to one in between."""
     if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
         return None
     new, cur = version_tuple(release.get("tag_name", "")), version_tuple(current)
     if not new or not cur or new <= cur:
         return None
-    url = str(release.get("html_url", ""))
-    if not url.startswith("https://github.com/"):
-        url = "https://github.com/fugaiii/petaltime/releases/latest"
-    return {"version": ".".join(map(str, new)), "url": url}
+    return {"version": ".".join(map(str, new)), "url": LATEST_URL, "current": str(current)}
+
+
+def update_text(found, command="", can_click=False):
+    """The update notice. It always talks about the newest version: updating (with the command, the
+    package manager or a fresh download) jumps straight to it, skipping any versions in between."""
+    text = f"Petaltime {found['version']} is the newest version (you have {found.get('current', VERSION)})."
+    if can_click:
+        text += " Click Update now and it updates itself, or click Copy command and paste it into a terminal."
+    elif command:
+        text += " Click Copy command, open a terminal, paste it (Ctrl+Shift+V) and press Enter."
+    return text
 
 
 def check_for_update():
@@ -750,6 +910,7 @@ def update_loop(tracker, on_new, first_delay=60):
                 found = check_for_update()
                 if found:
                     found["how"] = tracker.platform.update_how
+                    found["command"] = tracker.platform.update_command
                 with tracker.lock:
                     tracker.update = found
                 if found and found["version"] != told:

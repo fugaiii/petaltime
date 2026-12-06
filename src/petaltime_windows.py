@@ -184,7 +184,8 @@ def file_description(path):
 class WindowsPlatform(core.Platform):
     name = "windows"
     commands_supported = False
-    update_how = "Download the new .exe, quit this version from the tray, then run the new one."
+    update_how = ("Download the newest .exe (x64, or x86 on 32-bit Windows), quit this version from the tray, "
+                  "then run the new one.")
 
     def __init__(self):
         self._names = {}
@@ -424,8 +425,7 @@ def run_tray(runner):
     def on_new(found):
         icon.update_menu()
         try:
-            icon.notify(f"Version {found['version']} is out (you have {core.VERSION}). "
-                        "Right-click the Petaltime tray icon → Download update.",
+            icon.notify(core.update_text(found) + " Right-click the Petaltime tray icon → Download update.",
                         "Petaltime update available")
         except Exception as e:
             log("could not show the update notification:", repr(e))

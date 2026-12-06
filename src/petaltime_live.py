@@ -78,7 +78,8 @@ class Live:
         if time.monotonic() < self.message[1]:
             hint = " " + self.message[0]
         elif not hint and getattr(self, "update", None):
-            hint = f" ✨ Petaltime {self.update['version']} is out: run `{cli.update_command()}`"
+            hint = (f" ✨ Petaltime {self.update['version']} is the newest version: run `{cli.update_command()}`"
+                    " (press u to copy it)")
         foot = f"{hint}{more}{state}"
         self.put(h - 1, 0, foot, curses.A_DIM)
         self.put(h - 1, max(0, w - len(self.updated) - 2), self.updated, curses.A_DIM)
@@ -254,6 +255,12 @@ class Live:
                 return
             if key == ord("?"):
                 self.hint_until = time.monotonic() + 5
+            if key == ord("u") and getattr(self, "update", None):
+                import core
+                cmd = cli.update_command()
+                text = (f"copied `{cmd}`: quit (q), paste it (Ctrl+Shift+V) and press Enter"
+                        if core.copy_to_clipboard(cmd) else f"couldn't copy: quit (q) and type `{cmd}`")
+                self.message = (text, time.monotonic() + 15)
             if ord("1") <= key <= ord(str(len(TABS))):
                 self.select(key - ord("1"))
             elif key in (curses.KEY_RIGHT, ord("\t"), ord("l")):

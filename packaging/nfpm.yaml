@@ -53,6 +53,7 @@ overrides:
     recommends:
       - pipewire-bin
       - libxss1
+      - wl-clipboard   # (Copy command in update notices, outside KDE)
   rpm:
     # (names that work on both Fedora and openSUSE)
     depends:
@@ -64,6 +65,7 @@ overrides:
     recommends:
       - (pipewire-utils or pipewire-tools)
       - libXss.so.1()(64bit)
+      - wl-clipboard
   apk:
     depends:
       - bash

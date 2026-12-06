@@ -237,7 +237,9 @@ class TrackerTests(unittest.TestCase):
 
     def test_update_check(self):
         rel = {"tag_name": "v2.10.0", "html_url": "https://github.com/fugaiii/petaltime/releases/tag/v2.10.0"}
-        self.assertEqual(core.newer_release(rel, "2.9.9"), {"version": "2.10.0", "url": rel["html_url"]})
+        # Always the newest release's page, so an old notice never leads to a version in between.
+        self.assertEqual(core.newer_release(rel, "2.9.9"),
+                         {"version": "2.10.0", "url": core.LATEST_URL, "current": "2.9.9"})
         self.assertIsNone(core.newer_release(rel, "2.10.0"))                       # same version
         self.assertIsNone(core.newer_release(rel, "3.0.0"))                        # older
         self.assertIsNone(core.newer_release(dict(rel, prerelease=True), "1.0"))   # test builds
@@ -246,6 +248,27 @@ class TrackerTests(unittest.TestCase):
         self.assertTrue(odd["url"].startswith("https://github.com/"))
         self.tracker.update = core.newer_release(rel, "1.0")
         self.assertEqual(self.tracker.summary("today")["update"]["version"], "2.10.0")
+
+    def test_update_notice_talks_about_the_newest_version(self):
+        found = core.newer_release({"tag_name": "v9.1.0"}, "8.0.0")
+        text = core.update_text(found)
+        self.assertIn("9.1.0 is the newest version", text)
+        self.assertIn("you have 8.0.0", text)
+        self.assertIn("Update now", core.update_text(found, "petaltime update", can_click=True))
+        self.assertIn("Copy command", core.update_text(found, "sudo apt install petaltime"))
+
+    def test_old_steam_names_get_the_game_name(self):
+        class SteamPlatform(FakePlatform):
+            def app_name(self, ids, pid=None):
+                return {"steam_app_620": "Portal 2", "steam_app_9": "Steam game 9"}.get(ids[0], ids[0])
+        now = time.time()
+        with self.tracker.db:
+            for name in ("Steam_app_620", "Steam game 620", "Steam_app_9", "steam_app_9", "Firefox"):
+                self.tracker.db.execute("INSERT INTO intervals(kind, name, start, end) VALUES ('focus',?,?,?)",
+                                        (name, now - 100, now - 50))
+        t = core.Tracker(SteamPlatform(), store.CONFIG_PATH)   # fixes them when it starts
+        names = sorted(r[0] for r in t.db.execute("SELECT name FROM intervals"))
+        self.assertEqual(names, ["Firefox", "Portal 2", "Portal 2", "Steam game 9", "Steam game 9"])
 
     def test_timer_errors_dont_cancel_timers(self):
         self.assertTrue(core.safe(lambda: 1 / 0)())
@@ -281,10 +304,11 @@ class PackageTests(unittest.TestCase):
     def test_how_to_update(self):
         self.assertEqual(core.update_command(self.make_app()), "petaltime update")
         self.assertEqual(core.package_update_how(self.make_app()), "")
-        for kind, word in [("deb", "apt"), ("rpm", "dnf"), ("apk", "apk"), ("arch", "yay")]:
+        for kind, word in [("deb", "apt"), ("rpm", "petaltime"), ("apk", "apk"), ("arch", "yay")]:
             app = self.make_app(kind)
             self.assertIn(word, core.update_command(app))
-            self.assertIn(word, core.package_update_how(app))
+            self.assertIn("petaltime", core.update_command(app))   # just Petaltime, to the newest version
+            self.assertIn(core.update_command(app), core.package_update_how(app))
 
     def test_version_on_disk_notices_upgrades_and_removal(self):
         self.assertEqual(core.version_on_disk(self.make_app(version=core.VERSION)), core.VERSION)
@@ -295,16 +319,20 @@ class PackageTests(unittest.TestCase):
     def test_update_command_points_to_the_package_manager(self):
         import contextlib
         import io
-        old = cli.ROOT
+        old, old_copy = cli.ROOT, core.copy_to_clipboard
         cli.ROOT = self.make_app("deb")
+        copied = []
         try:
+            core.copy_to_clipboard = lambda text: copied.append(text) or True
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 cli.update([])          # must not try git or the installer
         finally:
-            cli.ROOT = old
+            cli.ROOT, core.copy_to_clipboard = old, old_copy
         self.assertIn("installed as a package", out.getvalue())
-        self.assertIn("sudo apt update && sudo apt upgrade", out.getvalue())
+        self.assertEqual(copied, ["sudo apt update && sudo apt install --only-upgrade petaltime"])
+        self.assertIn(copied[0], out.getvalue())
+        self.assertIn("It's copied for you", out.getvalue())
 
     def test_needs_setup_once_per_version(self):
         old, old_is_root = cli.ROOT, cli.is_root
@@ -361,6 +389,60 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(quit_calls, [1])               # uninstalled: stop
         finally:
             core.version_on_disk, os.execv = real_disk, real_exec
+
+
+class SteamTests(unittest.TestCase):
+    """Steam games are named from Steam's own files, never shown as "Steam_app_<id>"."""
+
+    def make_steam(self):
+        root = tempfile.mkdtemp(dir=TMP)
+        other = tempfile.mkdtemp(dir=TMP)          # a second Steam library (another drive)
+        for lib, appid, name in ((root, "620", "Portal 2"), (other, "400", 'The "Portal"')):
+            os.makedirs(os.path.join(lib, "steamapps"), exist_ok=True)
+            with open(os.path.join(lib, "steamapps", f"appmanifest_{appid}.acf"), "w") as f:
+                f.write('"AppState"\n{\n\t"appid"\t\t"%s"\n\t"name"\t\t"%s"\n'
+                        '\t"UserConfig"\n\t{\n\t\t"language"\t\t"english"\n\t}\n}\n'
+                        % (appid, name.replace('"', '\\"')))
+        with open(os.path.join(root, "steamapps", "libraryfolders.vdf"), "w") as f:
+            f.write('"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n'
+                    '\t"1"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' % (root, other))
+        return core.SteamGames(roots=[root]), root
+
+    def test_ids(self):
+        self.assertEqual(core.steam_app_id("steam_app_620"), "620")
+        self.assertEqual(core.steam_app_id("Steam_App_620"), "620")
+        self.assertEqual(core.steam_app_id("Steam game 620"), "620")
+        self.assertIsNone(core.steam_app_id("steam_app_0"))
+        self.assertIsNone(core.steam_app_id("steam"))
+        self.assertIsNone(core.steam_app_id(None))
+
+    def test_names_from_steam_libraries(self):
+        steam, root = self.make_steam()
+        self.assertEqual(steam.name("steam_app_620"), "Portal 2")
+        self.assertEqual(steam.name("Steam_app_400"), 'The "Portal"')        # from the second library
+        self.assertEqual(steam.name("steam_app_12345"), "Steam game 12345")  # not installed
+        self.assertIsNone(steam.name("firefox"))
+        # A game installed later is found (after the next look at the library).
+        with open(os.path.join(root, "steamapps", "appmanifest_12345.acf"), "w") as f:
+            f.write('"AppState"\n{\n\t"appid"\t\t"12345"\n\t"name"\t\t"Celeste"\n}\n')
+        os.utime(os.path.join(root, "steamapps"), (time.time() + 5, time.time() + 5))
+        steam.checked = 0
+        self.assertEqual(steam.name("steam_app_12345"), "Celeste")
+        self.assertIsNone(core.SteamGames(roots=[os.path.join(TMP, "no-steam")]).name("x"))
+        self.assertEqual(core.SteamGames(roots=[]).name("steam_app_7"), "Steam game 7")
+
+    def test_linux_tracker_never_shows_steam_app(self):
+        try:
+            import petaltimed
+        except (ImportError, SystemExit) as e:   # (it exits when dbus or gi are missing)
+            self.skipTest(f"needs the Linux tracker's modules ({e})")
+        steam, _ = self.make_steam()
+        names = petaltimed.Names(steam=steam)
+        names.app_dirs = []
+        self.assertEqual(names.lookup("steam_app_620"), "Portal 2")
+        self.assertEqual(names.lookup(None, "steam_app_999"), "Steam game 999")
+        self.assertEqual(names.lookup("steam_app_999", "Steam_app_999"), "Steam game 999")
+        self.assertEqual(names.lookup("org.kde.konsole"), "Konsole")   # everything else as before
 
 
 class ReportTests(unittest.TestCase):

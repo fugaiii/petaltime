@@ -319,7 +319,7 @@ The **Reset** button at the bottom deletes the tracked time for today, this week
 </p>
 
 **Live view keys:** click a tab or press **1–6** · **←/→** or **Tab** switch tabs · **↑/↓**, **PgUp/PgDn** or the
-mouse wheel scroll · **c** choose colours · **?** shows the key help again · **q** or **Esc** quits.
+mouse wheel scroll · **c** choose colours · **u** copies the update command (when there's a new version) · **?** shows the key help again · **q** or **Esc** quits.
 
 ### Terminal commands (Linux)
 
@@ -412,28 +412,47 @@ Windows: open http://127.0.0.1:7777/api/status and look at `open_windows` (e.g. 
 | Sound | PipeWire or PulseAudio streams, each briefly "listened to" like a volume meter to tell sound from silence | per-app volume meters (Windows audio sessions) |
 | Websites | the browser extension | the browser extension |
 
-On Linux, Steam games are named from Steam's own shortcuts, so you see "Portal 2" rather than "hl2_linux".
+On Linux, Steam games are named from Steam's own files (its shortcuts, and the list of installed games in every
+Steam library folder), so you see "Portal 2" rather than "hl2_linux" or "steam_app_620". A game Steam no longer
+lists shows as "Steam game 620" until it's installed again, and older entries saved as "Steam_app_620" get the
+game's real name automatically. Nothing is downloaded for this.
 </details>
 
 ---
 
 ## Updating
 
+**Updating always gets you the newest version.** Even if you skipped a few versions, you go straight to the newest
+one: no need to install the ones in between. The update notice always names the newest version and links to it.
+
 **Windows:** Petaltime tells you when there's a new version: a Windows notification, a **Download update** item
 in the tray menu, and a banner on the dashboard. To update, download the new .exe (the banner and menu item open the
-right page), quit Petaltime from the tray, run the new .exe, and delete the old one.
+newest version's page; take x64, or x86 on 32-bit Windows), quit Petaltime from the tray, run the new .exe, and delete the old one.
 Your data and settings stay. "Start with Windows" automatically switches to the new .exe.
 **Coming from Screentime** (the old name)? Quit Screentime from its tray icon, run the Petaltime .exe, then delete the
 old Screentime .exe. Your tracked time, settings and "Start with Windows" move over by themselves.
 
 **Linux, installed with a package:** it updates together with the rest of your system (Software Updater, Discover,
-GNOME Software, or `sudo apt upgrade` / `sudo dnf upgrade` / `sudo zypper update` / `doas apk upgrade`).
+GNOME Software). To update just Petaltime, run the command for your system:
+
+| System | Command |
+|---|---|
+| Debian, Ubuntu, Mint | `sudo apt update && sudo apt install --only-upgrade petaltime` |
+| Fedora | `sudo dnf upgrade --refresh petaltime` |
+| openSUSE | `sudo zypper refresh && sudo zypper update petaltime` |
+| Alpine | `doas apk upgrade -U petaltime` |
+
+You don't have to remember it: the update notification has a **Copy command** button (so does the banner on the
+dashboard, and in the live view you press **u**). It copies the right command for your computer. Then open a
+terminal, paste it with **Ctrl+Shift+V**, press **Enter** and type your password. `petaltime update` also shows the
+command and copies it for you.
 The tracker notices the new version within a couple of minutes, restarts into it, and shows "Petaltime updated".
 Petaltime also tells you when a new version is out, in case your system hasn't fetched it yet.
 If you installed a downloaded file instead of adding the package source, download and install the new file.
 
-**Linux, installed with git:** Petaltime tells you when there's a new version: a desktop notification with an **Update now** button,
-a banner on the dashboard, and a line at the bottom of the live view. Click **Update now**, or run:
+**Linux, installed with git:** Petaltime tells you when there's a new version: a desktop notification with
+**Update now** and **Copy command** buttons, a banner on the dashboard (with a **Copy command** button), and a line at
+the bottom of the live view (press **u** there to copy the command). Click **Update now**, or run:
 
 ```bash
 petaltime update
@@ -569,7 +588,7 @@ Everything you can type, press or set, in one place.
 | `petaltime color reset` | Back to pink (`default` works too) |
 | `petaltime dashboard` | Open the web dashboard |
 | `petaltime reset today` · `week` · `month` | Delete tracked time and commands for that period (asks first) |
-| `petaltime update` | Update to the newest version (keeps your data and settings). Installed with a package, it tells you the command for your package manager instead |
+| `petaltime update` | Update to the newest version (keeps your data and settings). Installed with a package, it shows the command for your package manager instead, and copies it to the clipboard |
 | `petaltime setup` | Set Petaltime up for you again: settings file, command timing, GNOME extension, autostart. Takes the same options as `install.sh`. With a package this happens by itself; this is for redoing it |
 | `petaltime updates` | Show whether the twice-a-day check for new versions is on |
 | `petaltime updates on` · `off` | Turn the check for new versions on or off |
@@ -588,6 +607,7 @@ or a hex code: `#87afff`, `87afff` or the short `#8af`.
 | **↓** **j** / **↑** **k**, mouse wheel | Scroll |
 | **PgDn** / **PgUp** | Scroll a page |
 | **c** | Open the colour picker |
+| **u** | Copy the update command, when there's a new version (then quit, paste it and press Enter) |
 | **?** | Show the key help |
 | **q** or **Esc** | Quit |
 
@@ -603,6 +623,7 @@ code · **Esc**, **c** or **q** to close.
 | Open straight on a tab | add `#r=` and the tab: `#r=today`, `yesterday`, `week`, `last-week`, `month`, `last-month` (e.g. http://127.0.0.1:7777/#r=week) |
 | Colours | the round button at the top right |
 | Delete tracked time | **Reset** button at the bottom: today, this week or this month |
+| Update | when there's a new version, a banner at the top: **What's new** opens the newest version's page, and on Linux **Copy command** copies the update command |
 
 ### `install.sh` (Linux)
 

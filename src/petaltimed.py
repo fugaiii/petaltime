@@ -52,10 +52,11 @@ class Names:
     """Maps window classes / desktop ids / program names to the app's name from its .desktop file."""
     SKIP_EXEC = {"sh", "bash", "env", "flatpak", "python", "python3", "java", "electron", "gio", "xdg-open"}
 
-    def __init__(self):
+    def __init__(self, steam=None):
         self.idx = None
         self.stamp = None
         self.checked = 0.0
+        self.steam = steam or core.SteamGames()
         dirs = [os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")]
         dirs += (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
         dirs += ["/var/lib/flatpak/exports/share", os.path.expanduser("~/.local/share/flatpak/exports/share"),
@@ -142,6 +143,10 @@ class Names:
                 return hit
         if not cands:
             return None
+        # A Steam game without a shortcut: its name from Steam's files, never "Steam_app_<id>".
+        for c in cands:
+            if core.steam_app_id(c):
+                return self.steam.name(c)
         base = cands[0].removesuffix(".desktop").split(".")[-1] or cands[0]
         return base[:1].upper() + base[1:]
 
@@ -263,11 +268,13 @@ class LinuxPlatform(core.Platform):
     name = "linux"
     commands_supported = True
     cmd_log = CMD_LOG
-    update_how = "Run `petaltime update` in a terminal, or click Update now in the notification."
+    update_how = "Click Update now in the notification, or run `petaltime update` in a terminal."
+    update_command = "petaltime update"
 
     def __init__(self):
         if core.packaged():
             self.update_how = core.package_update_how()
+            self.update_command = core.update_command()
         self.names = Names()
         self.audio = Audio()
         self.focus_backend = "none"
@@ -783,15 +790,28 @@ def open_url(url):
         pass
 
 
+def copy_update_command(notifier, command):
+    """The notification's Copy command button: copy it, then say what to do with it."""
+    if core.copy_to_clipboard(command):
+        notifier.send("Update command copied",
+                      f"Open a terminal, paste it (Ctrl+Shift+V) and press Enter:\n{command}\n"
+                      "It updates Petaltime to the newest version.")
+    else:
+        notifier.send("Couldn't copy the command", f"Type this into a terminal and press Enter:\n{command}")
+
+
 def setup_updates(bus, tracker, notifier):
 
     def announce(found):
-        actions = [("default", "What's new", lambda: open_url(found["url"])),
-                   ("notes", "What's new", lambda: open_url(found["url"]))]
-        body = f"Version {found['version']} is out (you have {core.VERSION})."
-        if is_git_install():
-            actions.insert(1, ("update", "Update now", run_update_in_background))
-            body += " Click Update now, or run `petaltime update` in a terminal."
+        command = tracker.platform.update_command
+        can_click = is_git_install() and not core.packaged()
+        actions = [("default", "What's new", lambda: open_url(found["url"]))]
+        if can_click:
+            actions.append(("update", "Update now", run_update_in_background))
+        if command:
+            actions.append(("copy", "Copy command", lambda: copy_update_command(notifier, command)))
+        actions.append(("notes", "What's new", lambda: open_url(found["url"])))
+        body = core.update_text(found, command, can_click)
         GLib.idle_add(notifier.send, "Petaltime update available", body, actions)
 
     core.start_update_checks(tracker, announce)

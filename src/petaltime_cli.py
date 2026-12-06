@@ -301,7 +301,7 @@ def status():
     print(head("Updates"))
     if up:
         import core
-        print(f"  version {up['version']} is available: run `{core.update_command()}`")
+        print(f"  {up['version']} is the newest version (you have {core.VERSION}): run `{core.update_command()}`")
     else:
         import core
         print("  " + ("up to date (checked twice a day)" if core.updates_enabled()
@@ -417,9 +417,13 @@ def update(args):
 
     import core
     if core.packaged(ROOT):
-        print("Petaltime was installed as a package, so your package manager updates it.")
-        print(core.package_update_how(ROOT).replace("`", ""))
-        print(f"(Or download the newest package from {RELEASES})")
+        command = core.update_command(ROOT)
+        print("Petaltime was installed as a package, so your package manager updates it,")
+        print("straight to the newest version. Run this:\n")
+        print(f"    {command}\n")
+        if core.copy_to_clipboard(command):
+            print("It's copied for you: paste it here (Ctrl+Shift+V) and press Enter.")
+        print(f"(Or use your system's updater, or download the newest package from {RELEASES})")
         return
     if not os.path.isdir(os.path.join(ROOT, ".git")) or not shutil.which("git"):
         fail(f"this copy wasn't installed with git, so it can't update itself. Download the newest version from {RELEASES}")
