@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 import store
 
-VERSION = "3.2.5"
+VERSION = "3.2.6"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 LATEST_URL = "https://github.com/fugaiii/petaltime/releases/latest"   # always the newest release
 PORT = 7777
@@ -778,8 +778,12 @@ def make_handler(tracker):
                 return
             url = urlparse(self.path)
             if url.path == "/":
+                # The chosen colours are put into the page itself, so it never flashes pink while loading.
+                theme = store.load_theme()
+                style = f'<html lang="en" style="--c1: {theme["primary"]}; --c2: {theme["secondary"]}">'
                 with open(resource("dashboard.html"), "rb") as f:
-                    self._send(200, f.read(), "text/html; charset=utf-8")
+                    page = f.read().replace(b'<html lang="en">', style.encode(), 1)
+                self._send(200, page, "text/html; charset=utf-8")
             elif url.path in ("/icon.png", "/favicon.ico"):   # the browser tab's icon
                 try:
                     with open(resource("icon-small.png"), "rb") as f:

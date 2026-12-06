@@ -585,6 +585,14 @@ class ServerTests(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, e.read()
 
+    def test_page_arrives_in_the_chosen_colours(self):
+        before = store.load_theme()
+        try:
+            store.save_theme("#5fd7af", "#112233")
+            self.assertIn(b'<html lang="en" style="--c1: #5fd7af; --c2: #112233">', self.req("/")[1])
+        finally:
+            store.save_theme(before["primary"], None if before["auto"] else before["secondary"])
+
     def test_tab_icon(self):
         for path in ("/icon.png", "/favicon.ico"):
             code, body = self.req(path)
