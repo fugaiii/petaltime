@@ -14,13 +14,14 @@
     --bar: var(--c2); --bar-soft: color-mix(in srgb, var(--c1) 30%, transparent); --bad: #c62a2a;
     --outline: var(--c2);
     --glass: rgba(255,255,255,0.55); --shadow: 0 10px 30px rgba(0,0,0,0.12);
-    --gap: 22px;
+    --gap: 22px; --light: rgba(0,0,0,.04);   /* (white light can't be seen on white cards) */
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
       --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
       --bar: var(--c1); --bar-soft: color-mix(in srgb, var(--c1) 20%, transparent); --bad: #ff6b6b;
+      --light: rgba(255,255,255,.075);
       --glass: rgba(30,30,30,0.55); --shadow: 0 10px 30px rgba(0,0,0,0.45);
     }
   }
@@ -60,7 +61,9 @@
   .col.future i { background: transparent; }
   .col em { position: absolute; bottom: -23px; left: 0; right: 0; text-align: center; font-style: normal; font-size: 14px; color: var(--ink-2); white-space: nowrap; }
   .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--surface); padding: 6px 9px; border-radius: 6px;
-         font-size: 15px; white-space: nowrap; opacity: 0; transition: opacity .08s; z-index: 10; }
+         font-size: 15px; white-space: nowrap; left: 0; top: 0; z-index: 10; opacity: 0; scale: .9; transform-origin: 0 100%;
+         transition: opacity .12s ease, scale .16s cubic-bezier(.3,1.5,.6,1); }
+  .tip.on { opacity: 1; scale: 1; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); margin-top: var(--gap); }
   @media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } }
   .rank { list-style: none; margin: 0; padding: 0; }
@@ -121,11 +124,11 @@
   .update button:hover { filter: brightness(1.05); }
 
   /* Copying a command: one frame glides to the chosen line; its huge shadow dims everything else. */
-  .picker { position: absolute; z-index: 40; pointer-events: none; border-radius: 12px; opacity: 0;
-            box-shadow: 0 0 0 2px var(--bar), 0 0 0 300vmax rgba(0,0,0,.42);
-            transition: opacity .16s ease, left .14s ease-out, top .14s ease-out, width .14s ease-out, height .14s ease-out; }
+  .picker { position: absolute; left: 0; top: 0; z-index: 40; will-change: transform; pointer-events: none; border-radius: 12px; opacity: 0;
+            box-shadow: 0 0 0 2px var(--bar), 0 0 0 200vmax rgba(0,0,0,.42);
+            transition: opacity .12s ease, transform .05s ease-out; }
   .picker.on { opacity: 1; }
-  .picker.jump { transition: opacity .16s ease; }
+  .picker.jump { transition: opacity .12s ease; }
   .picker span { position: absolute; right: 10px; bottom: 6px; padding: 2px 12px; border-radius: 999px; font-size: 14px;
                  background: var(--ink); color: var(--surface); opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; }
   .picker.done span { opacity: 1; transform: none; }
@@ -134,16 +137,16 @@
 
   /* A soft light follows the cursor, visible only on the cards and the top menu. */
   .card { position: relative; isolation: isolate; }
-  .card::before, header::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: 10px; opacity: 0;
-             background: radial-gradient(circle 340px at var(--mx, -999px) var(--my, -999px), color-mix(in srgb, var(--c1) 22%, transparent), transparent);
-             transition: opacity .25s; }
-  header::after { border-radius: inherit; }
-  .lit .card::before, .lit header::after { opacity: 1; }
+  .glow { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: 10px; pointer-events: none; opacity: 0; transition: opacity .2s; }
+  header .glow { border-radius: inherit; }
+  .lit .glow { opacity: 1; }
+  .glow i { position: absolute; left: -210px; top: -210px; width: 420px; height: 420px; will-change: transform; transform: translate(-999px, -999px);
+            background: radial-gradient(closest-side, var(--light), transparent); }
 
   /* Things fade in the first time you scroll to them. */
-  .reveal { opacity: 0; transform: translateY(16px); }
-  .reveal.shown { opacity: 1; transform: none; transition: opacity .45s ease, transform .45s cubic-bezier(.2,.7,.3,1); transition-delay: var(--wait, 0ms); }
-  @media (prefers-reduced-motion: reduce) { .picker, .picker span, .card::before, header::after { transition: none !important; } }
+  .reveal { opacity: 0; transform: translateY(10px); }
+  .reveal.shown { opacity: 1; transform: none; transition: opacity .25s ease, transform .25s cubic-bezier(.2,.7,.3,1); transition-delay: var(--wait, 0ms); }
+  @media (prefers-reduced-motion: reduce) { .picker, .picker span, .glow, .tip { transition: none !important; } }
 </style>
 </head>
 <body>
@@ -244,19 +247,33 @@ function drawChart(d) {
     return `<div class="col${b.future ? " future" : ""}" data-t="${b.future || b.seconds < 1 ? "" : esc(name) + ": " + fmt(b.seconds)}">` +
       `<i style="height:${pct}%"></i>${i % every === 0 ? `<em>${esc(label)}</em>` : ""}</div>`;
   }).join("") + `</div>`;
-  tip.style.opacity = 0;
+  if (chartHtml === html) return;
+  chartHtml = html;
+  hideTip();
   el.innerHTML = html;
   el.setAttribute("aria-label", d.buckets.map(b => `${b.label}: ${fmt(b.seconds)}`).join(", "));
-  el.querySelectorAll(".col").forEach(c => {
-    if (!c.dataset.t) return;   // nothing happened then: no popup
-    c.addEventListener("mousemove", e => {
-      tip.textContent = c.dataset.t; tip.style.opacity = 1;
-      tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + "px";
-      tip.style.top = (e.clientY - 34) + "px";
-    });
-    c.addEventListener("mouseleave", () => tip.style.opacity = 0);
-  });
 }
+
+// The chart's popup: appears once the mouse slows down on a bar, not while it sweeps across.
+let chartHtml = "", tipTimer = 0, tipLast = null;
+function hideTip() { clearTimeout(tipTimer); tip.classList.remove("on"); }
+function showTip(x, y) {
+  const col = document.elementFromPoint(x, y)?.closest("#chart .col");
+  if (!col || !col.dataset.t) return hideTip();
+  tip.textContent = col.dataset.t;
+  tip.style.translate = `${Math.min(x + 12, innerWidth - tip.offsetWidth - 8)}px ${y - 40}px`;
+  tip.classList.add("on");
+}
+$("chart").addEventListener("pointermove", e => {
+  const speed = tipLast ? Math.hypot(e.clientX - tipLast.x, e.clientY - tipLast.y) / Math.max(1, e.timeStamp - tipLast.t) : 9;   // px per ms
+  tipLast = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+  clearTimeout(tipTimer);
+  if (speed > .8) tip.classList.remove("on");
+  else if (tip.classList.contains("on")) return showTip(e.clientX, e.clientY);   // already open: follow the mouse
+  tipTimer = setTimeout(showTip, 70, e.clientX, e.clientY);
+});
+$("chart").addEventListener("pointerleave", () => { tipLast = null; hideTip(); });
+addEventListener("scroll", hideTip, { passive: true });
 
 function drawRank(el, items, emptyText) {
   if (!items.length) { el.innerHTML = `<li class="empty">${emptyText}</li>`; return; }
@@ -384,10 +401,10 @@ function show(el, wait) {
   if (el.dataset.row) seen[el.dataset.list].add(el.dataset.row);
   el.style.setProperty("--wait", wait + "ms");
   el.classList.add("shown");
-  setTimeout(() => { el.classList.remove("reveal", "shown"); el.style.removeProperty("--wait"); }, wait + 500);
+  setTimeout(() => { el.classList.remove("reveal", "shown"); el.style.removeProperty("--wait"); }, wait + 280);
 }
 const revealer = new IntersectionObserver(entries =>
-  entries.filter(e => e.isIntersecting).forEach((e, i) => show(e.target, Math.min(i * 30, 300))), { rootMargin: "0px 0px -24px 0px" });
+  entries.filter(e => e.isIntersecting).forEach((e, i) => show(e.target, Math.min(i * 12, 120))), { rootMargin: "0px 0px -24px 0px" });
 function hideUntilSeen(el) { el.classList.add("reveal"); revealer.observe(el); }
 function revealNew() {
   if (calm.matches) return;
@@ -407,19 +424,20 @@ function revealAll() {
 if (!calm.matches) document.querySelectorAll(".card, footer").forEach(hideUntilSeen);
 
 // ---- smooth scrolling with a mouse wheel (touchpads are smooth already and left alone)
-let goal = null, lastFrame = 0;
+let goal = null, lastFrame = 0, ease = 55;   // ease: smaller = quicker
 function glide(now) {
   if (goal === null) return;
   const dt = Math.max(0, Math.min(now - lastFrame, 50)), left = goal - scrollY;
   lastFrame = now;
   if (Math.abs(left) < 1) { scrollTo({ top: goal, behavior: "instant" }); goal = null; return; }
-  const step = left * (1 - Math.exp(-dt / 75));
+  const step = left * (1 - Math.exp(-dt / ease));
   const before = scrollY;
   scrollTo({ top: before + (Math.abs(step) < 1 ? Math.sign(left) : step), behavior: "instant" });
   if (scrollY === before && dt > 0) { goal = null; return; }   // (reached the end of the page)
   requestAnimationFrame(glide);
 }
-function glideTo(y) {
+function glideTo(y, quick) {
+  ease = quick ? 25 : 55;
   const start = goal === null;
   goal = Math.max(0, Math.min(Math.round(y), document.documentElement.scrollHeight - innerHeight));
   if (calm.matches) { scrollTo({ top: goal, behavior: "instant" }); goal = null; return; }
@@ -436,14 +454,22 @@ for (const stop of ["pointerdown", "touchstart"]) addEventListener(stop, () => g
 
 // ---- cursor spotlight
 let mouse = null, lightQueued = false;
+const glows = [...document.querySelectorAll(".card, header")].map(el => {
+  const glow = document.createElement("div");
+  glow.className = "glow"; glow.innerHTML = "<i></i>"; glow.setAttribute("aria-hidden", true);
+  el.append(glow);
+  return { glow, blob: glow.firstChild, near: false };
+});
 function light() {
   lightQueued = false;
   if (!mouse) return;
-  const boxes = [...document.querySelectorAll(".card, header")].map(el => [el, el.getBoundingClientRect()]);
-  for (const [el, r] of boxes) {
-    el.style.setProperty("--mx", mouse[0] - r.left - el.clientLeft + "px");
-    el.style.setProperty("--my", mouse[1] - r.top - el.clientTop + "px");
-  }
+  const boxes = glows.map(g => g.glow.getBoundingClientRect());
+  glows.forEach((g, i) => {
+    const r = boxes[i], x = mouse[0], y = mouse[1];
+    const near = x > r.left - 210 && x < r.right + 210 && y > r.top - 210 && y < r.bottom + 210;
+    if (near || g.near) g.blob.style.transform = `translate(${x - r.left}px, ${y - r.top}px)`;
+    g.near = near;
+  });
 }
 function queueLight() { if (!lightQueued) { lightQueued = true; requestAnimationFrame(light); } }
 addEventListener("pointermove", e => {
@@ -460,8 +486,8 @@ const cmdRows = () => [...$("cmds").querySelectorAll("tr")];
 function frame(jump) {
   const r = picked.getBoundingClientRect();
   picker.classList.toggle("jump", !!jump);
-  Object.assign(picker.style, { left: r.left + scrollX - 10 + "px", top: r.top + scrollY - 1 + "px",
-                                width: r.width + 20 + "px", height: r.height + 2 + "px" });
+  Object.assign(picker.style, { transform: `translate(${Math.round(r.left + scrollX - 10)}px, ${Math.round(r.top + scrollY - 1)}px)`,
+                                width: Math.round(r.width + 20) + "px", height: Math.round(r.height + 2) + "px" });
   if (jump) picker.offsetWidth;   // (apply the position before anything moves)
 }
 function pick(row, follow) {
@@ -471,8 +497,8 @@ function pick(row, follow) {
   if (!follow) return;
   const r = row.getBoundingClientRect(), top = 120, bottom = innerHeight - 60;   // (clear of the top menu)
   const base = goal === null ? scrollY : goal, y = r.top + scrollY - base;
-  if (y < top) glideTo(base + y - top);
-  else if (y + r.height > bottom) glideTo(base + y + r.height - bottom);
+  if (y < top) glideTo(base + y - top, true);
+  else if (y + r.height > bottom) glideTo(base + y + r.height - bottom, true);
 }
 function startCopy() {
   const rows = cmdRows();
