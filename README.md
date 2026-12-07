@@ -423,7 +423,7 @@ game's real name automatically. Nothing is downloaded for this.
 ## Updating
 
 **Updating always gets you the newest version.** Even if you skipped a few versions, you go straight to the newest
-one: no need to install the ones in between. The update notice always names the newest version and links to it.
+one: no need to install the ones in between. [What's new in each version](CHANGELOG.md). The update notice always names the newest version and links to it.
 
 **Windows:** Petaltime tells you when there's a new version: a Windows notification, a **Download update** item
 in the tray menu, and a banner on the dashboard. To update, download the new .exe (the banner and menu item open the
@@ -720,6 +720,7 @@ assets/       icon, screenshots, and scripts that make them from demo data
 - Build a package: `packaging/build.sh deb` (or `rpm`, `apk`) → `dist/packages/`. Needs [nfpm](https://nfpm.goreleaser.com).
   `make install DESTDIR=… PACKAGED=deb` makes the same file tree the packages contain.
 - Every push runs the checks in `.github/workflows/ci.yml` (Linux desktops, five distros, the packages on six, Windows).
+  Before a release, describe what's new in `CHANGELOG.md` (it goes to the top of the release page).
   Pushing a tag like `v2.0.1` builds the Windows app, the extensions and the Linux packages, publishes a release,
   updates the package sources at https://fugaiii.github.io/petaltime/ (GitHub Pages), and the AUR package once
   an `AUR_SSH_KEY` secret is set (the AUR isn't taking new accounts right now).

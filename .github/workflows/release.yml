@@ -106,11 +106,12 @@ jobs:
         # (release-notes.md lists them in the same order.)
         run: |
           v=${GITHUB_REF_NAME#v}
+          packaging/release-notes.sh "$v" > notes.md   # (stops here if CHANGELOG.md has no part for it)
           mv dist/x64/petaltime.exe "dist/Petaltime-$v-windows-x64.exe"
           mv dist/x86/petaltime.exe "dist/Petaltime-$v-windows-x86.exe"
           packaging/release-names.sh dist/packages "$v"
           gh release create "$GITHUB_REF_NAME" --title "Petaltime ${GITHUB_REF_NAME}" \
-            --notes-file .github/release-notes.md \
+            --notes-file notes.md \
             "dist/Petaltime-$v-windows-x64.exe" "dist/Petaltime-$v-windows-x86.exe" \
             dist/petaltime-firefox.xpi dist/petaltime-chromium.zip dist/packages/*
 

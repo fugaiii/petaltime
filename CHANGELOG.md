@@ -1,0 +1,104 @@
+# What's new
+
+Every version, newest first. The part for each version is also shown at the top of its
+[release page](https://github.com/fugaiii/petaltime/releases).
+
+## 3.3.1
+
+- **The dashboard is faster:** the effects need much less work, and fades and scrolling are quicker.
+- The light that follows your cursor is now white, smaller and softer.
+- Choosing a command to copy follows the arrow keys about twice as fast.
+- The chart's popup has a small animation, and no longer appears while you sweep the mouse across the bars.
+
+## 3.3.0
+
+- **Copy a command** (Linux): press **Copy a command** on the dashboard and click one, or use the arrow keys and Enter. In the terminal, press **y**.
+- The dashboard has a soft light that follows your cursor, smooth scrolling, and things that fade in as you scroll.
+- "Spent in commands" and "commands run" are shown for every period, in the terminal too (Linux).
+- No more popup on the chart for hours and days with nothing in them.
+
+## 3.2.7
+
+- **Latest commands in columns** (Linux): each day is its own block, side by side when the window is wide enough.
+- All the latest commands of a week fit now (up to about 200, always whole days).
+- The dashboard's tabs no longer run off the side in narrow windows.
+
+## 3.2.6
+
+- The dashboard no longer flashes pink before showing the colours you chose.
+
+## 3.2.5
+
+- Sorted by "Latest", commands are listed day by day, and the number of runs is counted for each day instead of the whole week or month (Linux).
+
+## 3.2.4
+
+- **A new icon** with a cherry blossom. It's also shown in the browser tab now.
+
+## 3.2.3
+
+- **Sort your commands** by longest, latest or most run, on the dashboard and in the terminal (Linux).
+- Petaltime checks for a new version right after it starts, and tries again soon if you're offline.
+
+## 3.2.2
+
+- **Steam games always show their real name** instead of "Steam_app_" and a number. Games saved under the old name are corrected (Linux).
+- Update messages always lead to the newest version, even if you skipped a few.
+- A **Copy command** button for the update command (Linux).
+
+## 3.2.1
+
+- **A 32-bit Windows app**, for old computers.
+- Clearer file names and order on the release page.
+
+## 3.2.0
+
+- **Linux packages:** install Petaltime with apt, dnf, zypper or apk, and it updates with the rest of your system.
+- `petaltime setup` sets Petaltime up for you again if something is missing (Linux).
+
+## 3.1.1
+
+- Fixed the bars in "By day" in the terminal: only the biggest day reaches the end now (Linux).
+
+## 3.1.0
+
+- **Games no longer count while you're away:** when the screen is locked, or after 15 minutes without keyboard or mouse, sound from games and similar apps stops counting. Music, videos, calls and browsers keep counting.
+- You can choose which apps keep counting, in the new `[listen]` part of `apps.conf`.
+
+## 3.0.0
+
+- **Screentime is now called Petaltime.** Your tracked time and settings move over by themselves, and on Linux the old `screentime` command keeps working.
+- A shorter command: `petal` (Linux).
+- Windows: started from the source code, it now runs in the background instead of keeping a terminal window open.
+
+## 2.3.0
+
+- **Linux tells you about new versions too**, and can update itself: click **Update now** or run `screentime update`.
+- `screentime updates off` turns the check off.
+
+## 2.2.0
+
+- **Windows tells you when there's a new version**, with a notification, a tray menu item and a banner on the dashboard. You can turn it off in the tray menu.
+
+## 2.1.2
+
+- Stray characters from mistyped keys are removed from your commands (Linux).
+- The `screentime` command works right after installing, without logging out first (Linux).
+- The uninstaller removes everything, or keeps your data if you ask it to (Linux).
+- The installer puts the Firefox extension in your Downloads folder, where it's easy to find (Linux).
+
+## 2.1.1
+
+- **Smoother and more accurate:** checking for sound no longer pauses the rest of the tracker.
+- Many small fixes, for example quick tab clicks on the dashboard showing the wrong period.
+
+## 2.1.0
+
+- **Choose your own colours**, on the dashboard or in the terminal. Both use the same ones.
+- The dashboard's tabs stay on screen while you scroll.
+
+## 2.0.0
+
+- **The first public version.** It counts the apps you use, apps and websites that play sound, Zoom meetings and, on Linux, terminal commands.
+- Works on Linux (KDE, GNOME, Sway, Hyprland, niri, X11) and Windows.
+- A web dashboard, a live view in the terminal (Linux), and an extension for Firefox- and Chrome-based browsers.

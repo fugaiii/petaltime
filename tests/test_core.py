@@ -385,6 +385,13 @@ class PackageTests(unittest.TestCase):
             self.assertIn("petaltime", core.update_command(app))   # just Petaltime, to the newest version
             self.assertIn(core.update_command(app), core.package_update_how(app))
 
+    def test_changelog_has_this_version(self):
+        """Release pages start with what's new, taken from CHANGELOG.md."""
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "CHANGELOG.md"), encoding="utf-8") as f:
+            parts = f.read().split("\n## ")
+        self.assertTrue(parts[1].startswith(core.VERSION + "\n"), f"add a '## {core.VERSION}' part at the top of CHANGELOG.md")
+        self.assertIn("\n- ", parts[1])
+
     def test_version_on_disk_notices_upgrades_and_removal(self):
         self.assertEqual(core.version_on_disk(self.make_app(version=core.VERSION)), core.VERSION)
         self.assertEqual(core.version_on_disk(self.make_app(version="99.0.0")), "99.0.0")
