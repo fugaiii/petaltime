@@ -3,6 +3,16 @@
 Every version, newest first. The part for each version is also shown at the top of its
 [release page](https://github.com/fugaiii/petaltime/releases).
 
+## 3.5.0
+
+- **The Firefox extension is now signed by Mozilla.** Regular Firefox keeps it after a restart, and you no longer have to
+  change anything in `about:config`.
+- **Add it with one click:** open the dashboard in Firefox, Zen, LibreWolf, Floorp or Waterfox, click **Get the extension** →
+  **Firefox type** → **Add to this browser**. From now on your browser also updates the extension by itself.
+- **Already have the extension?** It keeps working. To get the signed one, open http://127.0.0.1:7777/petaltime-firefox.xpi
+  in that browser once.
+- The signed extension needs Firefox 140 or newer (or a browser based on it).
+
 ## 3.4.0
 
 - **Only the browser extension you need (Linux):** Petaltime now asks whether you use a Firefox-type or a Chrome-type

@@ -149,6 +149,7 @@
   .ext a { color: inherit; }
   .ext code { font: inherit; color: var(--ink-2); overflow-wrap: anywhere; }
   .ext .copybtn { color: var(--ink); }
+  .ext .add { display: inline-block; padding: 12px 24px; font-size: 16px; text-decoration: none; background: var(--bar-soft); }
   .ext code + .copybtn { padding: 1px 12px; margin-left: 4px; }
   .ext .fail:empty { display: none; }
   .ext .row { justify-content: flex-end; }
@@ -371,9 +372,9 @@ if (!["time", "recent", "runs"].includes(cmdSort)) cmdSort = "time";
 const ext = $("ext"), HELP = "https://github.com/fugaiii/petaltime#add-the-browser-extension";
 const HERE = /Firefox\//.test(navigator.userAgent) ? "firefox" : "chromium";
 let extWatch = 0, extAsked = false, extDone = false;
-function postBrowser(browser) {
+function postBrowser(browser, files = true) {   // files: put the extension on the computer
   return fetch("/api/browser", { method: "POST", headers: { "X-Screentime": "1", "Content-Type": "application/json" },
-                                 body: JSON.stringify({ browser }) });
+                                 body: JSON.stringify({ browser, files }) });
 }
 function drawNotice(state) {   // under "Websites with sound", when no browser has the extension
   const box = $("extNotice"), [text, button] = state === "downloaded"
@@ -398,12 +399,12 @@ function openExt() {
 function extSteps(family, path) {
   const copy = text => `<code>${esc(text)}</code> <button class="copybtn" data-copy="${esc(text)}">Copy</button>`;
   const ua = navigator.userAgent, scheme = /Edg\//.test(ua) ? "edge" : /OPR\//.test(ua) ? "opera" : "chrome";
-  ext.innerHTML = (family === "firefox" ? `<h2>Zen, LibreWolf, Floorp, Waterfox, Firefox ESR or Developer Edition</h2><ol>
-      <li>Open ${copy("about:config")} in a new tab, search for ${copy("xpinstall.signatures.required")} and set it to <b>false</b>.</li>
-      <li>Open ${copy("about:addons")}, click the <b>gear</b>, then <b>Install Add-on From File</b>.</li>
-      <li>Choose this file: ${copy(path)}</li></ol>
-      <h2>Regular Firefox</h2><p>It only keeps the extension until you restart it: open ${copy("about:debugging#/runtime/this-firefox")},
-      click <b>Load Temporary Add-on</b> and choose the same file.</p>`
+  const add = `${location.origin}/petaltime-firefox.xpi`;
+  ext.innerHTML = (family === "firefox" ? `<h2>Firefox, Zen, LibreWolf, Floorp, Waterfox</h2>` + (HERE === "firefox"
+      ? `<p><a class="copybtn add" href="${add}">Add to this browser</a></p>
+         <p>Then click <b>Continue to Installation</b> and <b>Add</b>.</p>`
+      : `<ol><li>Open ${copy(add)} in that browser.</li><li>Click <b>Add</b>.</li></ol>`) +
+      `<p>Your browser will mention "browsing activity": the extension tells Petaltime which websites play sound. That stays on this computer.</p>`
     : `<h2>Chrome, Edge, Brave, Vivaldi, Opera, Chromium</h2><ol>
       <li>Open ${copy(scheme + "://extensions")} in a new tab.</li>
       <li>Turn on <b>Developer mode</b>.</li>
@@ -444,7 +445,7 @@ ext.addEventListener("click", async e => {
     return;
   }
   try {
-    const r = await postBrowser(btn.dataset.b), answer = await r.json();
+    const r = await postBrowser(btn.dataset.b, btn.dataset.b !== "firefox"), answer = await r.json();
     if (!r.ok) throw new Error(answer.error);
     extAsked = false;
     extSteps(btn.dataset.b, answer.paths[btn.dataset.b]);

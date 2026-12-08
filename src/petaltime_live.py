@@ -26,7 +26,7 @@ class Live:
         self.theme = None
         self.update = None           # {"version", ...} when there's a newer version
         self.picker = None           # colour picker: {"sel": index, "target": "main"|"accent", "rows": [...]}
-        self.ext = None              # browser extension menu: {"sel": 0|1, "steps": [...], "path", "spans": [...]}
+        self.ext = None              # browser extension menu: {"sel": 0|1, "steps": [...], "copy", "spans": [...]}
         self.ext_span = None         # (y, x_start, x_end) of its button
         self.message = ("", 0.0)
         self.sort = store.command_sort()
@@ -189,7 +189,8 @@ class Live:
             for i, text in enumerate(rows):
                 self.put(top + 1 + i, left + 2, text)
             found = "✓ it's in your browser · " if self.data.get("extension") == "ok" else ""
-            self.put(top + bh - 2, left + 2, cli.clip(found + "y copy the path · ← back · Esc close", cells), curses.A_DIM)
+            what = "address" if e["sel"] == 0 else "path"
+            self.put(top + bh - 2, left + 2, cli.clip(f"{found}y copy the {what} · ← back · Esc close", cells), curses.A_DIM)
             return
         bw, bh = 52, 8
         top, left = max(0, (h - bh) // 2), max(0, (w - bw) // 2)
@@ -210,7 +211,8 @@ class Live:
         except OSError as e:
             self.ext, self.message = None, (f"couldn't get the extension ready: {e}", time.monotonic() + 8)
             return
-        self.ext.update(sel=i, path=path, steps=cli.extension_steps(family, path))
+        self.ext.update(sel=i, copy=f"{cli.API}/{webext.XPI}" if family == "firefox" else path,
+                        steps=cli.extension_steps(family, path))
 
     def ext_key(self, key):
         e = self.ext
@@ -221,8 +223,8 @@ class Live:
                 e["steps"] = None
             elif key == ord("y"):
                 import core
-                ok = core.copy_to_clipboard(e["path"])
-                self.message = ("✓ copied the path" if ok else "couldn't copy: install wl-clipboard (Wayland) or xclip (X11)",
+                ok = core.copy_to_clipboard(e["copy"])
+                self.message = ("✓ copied" if ok else "couldn't copy: install wl-clipboard (Wayland) or xclip (X11)",
                                 time.monotonic() + 4)
         elif key in (curses.KEY_LEFT, curses.KEY_RIGHT, ord("h"), ord("l"), ord("\t")):
             e["sel"] = 1 - e["sel"]

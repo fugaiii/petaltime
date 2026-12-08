@@ -268,53 +268,34 @@ The extension tells Petaltime which **websites** are playing sound, so you see "
 It only talks to Petaltime on your own computer (127.0.0.1) and never sends anything anywhere else.
 Without it, browser sound is still counted, just under the browser's name.
 
-### Step 1: get the file
+### Firefox, Zen, LibreWolf, Floorp, Waterfox
 
-There are two extension files. Which one you need depends on your browser:
+1. **In that browser**, open **http://127.0.0.1:7777/petaltime-firefox.xpi** (Petaltime has to be running).
+   Or click your way there: on the dashboard, under "Websites with sound", **Get the extension** → **Firefox type** →
+   **Add to this browser**.
+2. Click **Add** (if it asks first, **Continue to Installation**).
 
-| Your browser | File you need |
-|---|---|
-| Firefox, Zen, LibreWolf, Floorp, Waterfox | **`petaltime-firefox.xpi`** |
-| Chrome, Brave, Edge, Vivaldi, Opera, Chromium | **`petaltime-chromium.zip`** |
+That's it. The extension is signed by Mozilla, so it stays after a restart, and your browser updates it by itself.
+It needs Firefox 140 or newer (or a browser based on it).
 
-**Where to find it:**
+> **"The developer says this extension collects: browsing activity"**: Mozilla requires this message, because the
+> extension tells Petaltime which websites are playing sound. It only tells Petaltime on your own computer
+> (127.0.0.1). Nothing is sent to the developer or anyone else.
 
-- **Linux:** type **`petaltime browser`** and choose your browser (if you did that while installing, it's already done).
-  For Firefox-type browsers it puts **`petaltime-firefox.xpi` in your Downloads folder**; for Chrome-type browsers it
-  shows the folder to use in step 2.
-- **Windows:** choose your browser on the dashboard (it asks the first time; later, right-click the tray icon →
-  **Get the browser extension**). It puts `petaltime-firefox.xpi` in your Downloads folder, or makes the folder for
-  Chrome-type browsers, and shows the steps.
-- **If you can't find it:** open the [Releases page](https://github.com/fugaiii/petaltime/releases/latest),
-  scroll down to **Assets**, and click the file to download it. It goes to your Downloads folder.
+**If that doesn't work,** add the file yourself: `petaltime browser firefox` (Linux) puts **`petaltime-firefox.xpi`** in your
+Downloads folder, or download it from the [Releases page](https://github.com/fugaiii/petaltime/releases/latest) (under
+**Assets**; right-click → **Save Link As…**). Then type **`about:addons`** in the address bar, click the **⚙ gear** →
+**Install Add-on From File…** and pick it. You can delete the file afterwards.
 
-> The extension isn't a folder or command you need to find inside Petaltime. It's a single file, and the steps
-> below tell your browser where it is.
+**Added it before version 3.5.0?** It keeps working. Do the two steps above once to get the signed one. If you changed
+`xpinstall.signatures.required` in `about:config` only for Petaltime, you can set it back to `true` after that.
 
-### Step 2: add it to your browser
-
-#### Zen, LibreWolf, Floorp, Firefox Developer Edition / Nightly / ESR
-
-These browsers let you install extensions that aren't from Mozilla's add-on store:
-
-1. Type **`about:config`** in the address bar and press Enter. Accept the warning. Search for
-   **`xpinstall.signatures.required`** and double-click it so it says **`false`**.
-2. Type **`about:addons`** in the address bar, click the **⚙ gear** → **Install Add-on From File…**.
-3. Go to your **Downloads** folder, pick **`petaltime-firefox.xpi`**, and click **Add**.
-4. Done. You can delete the `.xpi` file from Downloads now.
-
-#### Regular Firefox
-
-Regular Firefox only allows extensions signed by Mozilla, and this one isn't published there yet. You can load it until
-Firefox restarts: type **`about:debugging#/runtime/this-firefox`** in the address bar → **Load Temporary Add-on…** →
-pick `petaltime-firefox.xpi` from Downloads.
-
-#### Chrome, Brave, Edge, Vivaldi, Opera
+### Chrome, Brave, Edge, Vivaldi, Opera
 
 Chrome-type browsers need a **folder**, not a single file, and that folder must stay where it is afterwards:
 
 1. **Windows:** the dashboard shows the folder after you choose your browser, with a **Copy** button: paste it in step 4.
-   (Downloaded **`petaltime-chromium.zip`** yourself? Right-click it → **Extract All…** → to a folder you'll keep.)
+   (Downloaded **`petaltime-chromium.zip`** from the [Releases page](https://github.com/fugaiii/petaltime/releases/latest) yourself? Right-click it → **Extract All…** → to a folder you'll keep.)
    **Linux:** `petaltime browser` shows the folder, usually `~/.local/share/petaltime-app/dist/chromium`
    (installed with a package: `/usr/lib/petaltime/dist/chromium`).
    (In the file picker, press **Ctrl+H** to show hidden folders like `.local`, or **Ctrl+L** and paste the path.)
@@ -759,6 +740,8 @@ assets/       icon, screenshots, and scripts that make them from demo data
 ```
 
 - Run the tests: `make test`.
+- Changed the browser extension? Raise `version` in `extension/manifest.firefox.json` and run `extension/sign.sh`, which has
+  Mozilla sign it (needs your own Mozilla API keys), then commit `extension/petaltime-firefox.xpi`. A test checks this.
 - The icon is drawn in `assets/icon.svg` (and `assets/icon-small.svg`, a simpler one for browser tabs and the tray).
   After changing it, run `python3 assets/make_icons.py` (needs Playwright) to make all the icon files.
 - The screenshots are made from demo data. After changing how the dashboard or the terminal view looks, run

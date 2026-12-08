@@ -1,11 +1,18 @@
 {
   "manifest_version": 2,
   "name": "Petaltime: websites with sound",
-  "version": "0",
+  "version": "3.4.1",
   "description": "Tells your local Petaltime app which websites are playing sound. Talks only to 127.0.0.1 (your own computer).",
   "homepage_url": "https://github.com/fugaiii/petaltime",
   "icons": { "128": "icon.png" },
-  "browser_specific_settings": { "gecko": { "id": "screentime@fugaiii.github.io", "strict_min_version": "109.0" } },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "screentime@fugaiii.github.io",
+      "strict_min_version": "140.0",
+      "update_url": "https://fugaiii.github.io/petaltime/firefox-updates.json",
+      "data_collection_permissions": { "required": ["browsingActivity"] }
+    }
+  },
   "permissions": ["tabs", "alarms", "http://127.0.0.1:7777/*"],
   "background": { "scripts": ["background.js"], "persistent": true }
 }

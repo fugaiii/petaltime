@@ -18,11 +18,10 @@ $(IDLE)/petaltime-idle: $(IDLE)/petaltime-idle.c $(IDLE)/ext-idle-notify-v1-clie
 # Firefox-family (Firefox, Zen, LibreWolf, Floorp...) and Chromium-family (Chrome, Brave, Edge...)
 extensions: dist/petaltime-firefox.xpi dist/petaltime-chromium.zip
 
-dist/petaltime-firefox.xpi: extension/manifest.firefox.json extension/background.js extension/icon.png
-	@mkdir -p dist/firefox && rm -f dist/firefox/*
-	cp extension/background.js extension/icon.png dist/firefox/
-	sed 's/"version": "[^"]*"/"version": "$(VERSION)"/' extension/manifest.firefox.json > dist/firefox/manifest.json
-	cd dist/firefox && zip -q -X -FS ../petaltime-firefox.xpi manifest.json background.js icon.png
+# (signed by Mozilla, see extension/sign.sh: never repack it)
+dist/petaltime-firefox.xpi: extension/petaltime-firefox.xpi
+	@mkdir -p dist
+	cp $< $@
 
 dist/petaltime-chromium.zip: extension/manifest.chromium.json extension/background.js extension/icon.png
 	@mkdir -p dist/chromium && rm -f dist/chromium/*

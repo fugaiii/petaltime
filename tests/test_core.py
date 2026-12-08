@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 import urllib.request
+import zipfile
 from unittest import mock
 
 TMP = tempfile.mkdtemp(prefix="petaltime-test-")
@@ -53,11 +54,20 @@ class ExtensionTests(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def test_files(self):
-        for family in ("firefox", "chromium"):
-            files = webext.files(family)
-            self.assertEqual(set(files), {"manifest.json", "background.js", "icon.png"})
-            self.assertEqual(json.loads(files["manifest.json"])["version"], core.VERSION)
+    def test_signed_firefox_extension_is_up_to_date(self):
+        """Changed the extension? Raise its version and run extension/sign.sh, or Firefox people keep the old one."""
+        with zipfile.ZipFile(webext.signed_xpi()) as z, \
+                open(os.path.join(webext.source_dir(), "manifest.firefox.json"), encoding="utf-8") as manifest:
+            self.assertIn("META-INF/mozilla.rsa", z.namelist())
+            self.assertEqual(json.loads(z.read("manifest.json")), json.load(manifest))
+            for name in ("background.js", "icon.png"):
+                with open(os.path.join(webext.source_dir(), name), "rb") as f:   # (git on Windows changes line endings)
+                    self.assertEqual(z.read(name).replace(b"\r\n", b"\n"), f.read().replace(b"\r\n", b"\n"), name)
+
+    def test_chromium_files(self):
+        files = webext.chromium_files()
+        self.assertEqual(set(files), {"manifest.json", "background.js", "icon.png"})
+        self.assertEqual(json.loads(files["manifest.json"])["version"], core.VERSION)
 
     def test_firefox(self):
         self.assertEqual(webext.find(), "missing")
@@ -755,6 +765,12 @@ class ServerTests(unittest.TestCase):
         finally:
             store.save_theme(before["primary"], None if before["auto"] else before["secondary"])
 
+    def test_firefox_extension_is_served_for_adding(self):
+        with urllib.request.urlopen("http://127.0.0.1:47778/petaltime-firefox.xpi", timeout=5) as r, \
+                open(webext.signed_xpi(), "rb") as f:
+            self.assertEqual(r.headers["Content-Type"], "application/x-xpinstall")
+            self.assertEqual(r.read(), f.read())
+
     def test_browser_menu(self):
         def summary():
             return json.loads(self.req("/api/summary")[1])
@@ -779,6 +795,7 @@ class ServerTests(unittest.TestCase):
                 self.assertTrue(summary()["ask_browser"])
                 self.assertEqual(json.loads(choose(b'{"browser":"firefox"}')[1]), {"paths": {"firefox": "folder"}})
                 self.assertFalse(summary()["ask_browser"])
+                self.assertEqual(json.loads(choose(b'{"browser":"firefox","files":false}')[1]), {"paths": {}})
             for picked, choice in (("none", "firefox"), ("chromium", "both"), ("none", "both")):
                 choose(json.dumps({"browser": picked}).encode())
                 self.assertEqual(store.browser_choice(), choice)

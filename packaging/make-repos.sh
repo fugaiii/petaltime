@@ -20,6 +20,22 @@ cp "${PUBLIC_GPG_KEY:-$here/keys/petaltime.asc}" "$site/petaltime.asc"
 cp "${PUBLIC_APK_KEY:-$here/keys/petaltime.rsa.pub}" "$site/petaltime.rsa.pub"
 gpg --dearmor < "$site/petaltime.asc" > "$site/petaltime.gpg"
 
+# The Firefox extension, and the list Firefox checks for newer versions of it ("update_url" in its manifest)
+xpi=$here/../extension/petaltime-firefox.xpi
+cp "$xpi" "$site/"
+python3 - "$xpi" > "$site/firefox-updates.json" <<'EOF'
+import hashlib, json, sys, zipfile
+manifest = json.loads(zipfile.ZipFile(sys.argv[1]).read("manifest.json"))
+gecko = manifest["browser_specific_settings"]["gecko"]
+with open(sys.argv[1], "rb") as f:
+    digest = hashlib.sha256(f.read()).hexdigest()
+print(json.dumps({"addons": {gecko["id"]: {"updates": [{
+    "version": manifest["version"],
+    "update_link": "https://fugaiii.github.io/petaltime/petaltime-firefox.xpi",
+    "update_hash": "sha256:" + digest,
+    "applications": {"gecko": {"strict_min_version": gecko["strict_min_version"]}}}]}}}, indent=2))
+EOF
+
 # apt (Debian, Ubuntu, Mint, Pop!_OS...)
 if have '*.deb'; then
 mkdir -p "$site/deb/pool"

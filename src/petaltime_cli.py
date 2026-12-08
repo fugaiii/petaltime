@@ -528,12 +528,11 @@ def extension_steps(family, path):
         return ["Chrome, Chromium, Brave, Edge, Vivaldi, Opera:",
                 "  1. Open chrome://extensions and turn on Developer mode.",
                 "  2. Click Load unpacked and choose this folder (keep it there):", f"     {path}"]
-    return ["Zen, LibreWolf, Floorp, Waterfox, Firefox ESR or Developer Edition:",
-            "  1. In about:config, set xpinstall.signatures.required to false.",
-            "  2. In about:addons, click the gear, then Install Add-on From File:", f"     {path}",
-            "Regular Firefox (until you restart it):",
-            "  In about:debugging#/runtime/this-firefox, click Load Temporary Add-on",
-            "  and choose the same file."]
+    return ["Firefox, Zen, LibreWolf, Floorp, Waterfox:",
+            "  1. Open this address in that browser:", f"     {API}/{webext.XPI}",
+            "  2. Click Add.",
+            "If that doesn't work: in about:addons, click the gear, then",
+            "  Install Add-on From File, and choose:", f"     {path}"]
 
 
 def browser(args):

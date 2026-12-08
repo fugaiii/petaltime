@@ -6,7 +6,6 @@ import os
 import shutil
 import subprocess
 import uuid
-import zipfile
 
 import store
 
@@ -86,17 +85,26 @@ def downloads_dir():
     return path if path and path.rstrip("/") != HOME else os.path.join(HOME, "Downloads")
 
 
-def files(family):
-    """{file name: contents} of the extension for "firefox" or "chromium" (the Makefile does the same for releases)."""
+def source_dir():
     import core
     folder = core.resource("extension")          # (inside the Windows .exe)
-    if not os.path.isdir(folder):
-        folder = os.path.join(core.APP_DIR, "extension")
+    return folder if os.path.isdir(folder) else os.path.join(core.APP_DIR, "extension")
+
+
+def signed_xpi():
+    """The Firefox extension, signed by Mozilla (extension/sign.sh). It must stay exactly as it is."""
+    path = os.path.join(source_dir(), XPI)
+    return path if os.path.exists(path) else os.path.join(dist_dir(), XPI)   # (dist: a package install)
+
+
+def chromium_files():
+    """{file name: contents} of the extension for Chrome-type browsers (the Makefile does the same for releases)."""
+    import core
     out = {}
-    for name in (f"manifest.{family}.json", "background.js", "icon.png"):
-        with open(os.path.join(folder, name), "rb") as f:
+    for name in ("manifest.chromium.json", "background.js", "icon.png"):
+        with open(os.path.join(source_dir(), name), "rb") as f:
             out[name] = f.read()
-    manifest = json.loads(out.pop(f"manifest.{family}.json"))
+    manifest = json.loads(out.pop("manifest.chromium.json"))
     manifest["version"] = core.VERSION
     return {"manifest.json": json.dumps(manifest, indent=2).encode(), **out}
 
@@ -112,21 +120,18 @@ def chromium_dir():
 
 
 def build(choice):
-    """Packs the chosen extensions (a package install already has them ready)."""
+    """Gets the chosen extensions ready in dist_dir() (a package install already has them there)."""
     import core
     if core.packaged():
         return
-    for family in store.BROWSER_CHOICES[choice]:
-        if family == "chromium":
-            os.makedirs(chromium_dir(), exist_ok=True)
-            for name, data in files(family).items():
-                with open(os.path.join(chromium_dir(), name), "wb") as f:
-                    f.write(data)
-        else:
-            os.makedirs(dist_dir(), exist_ok=True)
-            with zipfile.ZipFile(os.path.join(dist_dir(), XPI), "w") as z:
-                for name, data in files(family).items():   # (no dates: the same version is always the same file)
-                    z.writestr(zipfile.ZipInfo(name), data, zipfile.ZIP_DEFLATED)
+    if "firefox" in store.BROWSER_CHOICES[choice]:
+        os.makedirs(dist_dir(), exist_ok=True)
+        shutil.copyfile(signed_xpi(), os.path.join(dist_dir(), XPI))
+    if "chromium" in store.BROWSER_CHOICES[choice]:
+        os.makedirs(chromium_dir(), exist_ok=True)
+        for name, data in chromium_files().items():
+            with open(os.path.join(chromium_dir(), name), "wb") as f:
+                f.write(data)
 
 
 def prepare(choice):

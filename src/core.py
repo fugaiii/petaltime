@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlparse
 import store
 import webext
 
-VERSION = "3.4.0"
+VERSION = "3.5.0"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 LATEST_URL = "https://github.com/fugaiii/petaltime/releases/latest"   # always the newest release
 PORT = 7777
@@ -823,6 +823,12 @@ def make_handler(tracker):
                         self._send(200, f.read(), "image/png")
                 except FileNotFoundError:
                     self._send(404, {"error": "not found"})
+            elif url.path == "/" + webext.XPI:   # Firefox-type browsers offer to add it when you open this
+                try:
+                    with open(webext.signed_xpi(), "rb") as f:
+                        self._send(200, f.read(), "application/x-xpinstall")
+                except FileNotFoundError:
+                    self._send(404, {"error": "not found"})
             elif url.path == "/api/theme":
                 self._send(200, store.load_theme())
             elif url.path == "/api/status":
@@ -888,13 +894,14 @@ def make_handler(tracker):
                 self._send(200, theme)
             elif url.path == "/api/browser":
                 try:
-                    choice = json.loads(body)["browser"]
+                    data = json.loads(body)
+                    choice, files = data["browser"], data.get("files", True)   # files: false = just remember it
                     if choice not in store.BROWSER_CHOICES:
                         raise ValueError
                 except (ValueError, KeyError, TypeError):
                     return self._send(400, {"error": "bad browser"})
                 try:
-                    paths = tracker.platform.give_extensions(choice)
+                    paths = tracker.platform.give_extensions(choice) if files else {}
                 except OSError as e:
                     log("could not save the browser extension:", e)
                     return self._send(500, {"error": str(e)})

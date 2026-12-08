@@ -27,7 +27,7 @@ jobs:
           node --check linux/gnome-extension-legacy/extension.js
           node --check --input-type=module < linux/gnome-extension/extension.js
       - name: Shell scripts
-        run: shellcheck -S warning install.sh uninstall.sh linux/shell/hook.bash tests/hooks_test.sh packaging/*.sh packaging/scripts/*.sh
+        run: shellcheck -S warning install.sh uninstall.sh linux/shell/hook.bash tests/hooks_test.sh packaging/*.sh packaging/scripts/*.sh extension/sign.sh
 
   desktops:
     name: Linux desktops (X11, Sway) and shell hooks
