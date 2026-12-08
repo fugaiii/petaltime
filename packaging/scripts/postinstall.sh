@@ -14,4 +14,5 @@ if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
 fi
 echo "Petaltime is installed. It starts by itself when you log in."
 echo "To see your screen time: open http://127.0.0.1:7777 or type  petaltime  in a terminal."
+echo "To get the extension for your browser (websites with sound), type  petaltime browser"
 exit 0

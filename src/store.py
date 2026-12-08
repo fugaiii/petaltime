@@ -61,6 +61,7 @@ RANGES = ("today", "yesterday", "week", "last-week", "month", "last-month")
 TITLES = {"today": "Today", "yesterday": "Yesterday", "week": "This week", "last-week": "Last week",
           "month": "This month", "last-month": "Last month"}
 SINGLE_DAY = ("today", "yesterday")
+SHORT_BREAK = 30      # breaks up to this long (switching windows, the desktop, a panel...) still count in the total
 MIN_APP_SECONDS = 15   # apps and sites used for less than this in a period aren't listed (still in the total)
 
 
@@ -99,10 +100,11 @@ def retention_cutoff(now=None):
     return range_bounds("last-month", now)[0]
 
 
-def merge(spans):
+def merge(spans, join=0):
+    """Overlapping spans become one; so do spans at most `join` seconds apart."""
     out = []
     for a, b in sorted(spans):
-        if out and a <= out[-1][1]:
+        if out and a <= out[-1][1] + join:
             out[-1][1] = max(out[-1][1], b)
         else:
             out.append([a, b])
@@ -167,19 +169,21 @@ def summarize(db, name, top_commands=None, extra_intervals=(), extra_commands=()
     start, end, now = range_bounds(name)
     s, e = start.timestamp(), min(end, now).timestamp()
     rows = db.execute(
-        "SELECT kind, name, start, end FROM intervals WHERE end > ? AND start < ?", (s, e)
+        "SELECT kind, name, start, end FROM intervals WHERE end > ? AND start < ?",
+        (s - SHORT_BREAK, e + SHORT_BREAK)   # (a little more, for short breaks around midnight)
     ).fetchall()
 
     everything, per = [], {}
     for kind, nm, a, b in list(rows) + list(extra_intervals):
+        if b > a:
+            everything.append((a, b))
         a, b = max(a, s), min(b, e)
         if b <= a:
             continue
-        everything.append((a, b))
         group = "sites" if kind == "web" else "apps"
         per.setdefault((group, nm), []).append((a, b))
 
-    merged_all = merge(everything)
+    merged_all = merge(everything, SHORT_BREAK)
     total = overlap(merged_all, s, e)
 
     def ranked(group, minimum):
@@ -302,6 +306,15 @@ def load_settings():
 
 def save_setting(key, value):
     write_json(SETTINGS_PATH, {**load_settings(), key: value})
+
+
+BROWSER_CHOICES = {"firefox": ("firefox",), "chromium": ("chromium",), "both": ("firefox", "chromium"), "none": ()}
+
+
+def browser_choice():
+    """Which browser extension this person wants (a key of BROWSER_CHOICES); None if they haven't said."""
+    value = load_settings().get("browser")
+    return value if isinstance(value, str) and value in BROWSER_CHOICES else None
 
 
 # ---------------------------------------------------------------- colour theme

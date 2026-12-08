@@ -32,16 +32,21 @@
   /* The top menu stays on screen while you scroll: frosted glass with a little grain. */
   header { position: sticky; top: 10px; z-index: 20; isolation: isolate;
            display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-           margin-bottom: var(--gap); padding: 10px 12px 10px 20px; border-radius: 26px;
+           margin-bottom: var(--gap); padding: 10px 12px; border-radius: 26px;
            background: var(--glass); border: 1px solid var(--border); box-shadow: var(--shadow);
            backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5); }
   header::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
            opacity: .14; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 1.2 -.1'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
   h1 { font-size: 23px; margin: 0; font-weight: 650; }
+  h1 a { display: flex; align-items: center; height: 46px; padding: 0 20px; border: 1px solid var(--border); border-radius: 999px;
+         background: color-mix(in srgb, var(--surface) 50%, transparent); color: inherit; text-decoration: none; transition: background .15s; }
+  h1 a:hover { background: var(--bar-soft); }
   .right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .tabs { display: inline-flex; background: color-mix(in srgb, var(--surface) 50%, transparent); border: 1px solid var(--border); border-radius: 999px; padding: 4px; }
-  .tabs button { border: 0; background: none; color: var(--ink-2); font: inherit; padding: 6px 15px; border-radius: 999px; cursor: pointer; }
-  .tabs button[aria-pressed="true"] { background: var(--bar-soft); color: var(--ink); font-weight: 600; }
+  .tabs button { border: 0; background: none; color: var(--ink-2); font: inherit; padding: 6px 15px; border-radius: 999px; cursor: pointer;
+                 transition: background .15s, color .15s, box-shadow .15s; }
+  .tabs button:hover { background: color-mix(in srgb, var(--surface) 50%, transparent); color: var(--ink); box-shadow: inset 0 0 0 1px var(--border); }
+  .tabs button[aria-pressed="true"] { background: var(--bar-soft); color: var(--ink); font-weight: 600; box-shadow: none; }
   @media (max-width: 600px) { .tabs { flex-wrap: wrap; border-radius: 22px; } .right { flex-wrap: nowrap; } }
   .card { background: var(--surface); border: 6px solid var(--outline); border-radius: 16px; padding: 16px 20px; }
   .hero { display: flex; flex-wrap: wrap; gap: 28px; align-items: baseline; margin-bottom: 16px; }
@@ -97,7 +102,7 @@
            padding: 5px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
   .reset:hover { border-color: var(--bad); }
   [hidden] { display: none !important; }
-  .colors-btn { width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--border); cursor: pointer; padding: 0;
+  .colors-btn { flex: none; width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--border); cursor: pointer; padding: 0;
                 background: linear-gradient(135deg, var(--c1) 50%, var(--c2) 50%); box-shadow: inset 0 0 0 3px var(--glass); }
   .popover { position: fixed; z-index: 30; top: 84px; right: 18px; width: min(360px, calc(100vw - 36px));
              padding: 18px 20px; border-radius: 22px; background: var(--glass); border: 1px solid var(--border);
@@ -120,6 +125,43 @@
   .update button { margin-left: 6px; border: 2px solid var(--outline); background: var(--surface); color: inherit;
                    font: inherit; font-size: 14px; padding: 3px 12px; border-radius: 999px; cursor: pointer; }
   .update button:hover { filter: brightness(1.05); }
+
+  /* The browser extension: a notice under "Websites with sound", and a frosted menu over the dimmed page. */
+  .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 14px; padding: 12px 16px;
+            border: 1px solid var(--border); border-radius: 14px; background: var(--bar-soft); }
+  .notice span { flex: 1 1 240px; }
+  .notice .copybtn { background: var(--surface); color: var(--ink); }
+  .notice .copybtn:hover { filter: brightness(1.05); }
+  .ext { width: min(680px, calc(100vw - 28px)); padding: 24px 26px; border-radius: 26px; color: var(--ink);
+         background: color-mix(in srgb, var(--surface) 84%, transparent); border: 1px solid var(--border); box-shadow: var(--shadow);
+         overscroll-behavior: contain; }
+  .ext::backdrop { background: rgba(0,0,0,.42); }
+  /* The page itself is blurred, once, and stands still meanwhile. (backdrop-filter blurs it again for every
+     mouse movement: 10 instead of 60 frames a second in browsers without graphics acceleration.) */
+  .menu main { filter: blur(6px); }
+  .menu header { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .ext[open], .ext[open]::backdrop { animation: appear .15s ease; }
+  @keyframes appear { from { opacity: 0; } }
+  .ext h2 { margin: 0 0 8px; }
+  .ext p { margin: 0 0 16px; }
+  .ext ol { margin: 0 0 16px; padding-left: 26px; }
+  .ext li { margin-bottom: 6px; }
+  .ext a { color: inherit; }
+  .ext code { font: inherit; color: var(--ink-2); overflow-wrap: anywhere; }
+  .ext .copybtn { color: var(--ink); }
+  .ext code + .copybtn { padding: 1px 12px; margin-left: 4px; }
+  .ext .fail:empty { display: none; }
+  .ext .row { justify-content: flex-end; }
+  .ext .row [role=status] { margin-right: auto; }
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+  .choices button { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px; text-align: left; font: inherit; color: var(--ink);
+                    border: 1px solid var(--border); border-radius: 18px; cursor: pointer; transition: background .15s;
+                    background: color-mix(in srgb, var(--surface) 50%, transparent); }
+  .choices button:hover { background: var(--bar-soft); }
+  .choices b { font-size: 18px; }
+  .choices span { color: var(--ink-2); font-size: 15px; }
+  .choices em { font-style: normal; font-size: 14px; }
+  @media (max-width: 520px) { .choices { grid-template-columns: 1fr; } }
 
   /* Copying a command: one frame glides to the chosen line; its huge shadow dims everything else. */
   .picker { position: absolute; left: 0; top: 0; z-index: 40; will-change: transform; pointer-events: none; border-radius: 12px; opacity: 0;
@@ -144,13 +186,13 @@
   /* Things fade in the first time you scroll to them. */
   .reveal { opacity: 0; transform: translateY(10px); }
   .reveal.shown { opacity: 1; transform: none; transition: opacity .25s ease, transform .25s cubic-bezier(.2,.7,.3,1); transition-delay: var(--wait, 0ms); }
-  @media (prefers-reduced-motion: reduce) { .picker, .picker span, .glow, .tip { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .ext[open], .ext[open]::backdrop { animation: none; } .picker, .picker span, .glow, .tip { transition: none !important; } }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>Petaltime</h1>
+    <h1><a href="https://github.com/fugaiii/petaltime" target="_blank" rel="noopener" title="Petaltime on GitHub">Petaltime</a></h1>
     <div class="right">
     <div class="tabs" role="group" aria-label="Time range">
       <button data-r="today">Today</button>
@@ -193,7 +235,7 @@
 
   <div class="grid2">
     <section class="card"><h2>Apps</h2><ul class="rank" id="apps"></ul></section>
-    <section class="card"><h2>Websites with sound</h2><ul class="rank" id="sites"></ul></section>
+    <section class="card"><h2>Websites with sound</h2><div class="notice" id="extNotice" hidden><span></span><button class="copybtn"></button></div><ul class="rank" id="sites"></ul></section>
   </div>
 
   <section class="card cmds" id="cmdsCard"><div class="cmdhead"><h2>Top commands</h2>
@@ -204,6 +246,7 @@
   <footer><span>Counts focused apps (until 5 min without input), anything playing sound, Zoom meetings, and always-on apps from your apps.conf while you're here. Overlaps are counted once in the total. Apps and sites used under 15 s aren't listed. Keeps this month and last month. Refreshes every minute.</span>
     <button class="reset" id="reset">Reset</button></footer>
 </main>
+<dialog class="ext" id="ext" aria-label="Browser extension"></dialog>
 <div class="tip" id="tip"></div>
 <div class="picker" id="picker" hidden><span role="status"></span></div>
 
@@ -324,6 +367,96 @@ let cmdSort = "time";   // order of the commands, remembered by this browser
 try { cmdSort = localStorage.getItem("cmdSort") || "time"; } catch (e) {}
 if (!["time", "recent", "runs"].includes(cmdSort)) cmdSort = "time";
 
+// ---- browser extension: which one, and how to add it
+const ext = $("ext"), HELP = "https://github.com/fugaiii/petaltime#add-the-browser-extension";
+const HERE = /Firefox\//.test(navigator.userAgent) ? "firefox" : "chromium";
+let extWatch = 0, extAsked = false, extDone = false;
+function postBrowser(browser) {
+  return fetch("/api/browser", { method: "POST", headers: { "X-Screentime": "1", "Content-Type": "application/json" },
+                                 body: JSON.stringify({ browser }) });
+}
+function drawNotice(state) {   // under "Websites with sound", when no browser has the extension
+  const box = $("extNotice"), [text, button] = state === "downloaded"
+    ? ["The browser extension is downloaded, but not added to a browser yet.", "Show me how"]
+    : ["No browser extension found. Without it, sound is listed under your browser's name, not by website.", "Get the extension"];
+  box.hidden = state === "ok" || !state;
+  box.querySelector("span").textContent = text;
+  box.querySelector("button").textContent = button;
+}
+function openExt() {
+  clearInterval(extWatch);
+  const choice = (key, title, names) => `<button data-b="${key}"><b>${title}</b><span>${names}</span>` +
+    (key === HERE ? "<em>You're using this type now</em>" : "") + "</button>";
+  ext.innerHTML = `<h2>Which browser do you use?</h2>
+    <p>With a small extension, Petaltime lists sound by website (youtube.com instead of just your browser's name). It only talks to your own computer.</p>
+    <div class="choices">${choice("firefox", "Firefox type", "Firefox, Zen, LibreWolf, Floorp, Waterfox")}${choice("chromium", "Chrome type", "Chrome, Edge, Brave, Vivaldi, Opera, Chromium")}</div>
+    <p class="fail" role="alert"></p><div class="row"><button class="copybtn" data-close>Not now</button></div>`;
+  if (!ext.open) ext.showModal();
+  document.body.classList.add("menu");
+  document.body.classList.remove("lit");
+}
+function extSteps(family, path) {
+  const copy = text => `<code>${esc(text)}</code> <button class="copybtn" data-copy="${esc(text)}">Copy</button>`;
+  const ua = navigator.userAgent, scheme = /Edg\//.test(ua) ? "edge" : /OPR\//.test(ua) ? "opera" : "chrome";
+  ext.innerHTML = (family === "firefox" ? `<h2>Zen, LibreWolf, Floorp, Waterfox, Firefox ESR or Developer Edition</h2><ol>
+      <li>Open ${copy("about:config")} in a new tab, search for ${copy("xpinstall.signatures.required")} and set it to <b>false</b>.</li>
+      <li>Open ${copy("about:addons")}, click the <b>gear</b>, then <b>Install Add-on From File</b>.</li>
+      <li>Choose this file: ${copy(path)}</li></ol>
+      <h2>Regular Firefox</h2><p>It only keeps the extension until you restart it: open ${copy("about:debugging#/runtime/this-firefox")},
+      click <b>Load Temporary Add-on</b> and choose the same file.</p>`
+    : `<h2>Chrome, Edge, Brave, Vivaldi, Opera, Chromium</h2><ol>
+      <li>Open ${copy(scheme + "://extensions")} in a new tab.</li>
+      <li>Turn on <b>Developer mode</b>.</li>
+      <li>Click <b>Load unpacked</b> and choose this folder: ${copy(path)}</li></ol><p>Keep that folder where it is: the browser loads the extension from it.</p>`) +
+    `<p><a href="${HELP}" target="_blank" rel="noopener">More help</a></p>
+    <div class="row"><span role="status">Waiting for the extension…</span><button class="copybtn" data-back>Back</button><button class="copybtn" data-close>Done</button></div>`;
+  clearInterval(extWatch);
+  extWatch = setInterval(async () => {   // says so as soon as the extension reports in
+    try {
+      const seen = (await (await fetch("/api/status")).json()).browser_extension_seen_secs_ago[family];
+      const status = ext.querySelector("[role=status]");
+      if (seen < 15 && status) { status.textContent = "✓ It's working!"; clearInterval(extWatch); load(); }
+    } catch (e) {}
+  }, 2000);
+}
+$("extNotice").querySelector("button").addEventListener("click", openExt);
+ext.addEventListener("close", async () => {
+  document.body.classList.remove("menu");
+  clearInterval(extWatch);
+  const asked = extAsked;
+  extAsked = false; extDone = true;
+  if (asked) await postBrowser("none").catch(() => {});   // closed without choosing: don't open by itself again
+  load();
+});
+ext.addEventListener("click", async e => {
+  if (e.target === ext) {   // a click next to the menu closes it
+    const r = ext.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) ext.close();
+    return;
+  }
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  if ("close" in btn.dataset) return ext.close();
+  if ("back" in btn.dataset) return openExt();
+  if (btn.dataset.copy) {
+    try { await navigator.clipboard.writeText(btn.dataset.copy); btn.textContent = "Copied!"; }
+    catch (err) { btn.textContent = "Couldn't copy"; }
+    return;
+  }
+  try {
+    const r = await postBrowser(btn.dataset.b), answer = await r.json();
+    if (!r.ok) throw new Error(answer.error);
+    extAsked = false;
+    extSteps(btn.dataset.b, answer.paths[btn.dataset.b]);
+  } catch (err) {
+    ext.querySelector("[role=alert]").textContent = "That didn't work: " + err.message;
+  }
+});
+if (new URLSearchParams(location.search).has("browser")) {   // (from the Windows tray menu)
+  history.replaceState(null, "", location.pathname + location.hash);
+  openExt();
+}
+
 let loadTicket = 0;
 async function load() {
   document.querySelectorAll(".tabs button[data-r]").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === range));
@@ -375,9 +508,11 @@ async function load() {
   }
   $("tcmd").textContent = fmt(d.commands.total);
   $("ncmd").textContent = d.commands.count;
+  drawNotice(d.extension);
+  if (d.ask_browser && !ext.open && !extDone) { extAsked = true; openExt(); }   // (Windows, the first time)
   drawChart(d);
   drawRank($("apps"), d.apps, "Nothing tracked yet.");
-  drawRank($("sites"), d.sites, "No websites with sound yet. Is the browser extension installed?");
+  drawRank($("sites"), d.sites, "No websites with sound yet.");
   drawCmds(d.commands);
   revealNew();
 }
@@ -423,26 +558,35 @@ function revealAll() {
 if (!calm.matches) document.querySelectorAll(".card, footer").forEach(hideUntilSeen);
 
 // ---- smooth scrolling with a mouse wheel (touchpads are smooth already and left alone)
-let goal = null, lastFrame = 0, ease = 55;   // ease: smaller = quicker
+// Like a soft spring: it speeds up and slows down gently, and another turn of the wheel carries on at the current speed.
+let goal = null, place = 0, speed = 0, lastFrame = 0, pull = 24;   // pull: bigger = quicker
 function glide(now) {
   if (goal === null) return;
-  const dt = Math.max(0, Math.min(now - lastFrame, 50)), left = goal - scrollY;
+  const dt = lastFrame ? Math.max(0, Math.min(now - lastFrame, 50)) / 1000 : 1 / 60;
   lastFrame = now;
-  if (Math.abs(left) < 1) { scrollTo({ top: goal, behavior: "instant" }); goal = null; return; }
-  const step = left * (1 - Math.exp(-dt / ease));
-  const before = scrollY;
-  scrollTo({ top: before + (Math.abs(step) < 1 ? Math.sign(left) : step), behavior: "instant" });
-  if (scrollY === before && dt > 0) { goal = null; return; }   // (reached the end of the page)
-  requestAnimationFrame(glide);
+  if (Math.abs(scrollY - place) > 2) { goal = null; return; }        // something else scrolled the page
+  const off = place - goal, push = (speed + pull * off) * dt, fade = Math.exp(-pull * dt);
+  place = goal + (off + push) * fade;
+  speed = (speed - pull * push) * fade;
+  const end = Math.max(0, document.documentElement.scrollHeight - innerHeight);
+  if (place < 0 || place > end) { place = place < 0 ? 0 : end; speed = 0; }   // turned around right at the edge
+  const done = Math.abs(place - goal) < .5 && Math.abs(speed) < 20;
+  if (done) place = goal;
+  scrollTo({ top: place, behavior: "instant" });
+  if (done) goal = null; else requestAnimationFrame(glide);
 }
 function glideTo(y, quick) {
-  ease = quick ? 25 : 55;
+  pull = quick ? 50 : 24;
   const start = goal === null;
   goal = Math.max(0, Math.min(Math.round(y), document.documentElement.scrollHeight - innerHeight));
   if (calm.matches) { scrollTo({ top: goal, behavior: "instant" }); goal = null; return; }
-  if (start) { lastFrame = performance.now(); requestAnimationFrame(glide); }
+  if (start) { place = scrollY; speed = lastFrame = 0; requestAnimationFrame(glide); }
 }
 addEventListener("wheel", e => {
+  if (ext.open) {   // the page behind the menu stands still (in a tiny window, the menu itself scrolls)
+    if (!e.ctrlKey && e.cancelable && ext.scrollHeight <= ext.clientHeight) e.preventDefault();
+    return;
+  }
   const lines = e.deltaMode === 1, pages = e.deltaMode === 2;
   if (e.ctrlKey || e.shiftKey || e.deltaX || calm.matches || !e.cancelable) return;
   if (!lines && !pages && Math.abs(e.deltaY) < 50) { goal = null; return; }
@@ -472,7 +616,7 @@ function light() {
 }
 function queueLight() { if (!lightQueued) { lightQueued = true; requestAnimationFrame(light); } }
 addEventListener("pointermove", e => {
-  if (e.pointerType !== "mouse") return;
+  if (e.pointerType !== "mouse" || ext.open) return;
   mouse = [e.clientX, e.clientY]; document.body.classList.add("lit"); queueLight();
 }, { passive: true });
 addEventListener("scroll", queueLight, { passive: true });

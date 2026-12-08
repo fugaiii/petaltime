@@ -25,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import core  # noqa: E402
 import store  # noqa: E402
+import webext  # noqa: E402
 from core import log  # noqa: E402
 
 try:
@@ -286,6 +287,12 @@ class LinuxPlatform(core.Platform):
         streams = [s for s in self.audio.streams() if s[0] is not None and not (skip and skip(s[1]))]
         loud = self.audio.loud([s[0] for s in streams])
         return [(index, ids, pid, index in loud) for index, ids, pid in streams]
+
+    def find_extension(self):
+        return webext.find()
+
+    def give_extensions(self, choice):
+        return webext.prepare(choice)
 
     def describe(self):
         return {"focus": self.focus_backend, "idle": self.idle_backend, "sound": self.audio.kind,
@@ -822,6 +829,51 @@ def setup_updates(tracker, notifier):
 SETUP_MARKER = os.path.join(store.CONFIG_DIR, ".setup-version")
 
 
+# Terminals and how each one is told to run a command, the system's own choice first.
+TERMINALS = [("xdg-terminal-exec",), ("x-terminal-emulator", "-e"), ("konsole", "-e"), ("ptyxis", "--"), ("kgx", "--"),
+             ("gnome-terminal", "--"), ("xfce4-terminal", "-x"), ("mate-terminal", "-x"), ("qterminal", "-e"),
+             ("foot",), ("kitty",), ("alacritty", "-e"), ("ghostty", "-e"), ("wezterm", "start", "--"),
+             ("tilix", "-e"), ("terminator", "-x"), ("lxterminal", "-e"), ("deepin-terminal", "-e"),
+             ("urxvt", "-e"), ("st", "-e"), ("xterm", "-e")]
+
+
+def has_screen():
+    """Can a window be opened yet? (At login, the tracker can start before the desktop does.)"""
+    if has("systemd-run"):
+        try:
+            env = subprocess.run(["systemctl", "--user", "show-environment"], text=True, capture_output=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return any(line.startswith(("DISPLAY=", "WAYLAND_DISPLAY=")) for line in env.splitlines())
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def ask_browser_in_window():
+    """Opens a terminal window that asks which browser extension to get. Software centres have no
+    terminal to ask in, and package managers shouldn't stop for questions."""
+    terminal = next((t for t in TERMINALS if has(t[0])), None)
+    if not terminal:
+        return log("no terminal found to ask about the browser extension in")
+    cmd = [*terminal, sys.executable, os.path.join(HERE, "petaltime_cli.py"), "browser", "--window"]
+    if has("systemd-run"):   # (outside this service, so restarting the tracker doesn't close it)
+        cmd = ["systemd-run", "--user", "--collect", "--quiet", *cmd]
+    try:
+        subprocess.Popen(cmd, start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        log("could not open a terminal:", e)
+
+
+def ask_browser_when_ready(tries=60):
+    """Waits for the desktop (up to 5 minutes), then asks, unless they've already chosen."""
+    for _ in range(tries):
+        if store.browser_choice():
+            return
+        if has_screen():
+            return ask_browser_in_window()
+        time.sleep(5)
+
+
 def setup_if_needed(notifier):
     """A package can't set anything up in people's home folders, so the tracker does it the first
     time it runs for someone (and again after an upgrade): install.sh, which for a package only
@@ -850,7 +902,9 @@ def setup_if_needed(notifier):
         if ok and not done:
             GLib.idle_add(notifier.send, "Petaltime is running",
                           "Open http://127.0.0.1:7777 to see your screen time, or type petaltime in a terminal. "
-                          "New terminals will also time your commands.")
+                          "New terminals will also time your commands. "
+                          "To choose your browser's extension, type petaltime browser.")
+            ask_browser_when_ready()
     threading.Thread(target=wait, name="setup", daemon=True).start()
 
 

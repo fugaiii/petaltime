@@ -55,8 +55,9 @@ Nothing about you ever leaves your computer.
 | **Terminal commands** *(Linux)* | How long each command in bash, zsh or fish takes, grouped by command, with exit codes when they fail. |
 
 Things happening at the same time (e.g. music while you code) are **counted once** in your total.
+Short breaks of up to 30 seconds (switching windows, clicking a panel) count in the total too; longer ones don't.
 Apps and websites you used for less than 15 seconds aren't listed (they still count towards the total).
-System parts (panels, the lock screen, screenshot tools, the Windows taskbar...) are never counted.
+System parts (panels, the lock screen, screenshot tools, the Windows taskbar...) are never listed as apps.
 
 Data is kept for **this month and last month**; anything older is deleted automatically.
 
@@ -127,7 +128,9 @@ That's it. You can put the .exe anywhere (e.g. in `Documents`); it doesn't need 
 - **Open the dashboard:** click the tray icon, or run the .exe again, or visit http://127.0.0.1:7777 (bookmark it!).
 - **Start with Windows:** on by default. Right-click the tray icon to turn **Start with Windows** off or on.
 - **Quit:** right-click the tray icon → **Quit Petaltime**.
-- To count **websites with sound**, also [add the browser extension](#add-the-browser-extension).
+- **Websites with sound:** the first time, the dashboard asks **which browser you use** and gets the right
+  [browser extension](#add-the-browser-extension) ready. To choose again, right-click the tray icon →
+  **Get the browser extension**.
 
 On Windows, Petaltime is web-only: there's no terminal command, and terminal commands aren't timed.
 
@@ -186,9 +189,11 @@ The first two lines only add Petaltime as a package source. You don't need to do
 **After installing:** the tracker starts by itself (right away, and every time you log in) and sets itself up for
 you: your settings file, command timing for bash/zsh/fish, and on GNOME the GNOME Shell extension (log out and back
 in once). Open **http://127.0.0.1:7777**, or type `petaltime` in a **new** terminal. On another account on the same
-computer, the same happens the first time that person logs in. To count **websites with sound**,
-[add the browser extension](#add-the-browser-extension). It's in `/usr/lib/petaltime/dist`, and the first setup
-also puts a copy in your Downloads folder.
+computer, the same happens the first time that person logs in.
+
+The first time, a small terminal window also opens and asks **which browser you use**, to get the right
+[browser extension](#add-the-browser-extension) ready (it counts websites with sound). Closed it, or it didn't open?
+Type `petaltime browser`.
 
 > **Just want the file?** Every [release](https://github.com/fugaiii/petaltime/releases/latest) also has the
 > packages ([which one?](#which-file-do-i-need)). Open it with your software centre, or go to the folder it's in and
@@ -216,15 +221,16 @@ cd ~/.local/share/petaltime-app
 The installer explains each step and asks before it installs anything with `sudo`. It:
 
 1. **Checks for what it needs and offers to install anything missing** (see the list below).
-2. **Builds** a tiny helper that notices when you're idle, and packs the browser extensions.
+2. **Builds** a tiny helper that notices when you're idle (where it's needed).
 3. **Adds the `petaltime` command** (to `~/.local/bin`).
 4. **Creates your settings file**, `~/.config/petaltime/apps.conf` (an existing one is kept).
 5. On GNOME, **installs the GNOME Shell extension** (log out and back in once afterwards).
 6. **Sets up command timing** for bash, zsh and fish (whichever you have).
 7. **Starts the tracker** and makes it start automatically every time you log in.
+8. **Asks which browser you use** and gets only that [browser extension](#add-the-browser-extension) ready
+   (it counts websites with sound). It remembers your answer, so updates don't ask again.
 
 Then open **http://127.0.0.1:7777**, or type `petaltime` in a new terminal.
-To count **websites with sound**, [add the browser extension](#add-the-browser-extension).
 
 #### Installer options
 
@@ -235,6 +241,7 @@ To count **websites with sound**, [add the browser extension](#add-the-browser-e
 | `--deps-only` | Only install the system packages, then stop. |
 | `--no-shell-hook` | Don't time terminal commands. |
 | `--no-autostart` | Don't start the tracker automatically at login. |
+| `--browser=NAME` | Which browser extension to get: `firefox`, `chromium`, `both` or `none`. Without it, the installer asks (with `--yes`, it goes by the browsers you have). |
 
 #### Dependencies
 
@@ -248,7 +255,6 @@ The installer installs these for you; this list is for reference.
 | Telling sound from silence | `pulseaudio-utils` | `pulseaudio-utils` | `libpulse` | `pulseaudio-utils` |
 | Idle detection on Wayland (not GNOME) | `gcc` `make` `pkg-config` `libwayland-dev` `libwayland-bin` | `gcc` `make` `pkgconf-pkg-config` `wayland-devel` | `gcc` `make` `pkgconf` `wayland` | `gcc` `make` `pkgconf-pkg-config` `wayland-devel` |
 | Idle detection on X11 | `libxss1` | `libXScrnSaver` | `libxss` | `libXss1` |
-| Packing the browser extension | `zip` | `zip` | `zip` | `zip` |
 
 On **Sway, Hyprland or niri**, the tracker finds your session on its own. If your window manager doesn't use
 systemd, the installer adds an autostart entry instead; for Sway/Hyprland add
@@ -273,10 +279,13 @@ There are two extension files. Which one you need depends on your browser:
 
 **Where to find it:**
 
-- **Linux, Firefox-type browsers:** the installer already put **`petaltime-firefox.xpi` in your Downloads folder**.
-  (Its last lines also print the exact path. Installed with a package, the first setup put it there; the original is
-  `/usr/lib/petaltime/dist/petaltime-firefox.xpi`.)
-- **Windows, or if you can't find it:** open the [Releases page](https://github.com/fugaiii/petaltime/releases/latest),
+- **Linux:** type **`petaltime browser`** and choose your browser (if you did that while installing, it's already done).
+  For Firefox-type browsers it puts **`petaltime-firefox.xpi` in your Downloads folder**; for Chrome-type browsers it
+  shows the folder to use in step 2.
+- **Windows:** choose your browser on the dashboard (it asks the first time; later, right-click the tray icon →
+  **Get the browser extension**). It puts `petaltime-firefox.xpi` in your Downloads folder, or makes the folder for
+  Chrome-type browsers, and shows the steps.
+- **If you can't find it:** open the [Releases page](https://github.com/fugaiii/petaltime/releases/latest),
   scroll down to **Assets**, and click the file to download it. It goes to your Downloads folder.
 
 > The extension isn't a folder or command you need to find inside Petaltime. It's a single file, and the steps
@@ -304,9 +313,9 @@ pick `petaltime-firefox.xpi` from Downloads.
 
 Chrome-type browsers need a **folder**, not a single file, and that folder must stay where it is afterwards:
 
-1. **Windows:** right-click **`petaltime-chromium.zip`** in Downloads → **Extract All…** → extract it to a folder you'll
-   keep, e.g. `Documents\petaltime-extension`.
-   **Linux:** the folder is already made for you: `~/.local/share/petaltime-app/dist/chromium`
+1. **Windows:** the dashboard shows the folder after you choose your browser, with a **Copy** button: paste it in step 4.
+   (Downloaded **`petaltime-chromium.zip`** yourself? Right-click it → **Extract All…** → to a folder you'll keep.)
+   **Linux:** `petaltime browser` shows the folder, usually `~/.local/share/petaltime-app/dist/chromium`
    (installed with a package: `/usr/lib/petaltime/dist/chromium`).
    (In the file picker, press **Ctrl+H** to show hidden folders like `.local`, or **Ctrl+L** and paste the path.)
 2. Type **`chrome://extensions`** in the address bar (Brave: `brave://extensions`, Edge: `edge://extensions`).
@@ -322,7 +331,7 @@ To check it's working, play a YouTube video for a minute and look at **Websites 
 ### The dashboard (Linux and Windows)
 
 Open **http://127.0.0.1:7777** in any browser. Tabs: **Today, Yesterday, This week, Last week, This month, Last month**
-(the tab bar stays at the top while you scroll; the round button next to it changes the [colours](#colours)).
+(the tab bar stays at the top while you scroll; the round button next to it changes the [colours](#colours), and the **Petaltime** button on the left opens this page).
 It shows your total, a chart by hour or day, apps, websites with sound, and (on Linux) your top terminal commands.
 The **Reset** button at the bottom deletes the tracked time for today, this week or this month.
 
@@ -340,6 +349,7 @@ The **Reset** button at the bottom deletes the tracked time for today, this week
 | `petaltime color blue` | Change the main colour (the accent becomes a darker shade of it). Also: `petaltime color "#88c0d0" "#5e81ac"` to pick both, `petaltime color reset` for pink. |
 | `petaltime dashboard` | Open the web dashboard in your browser. |
 | `petaltime reset today` | Delete today's tracked time (asks first). Also: `reset week`, `reset month`. |
+| `petaltime browser` | Choose your browser and get the extension for it |
 | `petaltime update` | Update to the newest version. See [Updating](#updating). |
 | `petaltime --version` | Show the version. |
 | `petaltime --help` | Show the list of commands. |
@@ -426,6 +436,8 @@ Windows: open http://127.0.0.1:7777/api/status and look at `open_windows` (e.g. 
   Turn it off with `petaltime updates off` (Linux) or right-click the tray icon → **Check for updates** (Windows).
 - It records **which app** and **which website** (just the name, like `youtube.com`, never the full address or page title),
   and **when**. On Linux it also records the terminal commands you run (not their output).
+- **Looking for its own extension:** to tell you when it's missing, Petaltime checks your browsers' profile folders for its
+  own browser extension, and nothing else. Nothing from there is saved or sent.
 - **Your data:** Linux `~/.local/share/petaltime/petaltime.db`, Windows `%LOCALAPPDATA%\petaltime\petaltime.db`.
   It's a normal SQLite database.
 - **Gentle on your SSD:** it writes to disk once a minute, a few kilobytes at a time. Terminal commands are collected in
@@ -576,7 +588,8 @@ Run `petaltime status` and look at **focused window from**.
 <details>
 <summary><b>Websites with sound stays empty</b></summary>
 
-Check the extension is installed and enabled. `petaltime status` (Linux) or http://127.0.0.1:7777/api/status shows
+If Petaltime can't find the extension in any browser, the card says so and helps you add it. If it doesn't say so, check
+that the extension is switched on in your browser. `petaltime status` (Linux) or http://127.0.0.1:7777/api/status shows
 when the extension last reported in. Muted tabs don't count.
 </details>
 
@@ -618,6 +631,7 @@ Everything you can type, press or set, in one place.
 | `petaltime color reset` | Back to pink (`default` works too) |
 | `petaltime dashboard` | Open the web dashboard |
 | `petaltime reset today` · `week` · `month` | Delete tracked time and commands for that period (asks first) |
+| `petaltime browser` | Choose your browser and get the extension for it. Or say it right away: `petaltime browser firefox` · `chromium` · `both` · `none` |
 | `petaltime update` | Update to the newest version (keeps your data and settings). Installed with a package, it shows the command for your package manager instead, and copies it to the clipboard |
 | `petaltime setup` | Set Petaltime up for you again: settings file, command timing, GNOME extension, autostart. Takes the same options as `install.sh`. With a package this happens by itself; this is for redoing it |
 | `petaltime updates` | Show whether the twice-a-day check for new versions is on |
@@ -639,6 +653,7 @@ or a hex code: `#87afff`, `87afff` or the short `#8af`.
 | **s**, or click the sort line under "Top commands" | Sort the commands: longest, latest or most run. "Latest" shows each day as its own block (side by side when the window is wide enough) and counts each day separately. Remembered, and used by `petaltime today` and the other reports too |
 | **y**, or click **copy (y)** under "Top commands" | Copy a command: **↑/↓** choose one, **←/→** switch between columns, **Enter** or a click copies it, **Esc** cancels. The numbers pause meanwhile. (Outside KDE this needs `wl-clipboard`, `xclip` or `xsel`) |
 | **c** | Open the colour picker |
+| **e**, or click the button under "Websites with sound" | Get the browser extension: **←/→** and **Enter** (or a click) choose your browser, then it shows the steps. **y** copies the path, **←** goes back, **Esc** closes |
 | **u** | Copy the update command, when there's a new version (then quit, paste it and press Enter) |
 | **?** | Show the key help |
 | **q** or **Esc** | Quit |
@@ -656,6 +671,7 @@ code · **Esc**, **c** or **q** to close.
 | Colours | the round button at the top right |
 | Sort the commands (Linux) | the **Longest / Latest / Most run** switch next to "Top commands": total time, when it last ran, or how many times it ran. **Latest** shows each day as its own block (side by side when the window is wide enough) and counts each day separately. Your browser remembers it |
 | Copy a command (Linux) | **Copy a command** next to "Top commands", then click one. Or choose with the **arrow keys** and press **Enter**. **Esc**, or a click anywhere else, cancels |
+| Browser extension | when no browser has it, "Websites with sound" says so: click **Get the extension**, choose your browser and follow the steps. On Windows this menu also opens by itself the first time, and from the tray icon → **Get the browser extension** |
 | Less movement | the fades and smooth scrolling are off when your system is set to reduce animations |
 | Delete tracked time | **Reset** button at the bottom: today, this week or this month |
 | Update | when there's a new version, a banner at the top: **What's new** opens the newest version's page, and on Linux **Copy command** copies the update command |
@@ -670,6 +686,7 @@ code · **Esc**, **c** or **q** to close.
 | `--deps-only` | Only install system packages, then stop |
 | `--no-shell-hook` | Don't time terminal commands |
 | `--no-autostart` | Don't start the tracker automatically at login |
+| `--browser=NAME` | Which browser extension to get: `firefox`, `chromium`, `both` or `none` (otherwise it asks) |
 | `--help` (`-h`) | Show these options |
 
 Running `./install.sh` again is safe: it updates everything and keeps your data, `apps.conf` and colours.
@@ -731,7 +748,7 @@ Lines starting with `#` are comments. Changes apply within a few seconds, withou
 ## For developers
 
 ```
-src/          the tracker (core.py, store.py), Linux daemon (petaltimed.py), Windows app (petaltime_windows.py),
+src/          the tracker (core.py, store.py, webext.py), Linux daemon (petaltimed.py), Windows app (petaltime_windows.py),
               terminal command + live view, dashboard.html, default apps.conf
 linux/        KWin script, GNOME Shell extensions, Wayland idle helper (C), shell hooks, systemd unit
 packaging/    .deb/.rpm/.apk (nfpm), the AUR PKGBUILD, the package repositories' build script and start page

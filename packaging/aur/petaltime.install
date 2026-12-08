@@ -3,6 +3,7 @@
 post_install() {
     systemctl --global enable petaltimed.service >/dev/null 2>&1 || true
     echo "Petaltime starts by itself when you log in. To start it now, type:  petaltime"
+    echo "To get the extension for your browser (websites with sound), type:  petaltime browser"
 }
 
 pre_remove() {

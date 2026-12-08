@@ -34,6 +34,9 @@ if command -v useradd >/dev/null; then useradd -m tester; else adduser -D tester
 as_tester 'cd ~ && touch .bashrc && petaltime --version && petaltime setup --yes --no-autostart'
 as_tester 'grep -q "/usr/lib/petaltime/linux/shell/hook.bash" ~/.bashrc'
 as_tester 'test -f ~/.config/petaltime/apps.conf && test -f ~/.config/petaltime/.setup-version'
+as_tester 'test ! -e ~/Downloads/petaltime-firefox.xpi'   # (nobody chose a browser yet)
+as_tester 'petaltime browser chromium | grep /usr/lib/petaltime/dist/chromium && test ! -e ~/Downloads/petaltime-firefox.xpi'
+as_tester 'petaltime browser firefox && test -f ~/Downloads/petaltime-firefox.xpi'
 as_tester 'petaltime update' | tee /tmp/update.txt
 grep -q "installed as a package" /tmp/update.txt
 as_tester 'petaltime today'   # (no tracker running: reads the database directly)

@@ -244,6 +244,7 @@ jobs:
           if ($r.dashboard_bytes -lt 1000) { throw "dashboard not served" }
           if ("$($r.tray_icon)" -notmatch "^64") { throw "the tray icon is missing from the .exe: $($r.tray_icon)" }
           if ($r.status.counting_now -notcontains 'focus: Notepad') { throw "tracking didn't work" }
+          if (-not ($r.extensions.firefox -eq $true -and $r.extensions.chromium -eq $true)) { throw "browser extensions not written: $($r.extensions)" }
           if ($r.update_check.version -ne '999.0.0') { throw "update check can't read a release" }
           if ("$($r.update_check_live)" -match 'SSL|CERTIFICATE') { throw "the .exe can't make HTTPS requests: $($r.update_check_live)" }
           if ("$($r.update_check_live)" -match '^ERROR') { Write-Warning "live update check: $($r.update_check_live)" }

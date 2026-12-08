@@ -7,6 +7,7 @@
   petaltime color [C1 [C2]]  show or change the colours (terminal and dashboard)
   petaltime dashboard        open the web dashboard (http://127.0.0.1:7777)
   petaltime reset RANGE      delete tracked time for today, week or month
+  petaltime browser          choose your browser and get the extension for it (websites with sound)
   petaltime update           update to the newest version (keeps your data)
   petaltime setup            set Petaltime up for you again (shell hooks, GNOME extension, autostart)
   petaltime updates on|off   turn the twice-a-day check for new versions on or off
@@ -26,6 +27,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import store  # noqa: E402
+import webext  # noqa: E402
 
 API = "http://127.0.0.1:7777"
 ALIASES = {"lastweek": "last-week", "last_week": "last-week", "lastmonth": "last-month", "last_month": "last-month"}
@@ -244,6 +246,17 @@ def days_grid(top, lay, picks, first_line):
     return lines
 
 
+def extension_notice(state, lay, button):
+    """Under "Websites with sound" when no browser has the extension."""
+    text = ("  ! the extension is downloaded, but not added to a browser yet" if state == "downloaded"
+            else "  ! no browser extension found, so websites can't be listed")
+    get = (" show me how (e) " if state == "downloaded" else " get it (e) ") if button else "type: petaltime browser"
+    get = [(get, "ext" if button else "dim")]
+    if width(text) + 2 + width(get[0][0]) < lay.cols:
+        return [[(text + "  ", "bold")] + get]
+    return [[(text.split(", ")[0], "bold")], [("    ", None)] + get]
+
+
 def report(d, live=True, cols=None, sort_button=False, picks=None):
     """sort_button: the live view's clickable "sorted by" line under Top commands.
     picks: a list that gets {"line", "x", "width", "cmd"} for every command shown: where it is in the
@@ -289,7 +302,10 @@ def report(d, live=True, cols=None, sort_button=False, picks=None):
         if daily:
             lines += ranked("By day", [{"name": b["label"], "seconds": b["seconds"]} for b in days_so_far], lay)
     lines += ranked("Apps", d["apps"], lay)
-    lines += ranked("Websites with sound", d["sites"], lay)
+    sites = ranked("Websites with sound", d["sites"], lay)
+    if d.get("extension", "ok") != "ok":
+        sites[2:] = extension_notice(d["extension"], lay, sort_button) + (sites[2:] if d["sites"] else [])
+    lines += sites
 
     lines += [[], [("Top commands", "head")]]
     sort = c.get("sort", "time")
@@ -374,7 +390,9 @@ def status():
     print(f"  idle (5 min) from    {b.get('idle')}")
     print(f"  sound from           {b.get('sound')}" + ("" if b.get("silence_check", True) else "  (can't detect silence: install parec)"))
     ext = st.get("browser_extension_seen_secs_ago") or {}
-    print("  browser extension    " + (", ".join(f"{k} ({v} s ago)" for k, v in ext.items()) or "not seen yet"))
+    print("  browser extension    " + (", ".join(f"{k} ({v} s ago)" for k, v in ext.items()) or {
+        "ok": "installed, not seen yet (is the browser open?)", "downloaded": "downloaded, but not added to a browser yet",
+    }.get(st.get("extension"), "not found (petaltime browser)")))
     print(head("Right now"))
     state = ("screen locked" if st["locked"] else "away (only music, videos and calls count)" if st.get("away")
              else "idle" if st["idle"] else "active")
@@ -451,8 +469,100 @@ def color(args):
     print("  " + "  ".join(f"{swatch(h)}{n}" for n, h in store.PRESETS.items()))
 
 
-# ---------------------------------------------------------------- updating
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+
+# ---------------------------------------------------------------- browser extension
+BROWSER_MENU = [("firefox", "Firefox, Zen, LibreWolf, Floorp, Waterfox"),
+                ("chromium", "Chrome, Chromium, Brave, Edge, Vivaldi, Opera"),
+                ("both", "Both kinds"),
+                ("none", "Neither / not now")]
+
+
+def installed_browsers():
+    """The kind of browser this computer has: "firefox", "chromium" or "both" (also if none is found)."""
+    import core
+    programs = set()
+    for folder in (*os.environ.get("PATH", "").split(os.pathsep), "/snap/bin", "/var/lib/flatpak/exports/bin",
+                   os.path.expanduser("~/.local/share/flatpak/exports/bin")):
+        try:
+            programs.update(name.lower() for name in os.listdir(folder or "."))
+        except OSError:
+            pass
+    found = [family for family, names in core.BROWSERS.items() if names & programs]
+    return found[0] if len(found) == 1 else "both"
+
+
+def ask_browser():
+    default = installed_browsers()
+    numbers = {str(i): key for i, (key, _) in enumerate(BROWSER_MENU, 1)}
+    print("Petaltime can list sound by website (youtube.com instead of just \"Firefox\").")
+    print("That needs a small browser extension. Which browser do you use?\n")
+    for number, (key, label) in zip(numbers, BROWSER_MENU):
+        print(f"  {number}) {label}" + ("   <- Enter" if key == default else ""))
+    while True:
+        answer = input("\nType a number and press Enter: ").strip().lower()
+        choice = numbers.get(answer, answer) or default
+        if choice in store.BROWSER_CHOICES:
+            return choice
+        print("Please type 1, 2, 3 or 4.")
+
+
+def give_extensions(choice):
+    """Gets the chosen extensions ready and says how to add them."""
+    try:
+        paths = webext.prepare(choice)
+    except OSError as e:
+        sys.exit(f"petaltime: couldn't get the extension ready: {e}")
+    for family, path in paths.items():
+        print()
+        for line in extension_steps(family, path):
+            print(line)
+    if paths:
+        print(f"\nAll the steps, with more detail: {webext.HELP}")
+    print("To choose again later, type: petaltime browser")
+
+
+def extension_steps(family, path):
+    """How to add the extension, as short lines (also shown in the live view)."""
+    if family == "chromium":
+        return ["Chrome, Chromium, Brave, Edge, Vivaldi, Opera:",
+                "  1. Open chrome://extensions and turn on Developer mode.",
+                "  2. Click Load unpacked and choose this folder (keep it there):", f"     {path}"]
+    return ["Zen, LibreWolf, Floorp, Waterfox, Firefox ESR or Developer Edition:",
+            "  1. In about:config, set xpinstall.signatures.required to false.",
+            "  2. In about:addons, click the gear, then Install Add-on From File:", f"     {path}",
+            "Regular Firefox (until you restart it):",
+            "  In about:debugging#/runtime/this-firefox, click Load Temporary Add-on",
+            "  and choose the same file."]
+
+
+def browser(args):
+    """petaltime browser [firefox|chromium|both|none]. Without a choice, it asks.
+    For install.sh: --auto (go by the installed browsers) and --rebuild (only pack the chosen ones again).
+    For the tracker: --window (it's alone in a new terminal window, so wait before closing)."""
+    arg = args[0].lower() if args else ""
+    if arg == "--rebuild":
+        return webext.build(store.browser_choice() or "both")
+    if arg == "--auto":
+        return give_extensions(installed_browsers())
+    if arg and arg != "--window" and arg not in store.BROWSER_CHOICES:
+        sys.exit(f"petaltime: unknown browser '{arg}' (use firefox, chromium, both or none)")
+    try:
+        if arg in store.BROWSER_CHOICES:
+            choice = arg
+        elif sys.stdin.isatty():
+            choice = ask_browser()
+        else:
+            sys.exit("petaltime: say which one: petaltime browser firefox|chromium|both|none")
+        store.save_setting("browser", choice)
+        give_extensions(choice)
+        if arg == "--window":
+            input("\nPress Enter to close this window.")
+    except (EOFError, KeyboardInterrupt):
+        print("\nSkipped. To choose later, type: petaltime browser")
+
+
+# ---------------------------------------------------------------- updating
 
 
 def notify(summary, body):
@@ -586,6 +696,8 @@ def main():
         return
     if arg in ("setup", "install"):
         sys.exit(setup(sys.argv[2:]))
+    if arg == "browser":   # (before needs_setup: install.sh runs this while setting up)
+        return browser(sys.argv[2:])
     if needs_setup() and sys.stdin.isatty() and sys.stdout.isatty():
         setup(["--yes"], first=True)
     if arg == "status":

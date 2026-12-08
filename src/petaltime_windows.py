@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import core  # noqa: E402
 import store  # noqa: E402
+import webext  # noqa: E402
 from core import log  # noqa: E402
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -183,6 +184,7 @@ def file_description(path):
 # ---------------------------------------------------------------- platform
 class WindowsPlatform(core.Platform):
     name = "windows"
+    asks_on_dashboard = True
     update_how = ("Download the newest .exe (x64, or x86 on 32-bit Windows), quit this version from the tray, "
                   "then run the new one.")
 
@@ -209,6 +211,12 @@ class WindowsPlatform(core.Platform):
             name = base[:1].upper() + base[1:]
         self._names[key] = name
         return name
+
+    def give_extensions(self, choice):
+        return webext.prepare(choice)
+
+    def find_extension(self):
+        return webext.find()
 
     def thread_init(self):
         import comtypes
@@ -387,6 +395,9 @@ def run_tray(runner):
     def open_dashboard(*_):
         webbrowser.open(DASHBOARD)
 
+    def choose_browser(*_):
+        webbrowser.open(DASHBOARD + "/?browser")
+
     def toggle_autostart(*_):
         set_autostart(not autostart_enabled())
 
@@ -412,6 +423,7 @@ def run_tray(runner):
 
     menu = pystray.Menu(
         pystray.MenuItem("Open dashboard", open_dashboard, default=True),
+        pystray.MenuItem("Get the browser extension", choose_browser),
         pystray.MenuItem(update_label, download_update, visible=lambda _: tracker.update is not None),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Start with Windows", toggle_autostart, checked=lambda _: autostart_enabled()),
@@ -460,6 +472,9 @@ def selftest(path):
     attempt("name_of_this_process", lambda: platform.app_name(exe_ids(os.getpid()), os.getpid()))
     attempt("update_check", lambda: core.newer_release({"tag_name": "v999.0.0"}))
     attempt("update_check_live", core.check_for_update)   # (None: this is the newest version)
+    attempt("downloads", webext.downloads_dir)
+    attempt("find_extension", webext.find)
+    attempt("extensions", lambda: {family: os.path.exists(path) for family, path in platform.give_extensions("both").items()})
     attempt("explorer_description", lambda: file_description(os.path.join(os.environ["WINDIR"], "explorer.exe")))
     runner = Runner()
     server = core.start_server(runner.tracker)
@@ -527,6 +542,11 @@ def main():
             set_autostart(True)
     except OSError:
         pass
+    try:  # a new version brings a new extension: refresh the folder Chrome-type browsers load it from
+        if os.path.isdir(webext.chromium_dir()):
+            webext.build("chromium")
+    except OSError as e:
+        log("could not update the browser extension:", e)
     runner = Runner()
     core.start_server(runner.tracker)
     runner.tracker.start_audio()

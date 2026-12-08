@@ -17,8 +17,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import store
+import webext
 
-VERSION = "3.3.2"
+VERSION = "3.4.0"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 LATEST_URL = "https://github.com/fugaiii/petaltime/releases/latest"   # always the newest release
 PORT = 7777
@@ -27,6 +28,7 @@ GAP = 20            # a gap longer than this starts a new interval (e.g. after s
 FLUSH = 60          # seconds between database writes
 IDLE_SECS = 300     # 5 minutes without keyboard/mouse = idle
 WEB_FRESH = 45      # browser extension silent for longer than this = browser closed
+EXTENSION_EVERY = 15   # seconds between looking for the extension in the browsers' files
 AUDIO_HOLD = 15     # a sound stream counts this long after its last sound (pauses between songs)
 AWAY_SECS = 900     # 15 minutes without keyboard/mouse (or a locked screen) = you've left the computer:
                     # sound stops counting, back to your last input, except from LISTEN_APPS
@@ -409,6 +411,16 @@ class Platform:
     def describe(self):
         return {}
 
+    asks_on_dashboard = False    # whether the dashboard asks for the browser the first time (Linux asks in a terminal)
+
+    def find_extension(self):
+        """Whether a browser has the extension: "ok", "downloaded" or "missing" (see webext.find)."""
+        return "ok"
+
+    def give_extensions(self, choice):
+        """Gets the chosen extensions ready to add (see webext.prepare). Returns {family: path}."""
+        return {}
+
 
 # ---------------------------------------------------------------- tracker
 class Tracker:
@@ -431,6 +443,8 @@ class Tracker:
         self.open = {}              # (kind, name) -> [rowid|None, start, end, (kind, name)]
         self.closed = []            # intervals closed since last flush
         self._audio = (0.0, [])
+        self._extension = (0.0, "ok")     # when we last looked for the extension in the browsers, and the answer
+        self._extension_in_files = False  # whether looking there has ever found it
         self.last_loud = {}         # stream key -> last time it made sound
         self.last_prune = 0.0
         self._last_window = None
@@ -490,6 +504,27 @@ class Tracker:
 
     def web_alive(self, now):
         return {f for f, (_, seen) in self.web.items() if now - seen < WEB_FRESH}
+
+    def extension_state(self):
+        """"ok" if a browser has the extension, else "downloaded" or "missing"."""
+        now = time.time()
+        with self.lock:
+            if self.web_alive(now):
+                return "ok"
+            seen = max((t for _, t in self.web.values()), default=0)
+            checked, state = self._extension
+        if now - checked > EXTENSION_EVERY:
+            try:
+                state = self.platform.find_extension()
+            except Exception as e:
+                log("looking for the browser extension failed:", repr(e))
+                state = "ok"     # (don't bother people about something we can't check)
+            with self.lock:
+                self._extension = (now, state)
+                self._extension_in_files |= state == "ok"
+        if state != "ok" and not self._extension_in_files and now - seen < 86400:
+            return "ok"          # a browser with its files somewhere unusual, closed at the moment
+        return state
 
     def start_audio(self):
         """Check sound in a background thread: listening to streams takes a moment, and that
@@ -711,10 +746,13 @@ class Tracker:
         out["commands_supported"] = self.platform.commands_supported
         out["theme"] = store.load_theme()
         out["update"] = self.update
+        out["extension"] = self.extension_state()
+        out["ask_browser"] = (self.platform.asks_on_dashboard and out["extension"] != "ok"
+                              and store.browser_choice() is None)
         return out
 
     def status(self):
-        now = time.time()
+        now, extension = time.time(), self.extension_state()
         with self.lock:
             return {
                 "version": VERSION,
@@ -725,6 +763,7 @@ class Tracker:
                 "open_windows": sorted(self.open_windows),
                 "counting_now": sorted(f"{k}: {n}" for k, n in self.open),
                 "browser_extension_seen_secs_ago": {f: round(now - seen) for f, (_, seen) in self.web.items()},
+                "extension": extension,
                 "update_available": self.update,
                 "config": self.rules.path,
                 "database": store.DB_PATH,
@@ -847,6 +886,20 @@ def make_handler(tracker):
                 except (ValueError, AttributeError) as e:
                     return self._send(400, {"error": str(e)})
                 self._send(200, theme)
+            elif url.path == "/api/browser":
+                try:
+                    choice = json.loads(body)["browser"]
+                    if choice not in store.BROWSER_CHOICES:
+                        raise ValueError
+                except (ValueError, KeyError, TypeError):
+                    return self._send(400, {"error": "bad browser"})
+                try:
+                    paths = tracker.platform.give_extensions(choice)
+                except OSError as e:
+                    log("could not save the browser extension:", e)
+                    return self._send(500, {"error": str(e)})
+                store.save_setting("browser", webext.also(choice))
+                self._send(200, {"paths": paths})
             elif url.path == "/api/flush":
                 tracker.flush()
                 self._send(200, {"ok": True})

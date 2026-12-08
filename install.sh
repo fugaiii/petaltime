@@ -7,6 +7,7 @@
 #   --deps-only      only install system packages, then stop
 #   --no-shell-hook  don't time shell commands (bash/zsh/fish)
 #   --no-autostart   don't start the tracker automatically at login
+#   --browser=NAME   which browser extension to get: firefox, chromium, both or none (otherwise it asks)
 #
 # Installed Petaltime as a package (.deb, .rpm, .apk, AUR)? Then this only sets it up for you
 # (settings, shell hooks, GNOME extension, autostart): run it as  petaltime setup
@@ -17,7 +18,7 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # `petaltime` command are already in place, so only the per-person steps run.
 PACKAGED=""; [[ -f $DIR/.packaged ]] && PACKAGED=$(<"$DIR/.packaged")
 VERSION=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$DIR/src/core.py")
-YES=0 SKIP_DEPS=0 DEPS_ONLY=0 HOOKS=1 AUTOSTART=1
+YES=0 SKIP_DEPS=0 DEPS_ONLY=0 HOOKS=1 AUTOSTART=1 BROWSER=""
 for a in "$@"; do
     case "$a" in
         -y|--yes) YES=1 ;;
@@ -25,7 +26,8 @@ for a in "$@"; do
         --deps-only) DEPS_ONLY=1 ;;
         --no-shell-hook) HOOKS=0 ;;
         --no-autostart) AUTOSTART=0 ;;
-        -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --browser=firefox|--browser=chromium|--browser=both|--browser=none) BROWSER=${a#*=} ;;
+        -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $a (see --help)"; exit 1 ;;
     esac
 done
@@ -105,7 +107,7 @@ if [[ $SKIP_DEPS == 0 ]]; then
     if [[ $SESSION == x11 || $DEPS_ONLY == 1 ]]; then
         need "X11 screensaver library" 'python3 -c "import ctypes.util as u; assert u.find_library(\"Xss\")"' xss
     fi
-    need "zip (packs the browser extension)" 'command -v zip' zip
+    [[ $DEPS_ONLY == 1 ]] && need "zip (make packs the extensions with it)" 'command -v zip' zip
 
     if (( ${#missing[@]} )); then
         if [[ -z $PM ]]; then
@@ -137,12 +139,9 @@ fi
 
 # ------------------------------------------------------------------ 2. build
 cd "$DIR"
-if [[ -z $PACKAGED ]]; then
+if [[ -z $PACKAGED && $NEED_IDLE_HELPER == 1 ]]; then
     step "Building"
-    if [[ $NEED_IDLE_HELPER == 1 ]]; then
-        make -s idle && ok "Wayland idle helper (linux/idle/petaltime-idle)"
-    fi
-    make -s extensions && ok "browser extensions (dist/petaltime-firefox.xpi, dist/petaltime-chromium.zip)"
+    make -s idle && ok "Wayland idle helper (linux/idle/petaltime-idle)"
 fi
 
 # ------------------------------------------------------------------ moving from Screentime
@@ -299,7 +298,7 @@ start_service() {
 }
 start_without_systemd() {  # autostart folder
     pkill -f "$DIR/src/petaltimed.py" 2>/dev/null || true
-    nohup "$PY" "$DIR/src/petaltimed.py" >/dev/null 2>&1 &
+    nohup "$PY" "$DIR/src/petaltimed.py" >/dev/null 2>&1 9>&- &   # (9: don't keep the lock above)
     ok "running, and starts at login via $1/petaltimed.desktop"
     warn "Window managers like Sway/Hyprland ignore that folder: add  exec $PY $DIR/src/petaltimed.py  to your config."
 }
@@ -336,18 +335,27 @@ else
     ok "skipped (start it yourself with: $PY $DIR/src/petaltimed.py)"
 fi
 
-# ------------------------------------------------------------------ done
-# Put the Firefox/Zen extension in Downloads: browsers installed as Flatpak or Snap can only open
-# files from there, and it's where people look first.
-DL=$(xdg-user-dir DOWNLOAD 2>/dev/null || true)
-[[ -n $DL && $DL != "$HOME" ]] || DL="$HOME/Downloads"
-XPI="$DIR/dist/petaltime-firefox.xpi"
-# (A package sets itself up again after every upgrade: only put the file there the first time.)
-FIRST=1; [[ -n $PACKAGED && -f $CONF_DIR/.setup-version ]] && FIRST=0
-if [[ $FIRST == 1 && -f $XPI ]] && mkdir -p "$DL" 2>/dev/null && cp "$XPI" "$DL/petaltime-firefox.xpi" 2>/dev/null; then
-    XPI="$DL/petaltime-firefox.xpi"
+# ------------------------------------------------------------------ 7. browser extension
+# Only the one for their browser. A choice is remembered, so updates don't ask again.
+browser() { "$PY" "$DIR/src/petaltime_cli.py" browser "$@"; }
+if [[ -n $BROWSER ]]; then
+    step "Browser extension"
+    browser "$BROWSER"
+elif grep -qs '"browser"' "$CONF_DIR/settings.json"; then
+    browser --rebuild
+elif [[ $YES == 0 && -t 0 && -t 1 ]]; then
+    step "Browser extension"
+    browser
+elif [[ -n $PACKAGED ]]; then
+    :   # (the tracker asks in a window of its own, the first time)
+elif [[ -f $CONF_DIR/.setup-version ]]; then
+    browser --rebuild   # an update with nobody to ask: keep both up to date
+else
+    step "Browser extension"
+    browser --auto
 fi
 
+# ------------------------------------------------------------------ done
 echo "$VERSION" > "$CONF_DIR/.setup-version"   # (a package install sets itself up again when this changes)
 
 step "Done!"
@@ -355,12 +363,7 @@ cat <<EOF
   ${B}petaltime${N}             live view in the terminal
   ${B}petaltime status${N}      check what's being tracked
   ${B}http://127.0.0.1:7777${N}  web dashboard
-
-  To count ${B}websites with sound${N}, add the browser extension (steps in the README):
-    Firefox / Zen / LibreWolf:  ${B}$XPI${N}
-                                (you can delete this file once it's added)
-    Chrome / Brave / Edge:      Developer mode → Load unpacked → choose the folder
-                                ${B}$DIR/dist/chromium${N}
+  ${B}petaltime browser${N}     get the browser extension (counts websites with sound)
 EOF
 [[ $IS_GNOME == 1 ]] && echo "  ${Y}GNOME:${N} log out and back in once so the extension starts."
 exit 0

@@ -3,10 +3,12 @@ Started by running `petaltime` with no arguments (or `petaltime live`)."""
 import curses
 import locale
 import os
+import textwrap
 import time
 
 import petaltime_cli as cli
 import store
+import webext
 
 TABS = list(store.RANGES)           # today, yesterday, week, last-week, month, last-month
 WHEEL_UP = getattr(curses, "BUTTON4_PRESSED", 0)
@@ -24,6 +26,8 @@ class Live:
         self.theme = None
         self.update = None           # {"version", ...} when there's a newer version
         self.picker = None           # colour picker: {"sel": index, "target": "main"|"accent", "rows": [...]}
+        self.ext = None              # browser extension menu: {"sel": 0|1, "steps": [...], "path", "spans": [...]}
+        self.ext_span = None         # (y, x_start, x_end) of its button
         self.message = ("", 0.0)
         self.sort = store.command_sort()
         self.sort_spans = []         # (y, x_start, x_end, sort) for mouse clicks
@@ -68,17 +72,19 @@ class Live:
         body = self.lines[1:]
         room = max(1, h - 3)
         self.scroll = max(0, min(self.scroll, max(0, len(body) - room)))
-        self.sort_spans, self.copy_span = [], None
+        self.sort_spans, self.copy_span, self.ext_span = [], None, None
         by_label = {f" {label} ": key for key, (label, _) in store.COMMAND_SORTS.items()}
         for row, line in enumerate(body[self.scroll: self.scroll + room]):
             x = 0
             for text, style in line:
                 start = x
-                x = self.put(row + 2, x, text, self.styles.get(style, 0))
+                x = self.put(row + 2, x, text, curses.A_DIM if self.ext else self.styles.get(style, 0))   # (dim behind the menu)
                 if style in ("sort", "sort_on") and text in by_label:
                     self.sort_spans.append((row + 2, start, x, by_label[text]))
                 elif style == "copy":
                     self.copy_span = (row + 2, start, x)
+                elif style == "ext":
+                    self.ext_span = (row + 2, start, x)
         if self.pick is not None:   # an arrow in front of the chosen command
             p = self.picks[self.pick]
             y = p["line"] - 1 - self.scroll
@@ -87,6 +93,8 @@ class Live:
 
         if self.picker:
             self.draw_picker()
+        if self.ext:
+            self.draw_ext()
 
         # Footer
         more = "  ↓ more" if self.scroll + room < len(body) else ""
@@ -128,12 +136,7 @@ class Live:
         bw, bh = 46, len(rows) + 5
         top, left = max(2, (h - bh) // 2), max(0, (w - bw) // 2)
         title = " Main colour " if p["target"] == "main" else " Accent colour "
-        for y in range(bh):
-            edge = "│" if 0 < y < bh - 1 else ("╭" if y == 0 else "╰")
-            right = "│" if 0 < y < bh - 1 else ("╮" if y == 0 else "╯")
-            fill = " " if 0 < y < bh - 1 else "─"
-            self.put(top + y, left, edge + fill * (bw - 2) + right, self.styles["bold"])
-        self.put(top, left + 2, title, self.styles["head"])
+        self.box(top, left, bh, bw, title, self.styles["bold"])
         current = self.theme["primary"] if p["target"] == "main" else self.theme["secondary"]
         p["spans"] = []
         for i, (name, hex_) in enumerate(rows):
@@ -158,6 +161,83 @@ class Live:
         other = "a: pick the accent colour" if p["target"] == "main" else "a: back to the main colour"
         self.put(top + bh - 3, left + 2, "Enter/click apply · Esc close", curses.A_DIM)
         self.put(top + bh - 2, left + 2, other, curses.A_DIM)
+
+    def box(self, top, left, height, width, title, attr):
+        for y in range(height):
+            a, fill, b = "╭─╮" if y == 0 else "╰─╯" if y == height - 1 else "│ │"
+            self.put(top + y, left, a + fill * (width - 2) + b, attr)
+        self.put(top, left + 2, title, self.styles["head"])
+
+    # --- browser extension
+    EXT_OPTIONS = [("firefox", " Firefox type ", ["Firefox, Zen,", "LibreWolf, Floorp,", "Waterfox"]),
+                   ("chromium", " Chrome type ", ["Chrome, Chromium,", "Brave, Edge,", "Vivaldi, Opera"])]
+
+    def draw_ext(self):
+        """Two choices side by side; then the steps for the chosen one."""
+        h, w = self.scr.getmaxyx()
+        e = self.ext
+        e["spans"] = []
+        if e.get("steps"):
+            cells = min(w - 6, max(map(cli.width, e["steps"])))
+            rows = []
+            for text in e["steps"]:      # (narrow window: long lines continue on the next one)
+                indent = " " * (len(text) - len(text.lstrip()))
+                rows += textwrap.wrap(text, max(20, cells), subsequent_indent=indent + "  ", break_on_hyphens=False)
+            bw, bh = cells + 4, len(rows) + 4
+            top, left = max(0, (h - bh) // 2), max(0, (w - bw) // 2)
+            self.box(top, left, bh, bw, " Add the extension ", self.styles["bold"])
+            for i, text in enumerate(rows):
+                self.put(top + 1 + i, left + 2, text)
+            found = "✓ it's in your browser · " if self.data.get("extension") == "ok" else ""
+            self.put(top + bh - 2, left + 2, cli.clip(found + "y copy the path · ← back · Esc close", cells), curses.A_DIM)
+            return
+        bw, bh = 52, 8
+        top, left = max(0, (h - bh) // 2), max(0, (w - bw) // 2)
+        self.box(top, left, bh, bw, " Which browser do you use? ", self.styles["bold"])
+        for i, (_, title, names) in enumerate(self.EXT_OPTIONS):
+            x, on = left + 2 + i * 25, i == e["sel"]
+            self.box(top + 1, x, 5, 23, title, self.styles["head"] if on else curses.A_DIM)
+            for j, name in enumerate(names):
+                self.put(top + 2 + j, x + 2, name, self.styles["strong"] if on else curses.A_DIM)
+            e["spans"].append((top + 1, top + 6, x, x + 23, i))
+        self.put(top + bh - 2, left + 2, "←/→ choose · Enter or click · Esc close", curses.A_DIM)
+
+    def choose_ext(self, i):
+        family = self.EXT_OPTIONS[i][0]
+        try:
+            path = webext.prepare(family)[family]
+            store.save_setting("browser", webext.also(family))
+        except OSError as e:
+            self.ext, self.message = None, (f"couldn't get the extension ready: {e}", time.monotonic() + 8)
+            return
+        self.ext.update(sel=i, path=path, steps=cli.extension_steps(family, path))
+
+    def ext_key(self, key):
+        e = self.ext
+        if key in (27, ord("e"), ord("q")):
+            self.ext = None
+        elif e.get("steps"):
+            if key in (curses.KEY_LEFT, ord("h"), curses.KEY_BACKSPACE, 127):
+                e["steps"] = None
+            elif key == ord("y"):
+                import core
+                ok = core.copy_to_clipboard(e["path"])
+                self.message = ("✓ copied the path" if ok else "couldn't copy: install wl-clipboard (Wayland) or xclip (X11)",
+                                time.monotonic() + 4)
+        elif key in (curses.KEY_LEFT, curses.KEY_RIGHT, ord("h"), ord("l"), ord("\t")):
+            e["sel"] = 1 - e["sel"]
+        elif key in (curses.KEY_ENTER, 10, 13, ord(" ")):
+            self.choose_ext(e["sel"])
+        elif key == curses.KEY_MOUSE:
+            try:
+                _, mx, my, _, bstate = curses.getmouse()
+            except curses.error:
+                return
+            if bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+                for y1, y2, x1, x2, i in e["spans"]:
+                    if y1 <= my < y2 and x1 <= mx < x2:
+                        self.choose_ext(i)
+                        break
 
     def ask_hex(self):
         h, w = self.scr.getmaxyx()
@@ -330,13 +410,19 @@ class Live:
         curses.init_pair(1, curses.COLOR_MAGENTA, -1)                    # headings (theme main colour)
         curses.init_pair(2, 244 if many else curses.COLOR_WHITE, -1)     # grey bars
         curses.init_pair(3, curses.COLOR_MAGENTA, -1)                    # totals (theme accent colour)
+        # Bold text in the normal colour, set explicitly: Konsole draws plain bold text blue.
+        # (White, or black if the terminal says its background is light.)
+        light = os.environ.get("COLORFGBG", "").rpartition(";")[2] in ("7", "15")
+        curses.init_pair(4, (16 if light else 231) if many else curses.COLOR_BLACK if light else curses.COLOR_WHITE, -1)
         self.styles = {
+            "strong": curses.color_pair(4) | curses.A_BOLD,
             # Explicit color: Konsole's theme otherwise draws bold text blue.
             "bold": curses.color_pair(3) | curses.A_BOLD,
             "dim": curses.A_DIM,
             "head": curses.color_pair(1) | curses.A_BOLD,
             "sort": curses.A_DIM,
             "copy": curses.color_pair(1) | curses.A_BOLD,
+            "ext": curses.color_pair(1) | curses.A_BOLD | curses.A_REVERSE,
             "sort_on": curses.A_REVERSE | curses.A_BOLD,
             "bar": 0,
             "bar2": curses.color_pair(2) if many else curses.A_DIM,
@@ -352,12 +438,12 @@ class Live:
                 last = time.monotonic()
             self.draw()
             key = self.scr.getch()
-            if self.picker is not None:
+            if self.picker is not None or self.ext is not None:
                 if key == curses.KEY_RESIZE:
                     curses.update_lines_cols()
                     self.refresh_data()
                 elif key != -1:
-                    self.picker_key(key)
+                    (self.ext_key if self.ext else self.picker_key)(key)
                 continue
             if self.pick is not None:
                 if key != -1:
@@ -368,6 +454,9 @@ class Live:
                 continue
             if key == ord("c"):
                 self.picker = {"sel": 0, "target": "main"}
+                continue
+            if key == ord("e"):
+                self.ext = {"sel": 0}
                 continue
             if key in (ord("q"), ord("Q"), 27):
                 return
@@ -412,6 +501,9 @@ class Live:
                 elif bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
                     if self.on_copy_button(mx, my):
                         self.start_copy()
+                        continue
+                    if self.ext_span and self.ext_span[0] == my and self.ext_span[1] <= mx < self.ext_span[2]:
+                        self.ext = {"sel": 0}
                         continue
                     for y, start, end, sort in self.sort_spans:
                         if y == my and start <= mx < end:

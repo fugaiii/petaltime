@@ -3,6 +3,25 @@
 Every version, newest first. The part for each version is also shown at the top of its
 [release page](https://github.com/fugaiii/petaltime/releases).
 
+## 3.4.0
+
+- **Only the browser extension you need (Linux):** Petaltime now asks whether you use a Firefox-type or a Chrome-type
+  browser, and gets you that extension only. `install.sh` asks in the terminal; after installing a package, a small
+  terminal window asks once. To choose again, type `petaltime browser`.
+- **The same on Windows:** the dashboard asks which browser you use the first time. To choose again, right-click the tray
+  icon → **Get the browser extension**.
+- **Petaltime notices when the extension is missing.** "Websites with sound" then says so, on the dashboard and in the
+  terminal, with a button (in the terminal: click it or press **e**) that gets the right extension ready and shows the
+  steps. The dashboard also tells you as soon as the extension works.
+- **Full hours are full hours:** short breaks of up to 30 seconds (switching windows, a panel, the desktop) now count in
+  your total and in the chart, so an hour at the computer no longer shows as 59 minutes. This also fixes earlier days.
+- **Smoother scrolling** on the dashboard with a mouse wheel: it speeds up and slows down gently instead of jumping off.
+- Buttons that sit in a row (Today, Yesterday..., Longest, Latest...) get a soft outline when you point at them.
+- The **Petaltime** name at the top of the dashboard is now a button that opens Petaltime's GitHub page.
+- The round colour button is no longer squashed in narrow windows.
+- Installer: it no longer needs `zip`, or `make` on GNOME and X11 (where it was used but never checked for). On systems
+  without systemd, running it a second time no longer gets stuck.
+
 ## 3.3.2
 
 - **Clearer package names** (Linux): a downloaded package now shows up in your software centre with its full version and author, like "petaltime_v3-3-2-by-fugaiii", instead of "petaltime_3".

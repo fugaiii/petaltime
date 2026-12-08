@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 import urllib.request
+from unittest import mock
 
 TMP = tempfile.mkdtemp(prefix="petaltime-test-")
 os.environ["XDG_DATA_HOME"] = os.path.join(TMP, "data")
@@ -19,6 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import core  # noqa: E402
 import petaltime_cli as cli  # noqa: E402
 import store  # noqa: E402
+import webext  # noqa: E402
 
 
 class FakePlatform(core.Platform):
@@ -37,7 +39,75 @@ class FakePlatform(core.Platform):
         return self.streams
 
 
+class ExtensionTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = tmp.name
+        self.downloads = os.path.join(tmp.name, "Downloads")
+        for name, value in (("FIREFOX_PROFILES", [os.path.join(tmp.name, "zen", "*")]),
+                            ("CHROMIUM_PROFILES", [os.path.join(tmp.name, "chrome", "*")]),
+                            ("downloads_dir", lambda: self.downloads),
+                            ("dist_dir", lambda: os.path.join(tmp.name, "dist"))):
+            patch = mock.patch.object(webext, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_files(self):
+        for family in ("firefox", "chromium"):
+            files = webext.files(family)
+            self.assertEqual(set(files), {"manifest.json", "background.js", "icon.png"})
+            self.assertEqual(json.loads(files["manifest.json"])["version"], core.VERSION)
+
+    def test_firefox(self):
+        self.assertEqual(webext.find(), "missing")
+        path = webext.prepare("firefox")["firefox"]
+        self.assertEqual(os.path.dirname(path), self.downloads)
+        self.assertEqual(webext.find(), "downloaded")
+        profile = os.path.join(self.home, "zen", "abc.default", "extensions")
+        os.makedirs(profile)
+        os.replace(path, os.path.join(profile, webext.ID + ".xpi"))   # added to the browser, download gone
+        self.assertEqual(webext.find(), "ok")
+
+    def test_chromium(self):
+        folder = webext.prepare("chromium")["chromium"]
+        profile = os.path.join(self.home, "chrome", "Default")
+        os.makedirs(profile)
+        for text, state in (("not json", "missing"), ("[]", "missing"), ('{"extensions": {"settings": {"a": 1}}}', "missing"),
+                            (json.dumps({"extensions": {"settings": {"a": {"path": "x/1.0"}, "b": {"path": self.home}}}}), "missing"),
+                            (json.dumps({"extensions": {"settings": {"a": {}, "b": {"path": folder}}}}), "ok")):
+            with open(os.path.join(profile, "Preferences"), "w") as f:
+                f.write(text)
+            self.assertEqual(webext.find(), state, text)
+        os.rename(folder, folder + "-moved")                          # the browser can't load it any more
+        self.assertEqual(webext.find(), "missing")
+
+    def test_terminal_notice(self):
+        d = {**store.summarize(store.connect(), "today"), "extension": "missing"}
+        for cols in (50, 80, 200):
+            lines = ["".join(t for t, _ in line) for line in cli.report(d, cols=cols, sort_button=True)]
+            self.assertTrue(any("get it (e)" in line for line in lines))
+            self.assertTrue(all(cli.width(line) <= cols for line in lines if "extension" in line or "get it" in line))
+        self.assertIn("type: petaltime browser", str(cli.report(d, cols=100)))
+        self.assertNotIn("extension", str(cli.report({**d, "extension": "ok"}, cols=100)))
+
+
 class StoreTests(unittest.TestCase):
+    def test_short_breaks_count_in_the_total(self):
+        day = store.range_bounds("yesterday")[0].timestamp()
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(store, "DB_PATH", os.path.join(folder, "t.db")):
+            db = store.connect()
+            h = day + 13 * 3600
+            for a, b in ((day - 60, day - 5), (day + 5, day + 3600),        # a short break at midnight
+                         (h - 10, h + 1000), (h + 1007, h + 3595), (h + 3605, h + 3700),
+                         (h + 3731, h + 3800)):                             # 31 s: a real break
+                db.execute("INSERT INTO intervals(kind, name, start, end) VALUES ('focus', 'App', ?, ?)", (a, b))
+            d = store.summarize(db, "yesterday")
+            db.close()
+        hours = [b["seconds"] for b in d["buckets"]]
+        self.assertEqual((hours[0], hours[13], hours[14]), (3600, 3600, 100 + 69))
+        self.assertEqual(d["apps"][0]["seconds"], 3595 + 1010 + 2588 + 95 + 69)   # only the total joins them
+
     def test_fmt(self):
         self.assertEqual(store.fmt(45), "45 s")
         self.assertEqual(store.fmt(35 * 60), "35 m")
@@ -393,6 +463,26 @@ class PackageTests(unittest.TestCase):
         self.assertTrue(parts[1].startswith(core.VERSION + "\n"), f"add a '## {core.VERSION}' part at the top of CHANGELOG.md")
         self.assertIn("\n- ", parts[1])
 
+    def test_browser_choice(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"PATH": folder}), \
+                mock.patch.object(cli, "give_extensions") as give, mock.patch.object(cli.sys, "stdin") as stdin, \
+                mock.patch("builtins.print"):
+            listdir = os.listdir
+            stdin.isatty.return_value = True
+            with open(os.path.join(folder, "brave-browser"), "w"), \
+                    mock.patch.object(cli.os, "listdir", lambda p: listdir(p) if p == folder else []):
+                self.assertEqual(cli.installed_browsers(), "chromium")
+                for typed, choice in ((["1"], "firefox"), ([""], "chromium"), (["9", "both"], "both"), (["4"], "none")):
+                    with mock.patch("builtins.input", side_effect=typed):
+                        cli.browser([])
+                    self.assertEqual(store.browser_choice(), choice)
+                    give.assert_called_with(choice)
+                with mock.patch("builtins.input", side_effect=EOFError):   # skipped: the old choice stays
+                    cli.browser(["--window"])
+                self.assertEqual(store.browser_choice(), "none")
+            with self.assertRaises(SystemExit):
+                cli.browser(["netscape"])
+
     @unittest.skipIf(os.name == "nt", "the release is put together on Linux")
     def test_release_file_names(self):
         """Discover shows a downloaded package by its file name up to the first dot."""
@@ -665,6 +755,42 @@ class ServerTests(unittest.TestCase):
         finally:
             store.save_theme(before["primary"], None if before["auto"] else before["secondary"])
 
+    def test_browser_menu(self):
+        def summary():
+            return json.loads(self.req("/api/summary")[1])
+
+        def choose(body, headers={"X-Screentime": "1"}):
+            return self.req("/api/browser", "POST", headers, body)
+        web, self.tracker.web = self.tracker.web, {}
+        self.addCleanup(setattr, self.tracker, "web", web)
+        store.save_setting("browser", None)
+        self.assertEqual(summary()["extension"], "ok")
+        with mock.patch.object(FakePlatform, "find_extension", lambda _: "missing"), \
+                mock.patch.object(FakePlatform, "give_extensions", lambda _, c: {c: "folder"}), \
+                mock.patch.object(core, "EXTENSION_EVERY", -1), mock.patch.object(self.tracker, "_extension_in_files", False):
+            self.assertEqual(summary()["extension"], "missing")
+            self.assertFalse(summary()["ask_browser"])                  # Linux asks in a terminal
+            with mock.patch.object(FakePlatform, "asks_on_dashboard", True):
+                self.assertTrue(summary()["ask_browser"])
+                self.assertEqual(choose(b'{"browser":"firefox"}', {})[0], 403)
+                self.assertEqual(choose(b'{"browser":"firefox"}', {"X-Screentime": "1", "Host": "evil.example"})[0], 403)
+                for bad in (b"", b"[]", b'{"browser":"netscape"}', b'{"browser":["firefox"]}'):
+                    self.assertEqual(choose(bad)[0], 400)
+                self.assertTrue(summary()["ask_browser"])
+                self.assertEqual(json.loads(choose(b'{"browser":"firefox"}')[1]), {"paths": {"firefox": "folder"}})
+                self.assertFalse(summary()["ask_browser"])
+            for picked, choice in (("none", "firefox"), ("chromium", "both"), ("none", "both")):
+                choose(json.dumps({"browser": picked}).encode())
+                self.assertEqual(store.browser_choice(), choice)
+            # Reporting in: it's there. Closed browser with its files somewhere unusual: still there, for a day.
+            now = time.time()
+            for seconds, state in ((1, "ok"), (3600, "ok"), (90000, "missing")):
+                self.tracker.web = {"firefox": (set(), now - seconds)}
+                self.assertEqual(self.tracker.extension_state(), state)
+            # Removed from a browser where we could see it: say so right away.
+            self.tracker._extension_in_files, self.tracker.web = True, {"firefox": (set(), now - 60)}
+            self.assertEqual(self.tracker.extension_state(), "missing")
+
     def test_tab_icon(self):
         for path in ("/icon.png", "/favicon.ico"):
             code, body = self.req(path)
@@ -675,7 +801,7 @@ class ServerTests(unittest.TestCase):
     def test_dashboard_and_summary(self):
         code, body = self.req("/")
         self.assertEqual(code, 200)
-        self.assertIn(b"<h1>Petaltime</h1>", body)
+        self.assertIn(b'<h1><a href="https://github.com/fugaiii/petaltime"', body)   # (the name is a button to GitHub)
         code, body = self.req("/api/summary?range=week")
         self.assertEqual(json.loads(body)["range"], "week")
 
