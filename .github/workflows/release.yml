@@ -58,7 +58,8 @@ jobs:
         with: { name: "packages-${{ matrix.arch }}", path: dist/packages/ }
 
   # The .deb for 32-bit PCs, built on 32-bit Debian 12. (In Docker: GitHub's own actions can't run
-  # inside a 32-bit container. No .rpm: Fedora has no 32-bit edition.)
+  # inside a 32-bit container. No .rpm: Fedora has no 32-bit edition. seccomp=unconfined: Docker's default
+  # filter blocks socketcall, which 32-bit Debian needs for any network access.)
   deb-i386:
     name: .deb (i386)
     runs-on: ubuntu-latest
@@ -66,7 +67,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build
         run: |
-          docker run --rm --platform linux/386 -v "$PWD:/src" -w /src debian:bookworm sh -euc '
+          docker run --rm --platform linux/386 --security-opt seccomp=unconfined -v "$PWD:/src" -w /src debian:bookworm sh -euc '
             apt-get update -q
             DEBIAN_FRONTEND=noninteractive apt-get install -y -q gcc libc6-dev make pkg-config libwayland-dev libwayland-bin zip curl ca-certificates
             packaging/install-nfpm.sh x86_64
