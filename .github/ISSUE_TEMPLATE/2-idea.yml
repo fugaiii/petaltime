@@ -4,7 +4,7 @@ labels: [enhancement]
 body:
   - type: markdown
     attributes:
-      value: English or Ukrainian, whichever is easier. Можна писати українською.
+      value: Write in English, Ukrainian, Polish or Russian, whichever is easiest. Можна писати українською. Można pisać po polsku. Можно писать по-русски.
   - type: textarea
     id: idea
     attributes:

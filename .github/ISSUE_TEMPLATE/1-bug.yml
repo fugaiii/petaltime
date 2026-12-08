@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping! Short answers are fine. English or Ukrainian, whichever is easier. Можна писати українською.
+        Thanks for helping! Short answers are fine. Write in English, Ukrainian, Polish or Russian, whichever is easiest. Можна писати українською. Można pisać po polsku. Можно писать по-русски.
 
         **This page is public.** Please don't include anything private, also not in screenshots.
         Found a security problem? Please [report it privately](https://github.com/fugaiii/petaltime/security/policy) instead.
