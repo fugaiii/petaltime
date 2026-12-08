@@ -18,6 +18,7 @@ import datetime as dt
 import json
 import os
 import shutil
+import subprocess
 import sys
 import unicodedata
 import urllib.error
@@ -51,8 +52,6 @@ def ansi_styles(theme=None):
         "head": f"\033[1;{fg(theme['primary'])}m",     # section headings
         "bar": "",                                      # default (white) bars ...
         "bar2": "\033[38;5;244m",                      # ... alternating with grey bars
-        "swatch1": f"\033[{fg(theme['primary'])}m",
-        "swatch2": f"\033[{fg(theme['secondary'])}m",
     }
 
 
@@ -245,7 +244,7 @@ def days_grid(top, lay, picks, first_line):
     return lines
 
 
-def report(d, live=True, cols=None, max_cmd=None, sort_button=False, picks=None):
+def report(d, live=True, cols=None, sort_button=False, picks=None):
     """sort_button: the live view's clickable "sorted by" line under Top commands.
     picks: a list that gets {"line", "x", "width", "cmd"} for every command shown: where it is in the
     report, and its full text (the live view copies commands with it)."""
@@ -305,10 +304,10 @@ def report(d, live=True, cols=None, max_cmd=None, sort_button=False, picks=None)
         lines.append([("  nothing yet", "dim")])
     if sort == "recent" and daily and c["top"]:
         return lines + days_grid(c["top"], lay, picks, len(lines))
-    max_cmd = max_cmd or max(20, lay.cols - (54 if sort == "recent" else 40))
+    max_cmd = max(20, lay.cols - (54 if sort == "recent" else 40))
     # Run counters sit in their own right-aligned column so the commands all start together.
     counters = [f"({x['runs']}×)" if x["runs"] > 1 else "" for x in c["top"]]
-    cw = max([len(k) for k in counters] + [0])
+    cw = max(map(len, counters), default=0)
     for x, k in zip(c["top"], counters):
         cmd = x["cmd"] if len(x["cmd"]) <= max_cmd else x["cmd"][: max_cmd - 1] + "…"
         line = [("  ", None)]
@@ -385,11 +384,10 @@ def status():
     print("  open windows         " + (", ".join(st.get("open_windows", [])) or "-"))
     up = st.get("update_available")
     print(head("Updates"))
+    import core
     if up:
-        import core
         print(f"  {up['version']} is the newest version (you have {core.VERSION}): run `{core.update_command()}`")
     else:
-        import core
         print("  " + ("up to date (checked twice a day)" if core.updates_enabled()
                       else "checking is off (petaltime updates on)"))
     print(head("Files"))
@@ -455,12 +453,10 @@ def color(args):
 
 # ---------------------------------------------------------------- updating
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-RELEASES = "https://github.com/fugaiii/petaltime/releases/latest"
 
 
 def notify(summary, body):
     """Desktop notification from the command line (used by background updates)."""
-    import subprocess
     try:
         if shutil.which("notify-send"):
             subprocess.run(["notify-send", "-a", "Petaltime", summary, body], timeout=10)
@@ -474,19 +470,9 @@ def notify(summary, body):
         pass
 
 
-def code_version():
-    import re
-    try:
-        with open(os.path.join(ROOT, "src", "core.py"), encoding="utf-8") as f:
-            m = re.search(r'^VERSION = "([^"]+)"', f.read(), re.M)
-        return m.group(1) if m else "?"
-    except OSError:
-        return "?"
-
-
 def update(args):
     """git pull + ./install.sh. --auto: started from the notification (no terminal)."""
-    import subprocess
+    import core
     auto = "--auto" in args
     out = None
     if auto:
@@ -501,7 +487,6 @@ def update(args):
     def git(*a):
         return subprocess.run(["git", "-C", ROOT, *a], text=True, capture_output=True)
 
-    import core
     if core.packaged(ROOT):
         command = core.update_command(ROOT)
         print("Petaltime was installed as a package, so your package manager updates it,")
@@ -509,14 +494,14 @@ def update(args):
         print(f"    {command}\n")
         if core.copy_to_clipboard(command):
             print("It's copied for you: paste it here (Ctrl+Shift+V) and press Enter.")
-        print(f"(Or use your system's updater, or download the newest package from {RELEASES})")
+        print(f"(Or use your system's updater, or download the newest package from {core.LATEST_URL})")
         return
     if not os.path.isdir(os.path.join(ROOT, ".git")) or not shutil.which("git"):
-        fail(f"this copy wasn't installed with git, so it can't update itself. Download the newest version from {RELEASES}")
+        fail(f"this copy wasn't installed with git, so it can't update itself. Download the newest version from {core.LATEST_URL}")
     if git("status", "--porcelain", "--untracked-files=no").stdout.strip():
         fail(f"files in {ROOT} were changed by hand, so updating could lose those changes. "
              "Undo them (or run `git stash` there), then try again.")
-    old, before = code_version(), git("rev-parse", "HEAD").stdout.strip()
+    old, before = core.version_on_disk(ROOT), git("rev-parse", "HEAD").stdout.strip()
     print(f"Updating Petaltime in {ROOT} ...", flush=True)
     r = git("pull", "--ff-only")
     if r.returncode != 0:
@@ -535,15 +520,14 @@ def update(args):
     r = subprocess.run(cmd, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT if out else None,
                        stdin=subprocess.DEVNULL if auto else None)
     if r.returncode != 0:
-        fail(f"the installer stopped with an error. Run `petaltime update` in a terminal to see why"
+        fail("the installer stopped with an error. Run `petaltime update` in a terminal to see why"
              + (f" (log: {out.name})" if out else "") + ".")
-    print(f"Updated from {old} to {code_version()}. Your data and settings are unchanged.")
+    print(f"Updated from {old} to {core.version_on_disk(ROOT)}. Your data and settings are unchanged.")
 
 
 def setup(args, first=False):
     """Runs install.sh. For a package install that only does the per-person part: shell hooks,
     settings, the GNOME extension, autostart (the package can't touch anyone's home folder)."""
-    import subprocess
     if first:
         print("Setting Petaltime up for you (only needed once)...", flush=True)
     r = subprocess.run([os.path.join(ROOT, "install.sh"), *args], cwd=ROOT)

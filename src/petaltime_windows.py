@@ -116,7 +116,7 @@ def _exe_ids(pid):
     if not path:
         return []
     base = os.path.basename(path).lower()
-    return [base, base[:-4] if base.endswith(".exe") else base]
+    return [base, core.plain_id(base)]
 
 
 def is_cloaked(hwnd):
@@ -183,7 +183,6 @@ def file_description(path):
 # ---------------------------------------------------------------- platform
 class WindowsPlatform(core.Platform):
     name = "windows"
-    commands_supported = False
     update_how = ("Download the newest .exe (x64, or x86 on 32-bit Windows), quit this version from the tray, "
                   "then run the new one.")
 
@@ -320,13 +319,13 @@ class Runner:
 
 
 # ---------------------------------------------------------------- start with Windows
-def exe_command(background=True):
+def autostart_command():
     if getattr(sys, "frozen", False):
         cmd = f'"{sys.executable}"'
     else:
         pyw = sys.executable.replace("python.exe", "pythonw.exe")
         cmd = f'"{pyw}" "{os.path.abspath(__file__)}"'
-    return cmd + (" --background" if background else "")
+    return cmd + " --background"
 
 
 def autostart_enabled():
@@ -343,7 +342,7 @@ def set_autostart(on):
     import winreg
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
         if on:
-            winreg.SetValueEx(k, APP_NAME, 0, winreg.REG_SZ, exe_command())
+            winreg.SetValueEx(k, APP_NAME, 0, winreg.REG_SZ, autostart_command())
         else:
             try:
                 winreg.DeleteValue(k, APP_NAME)
@@ -453,13 +452,13 @@ def selftest(path):
             return list(im.size)
     attempt("tray_icon", tray_icon)
     attempt("locked", lambda: is_locked([]))
+
     def audio():
         platform.thread_init()
         return [list(map(str, s)) for s in platform.read_audio()]
     attempt("audio", audio)
     attempt("name_of_this_process", lambda: platform.app_name(exe_ids(os.getpid()), os.getpid()))
-    attempt("update_check", lambda: core.newer_release(
-        {"tag_name": "v999.0.0", "html_url": "https://github.com/fugaiii/petaltime/releases/tag/v999.0.0"}))
+    attempt("update_check", lambda: core.newer_release({"tag_name": "v999.0.0"}))
     attempt("update_check_live", core.check_for_update)   # (None: this is the newest version)
     attempt("explorer_description", lambda: file_description(os.path.join(os.environ["WINDIR"], "explorer.exe")))
     runner = Runner()

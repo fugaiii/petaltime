@@ -1,7 +1,11 @@
 """Shared storage + reporting for petaltime (used by the daemon and the CLI)."""
+import colorsys
 import datetime as dt
+import json
 import os
+import re
 import sqlite3
+import unicodedata
 
 if os.name == "nt":
     DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "petaltime")
@@ -99,8 +103,7 @@ def merge(spans):
     out = []
     for a, b in sorted(spans):
         if out and a <= out[-1][1]:
-            if b > out[-1][1]:
-                out[-1][1] = b
+            out[-1][1] = max(out[-1][1], b)
         else:
             out.append([a, b])
     return out
@@ -129,8 +132,6 @@ def buckets_for(name, start, end):
 def clean_text(text):
     """Make text safe to show: drop control characters (from mistyped keys like arrows or Ctrl+…),
     broken bytes (shown as � or ¤) and other invisible characters; tabs/newlines become spaces."""
-    import re
-    import unicodedata
     # Whole key codes first (arrow keys arrive as ESC [ A), so no stray "[A" is left behind.
     text = re.sub(r"\x1b(\[[0-?]*[ -/]*[@-~]|O.|.)?", "", str(text))
     out = []
@@ -214,7 +215,7 @@ def summarize(db, name, top_commands=None, extra_intervals=(), extra_commands=()
         if ex:
             g["failed"] += 1
             g["exit_codes"].add(ex)
-    ordered = sorted(groups.values(), key=COMMAND_SORTS[sort][1])   # (sort first, then cut)
+    ordered = sorted(groups.values(), key=COMMAND_SORTS[sort][1])
     top = ordered[:top_commands]
     if sort == "recent" and top:   # never stop in the middle of a day
         last_day = dt.date.fromtimestamp(top[-1]["last"])
@@ -274,6 +275,35 @@ def exit_note(c):
     return f"({c['failed']} failed, exit {codes})"
 
 
+# ---------------------------------------------------------------- small settings
+SETTINGS_PATH = os.path.join(CONFIG_DIR, "settings.json")
+
+
+def read_json(path):
+    """The settings saved in a file; {} if it's missing or broken."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_json(path, data):
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    os.replace(path + ".tmp", path)
+
+
+def load_settings():
+    return read_json(SETTINGS_PATH)
+
+
+def save_setting(key, value):
+    write_json(SETTINGS_PATH, {**load_settings(), key: value})
+
+
 # ---------------------------------------------------------------- colour theme
 # Shared by the terminal views and the web dashboard. "primary" is the main colour (headings,
 # bars); "secondary" is the accent (totals, outlines) and, if not chosen, a darker shade of primary.
@@ -309,36 +339,10 @@ def rgb(hex_color):
 
 def darker(hex_color):
     """A darker, softer shade of the same hue (pink #ffafd7 -> about #d787af)."""
-    import colorsys
     r, g, b = (c / 255 for c in rgb(hex_color))
-    h, l, s = colorsys.rgb_to_hls(r, g, b)
-    r, g, b = colorsys.hls_to_rgb(h, max(0.0, l - 0.16), s * 0.55)
+    hue, light, sat = colorsys.rgb_to_hls(r, g, b)
+    r, g, b = colorsys.hls_to_rgb(hue, max(0.0, light - 0.16), sat * 0.55)
     return "#" + "".join(f"{round(c * 255):02x}" for c in (r, g, b))
-
-
-# ---------------------------------------------------------------- small settings
-SETTINGS_PATH = os.path.join(CONFIG_DIR, "settings.json")
-
-
-def load_settings():
-    import json
-    try:
-        with open(SETTINGS_PATH, encoding="utf-8") as f:
-            d = json.load(f)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def save_setting(key, value):
-    import json
-    d = load_settings()
-    d[key] = value
-    os.makedirs(CONFIG_DIR, exist_ok=True)
-    tmp = SETTINGS_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(d, f, indent=1)
-    os.replace(tmp, SETTINGS_PATH)
 
 
 def load_theme():
@@ -350,14 +354,7 @@ def load_theme():
     except OSError:
         mtime = None
     if _theme_cache[0] != mtime or _theme_cache[1] is None:
-        data = {}
-        if mtime is not None:
-            try:
-                import json
-                with open(THEME_PATH, encoding="utf-8") as f:
-                    data = json.load(f)
-            except (OSError, ValueError):
-                data = {}
+        data = read_json(THEME_PATH)
         primary = parse_color(data.get("primary")) or DEFAULT_PRIMARY
         secondary = parse_color(data.get("secondary"))
         _theme_cache = (mtime, {"primary": primary, "secondary": secondary or darker(primary),
@@ -367,16 +364,11 @@ def load_theme():
 
 def save_theme(primary, secondary=None):
     """Save colours (names or hex). secondary=None means 'a darker shade of primary'."""
-    import json
+    global _theme_cache
     p, s = parse_color(primary), parse_color(secondary) if secondary else None
     if not p or (secondary and not s):
         raise ValueError("not a colour: " + str(primary if not p else secondary))
-    os.makedirs(CONFIG_DIR, exist_ok=True)
-    tmp = THEME_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"primary": p, "secondary": s}, f)
-    os.replace(tmp, THEME_PATH)
-    global _theme_cache
+    write_json(THEME_PATH, {"primary": p, "secondary": s})
     _theme_cache = (None, None)   # file timestamps can be too coarse to notice a quick second save
     return load_theme()
 

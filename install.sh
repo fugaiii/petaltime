@@ -25,7 +25,7 @@ for a in "$@"; do
         --deps-only) DEPS_ONLY=1 ;;
         --no-shell-hook) HOOKS=0 ;;
         --no-autostart) AUTOSTART=0 ;;
-        -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $a (see --help)"; exit 1 ;;
     esac
 done
@@ -207,30 +207,30 @@ if [[ -n $PACKAGED ]]; then
         mkdir -p "$BIN" && ln -sfn "$DIR/src/petaltime_cli.py" "$BIN/screentime"   # old name, for habits and scripts
     fi
 else
-step "Installing the petaltime command"
-mkdir -p "$BIN"
-chmod +x "$DIR/src/petaltime_cli.py" "$DIR/src/petaltimed.py"
-ln -sfn "$DIR/src/petaltime_cli.py" "$BIN/petaltime"
-ln -sfn "$DIR/src/petaltime_cli.py" "$BIN/petal"
-ok "$BIN/petaltime (and the short version: petal)"
-if [[ $HAD_SCREENTIME == 1 ]]; then
-    ln -sfn "$DIR/src/petaltime_cli.py" "$BIN/screentime"   # old name, for habits and scripts
-fi
-# Many distros only add ~/.local/bin to PATH if it existed when you logged in, so a fresh
-# install wouldn't find `petaltime` until the next login. Add it to the shells' startup files.
-path_block() {  # file
-    [[ -f $1 ]] || return 0
-    sed -i '/# >>> petaltime path >>>/,/# <<< petaltime path <<</d' "$1"
-    # shellcheck disable=SC2016
-    printf '\n# >>> petaltime path >>>\ncase ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac\n# <<< petaltime path <<<\n' >> "$1"
-}
-path_block "$HOME/.bashrc"
-command -v zsh >/dev/null && { touch "$HOME/.zshrc"; path_block "$HOME/.zshrc"; }
-if command -v fish >/dev/null; then
-    mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d"
-    echo 'fish_add_path -g $HOME/.local/bin' > "${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/petaltime-path.fish"
-fi
-case ":$PATH:" in *":$BIN:"*) ;; *) warn "open a new terminal to use the petaltime command (or run $BIN/petaltime)" ;; esac
+    step "Installing the petaltime command"
+    mkdir -p "$BIN"
+    chmod +x "$DIR/src/petaltime_cli.py" "$DIR/src/petaltimed.py"
+    ln -sfn "$DIR/src/petaltime_cli.py" "$BIN/petaltime"
+    ln -sfn "$DIR/src/petaltime_cli.py" "$BIN/petal"
+    ok "$BIN/petaltime (and the short version: petal)"
+    if [[ $HAD_SCREENTIME == 1 ]]; then
+        ln -sfn "$DIR/src/petaltime_cli.py" "$BIN/screentime"   # old name, for habits and scripts
+    fi
+    # Many distros only add ~/.local/bin to PATH if it existed when you logged in, so a fresh
+    # install wouldn't find `petaltime` until the next login. Add it to the shells' startup files.
+    path_block() {  # file
+        [[ -f $1 ]] || return 0
+        sed -i '/# >>> petaltime path >>>/,/# <<< petaltime path <<</d' "$1"
+        # shellcheck disable=SC2016
+        printf '\n# >>> petaltime path >>>\ncase ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac\n# <<< petaltime path <<<\n' >> "$1"
+    }
+    path_block "$HOME/.bashrc"
+    command -v zsh >/dev/null && { touch "$HOME/.zshrc"; path_block "$HOME/.zshrc"; }
+    if command -v fish >/dev/null; then
+        mkdir -p "$XCONF/fish/conf.d"
+        echo 'fish_add_path -g $HOME/.local/bin' > "$XCONF/fish/conf.d/petaltime-path.fish"
+    fi
+    case ":$PATH:" in *":$BIN:"*) ;; *) warn "open a new terminal to use the petaltime command (or run $BIN/petaltime)" ;; esac
 fi
 
 CONF_DIR="$XCONF/petaltime"
@@ -249,7 +249,7 @@ fi
 if [[ $IS_GNOME == 1 ]] || command -v gnome-shell >/dev/null; then
     step "GNOME Shell extension (lets petaltime see the focused window)"
     UUID="screentime@fugaiii.github.io"
-    EXT="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$UUID"
+    EXT="$XDATA/gnome-shell/extensions/$UUID"
     ver=$(gnome-shell --version 2>/dev/null | grep -oE '[0-9]+' | head -1 || echo 45)
     src="$DIR/linux/gnome-extension"; (( ${ver:-45} < 45 )) && src="$DIR/linux/gnome-extension-legacy"
     mkdir -p "$EXT"
@@ -278,7 +278,7 @@ if [[ $HOOKS == 1 ]]; then
         add_block "$HOME/.zshrc" "[ -f \"$DIR/linux/shell/hook.zsh\" ] && . \"$DIR/linux/shell/hook.zsh\"" && ok "zsh (~/.zshrc)"
     fi
     if command -v fish >/dev/null; then
-        FISH_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d"
+        FISH_DIR="$XCONF/fish/conf.d"
         mkdir -p "$FISH_DIR"
         ln -sfn "$DIR/linux/shell/hook.fish" "$FISH_DIR/petaltime.fish" && ok "fish ($FISH_DIR/petaltime.fish)"
     fi
@@ -288,10 +288,7 @@ fi
 # ------------------------------------------------------------------ 6. start at login
 step "Starting the tracker"
 PY="$(command -v python3)"
-if [[ $AUTOSTART == 1 && -n $PACKAGED ]] && systemctl --user show-environment >/dev/null 2>&1; then
-    # The package put petaltimed.service in /usr/lib/systemd/user and switched it on for everyone.
-    systemctl --user daemon-reload
-    systemctl --user enable petaltimed.service >/dev/null 2>&1 || true
+start_service() {
     systemctl --user restart petaltimed.service
     sleep 2
     if systemctl --user is-active --quiet petaltimed.service; then
@@ -299,29 +296,32 @@ if [[ $AUTOSTART == 1 && -n $PACKAGED ]] && systemctl --user show-environment >/
     else
         warn "it didn't start. See:  journalctl --user -u petaltimed -n 30"
     fi
-elif [[ $AUTOSTART == 1 && -n $PACKAGED ]]; then
-    # (Alpine and other systems without systemd: the package added /etc/xdg/autostart/petaltimed.desktop.)
+}
+start_without_systemd() {  # autostart folder
     pkill -f "$DIR/src/petaltimed.py" 2>/dev/null || true
     nohup "$PY" "$DIR/src/petaltimed.py" >/dev/null 2>&1 &
-    ok "running, and starts at login via /etc/xdg/autostart/petaltimed.desktop"
+    ok "running, and starts at login via $1/petaltimed.desktop"
     warn "Window managers like Sway/Hyprland ignore that folder: add  exec $PY $DIR/src/petaltimed.py  to your config."
+}
+if [[ $AUTOSTART == 1 && -n $PACKAGED ]] && systemctl --user show-environment >/dev/null 2>&1; then
+    # The package put petaltimed.service in /usr/lib/systemd/user and switched it on for everyone.
+    systemctl --user daemon-reload
+    systemctl --user enable petaltimed.service >/dev/null 2>&1 || true
+    start_service
+elif [[ $AUTOSTART == 1 && -n $PACKAGED ]]; then
+    # (Alpine and other systems without systemd: the package added /etc/xdg/autostart/petaltimed.desktop.)
+    start_without_systemd "/etc/xdg/autostart"
 elif [[ $AUTOSTART == 1 ]] && systemctl --user show-environment >/dev/null 2>&1; then
-    UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+    UNIT_DIR="$XCONF/systemd/user"
     mkdir -p "$UNIT_DIR"
     systemctl --user disable petaltimed.service >/dev/null 2>&1 || true
     rm -f "$UNIT_DIR/petaltimed.service"  # (older versions linked it into the repo)
     sed -e "s|@PYTHON@|$PY|" -e "s|@DIR@|$DIR|" "$DIR/linux/petaltimed.service" > "$UNIT_DIR/petaltimed.service"
     systemctl --user daemon-reload
     systemctl --user enable petaltimed.service >/dev/null 2>&1
-    systemctl --user restart petaltimed.service
-    sleep 2
-    if systemctl --user is-active --quiet petaltimed.service; then
-        ok "running, and starts automatically when you log in (systemd user service)"
-    else
-        warn "it didn't start. See:  journalctl --user -u petaltimed -n 30"
-    fi
+    start_service
 elif [[ $AUTOSTART == 1 ]]; then
-    AUTO="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+    AUTO="$XCONF/autostart"
     mkdir -p "$AUTO"
     cat > "$AUTO/petaltimed.desktop" <<EOF
 [Desktop Entry]
@@ -331,10 +331,7 @@ Exec=$PY $DIR/src/petaltimed.py
 X-GNOME-Autostart-enabled=true
 NoDisplay=true
 EOF
-    pkill -f "$DIR/src/petaltimed.py" 2>/dev/null || true
-    nohup "$PY" "$DIR/src/petaltimed.py" >/dev/null 2>&1 &
-    ok "running, and starts at login via $AUTO/petaltimed.desktop"
-    warn "Window managers like Sway/Hyprland ignore that folder: add  exec $PY $DIR/src/petaltimed.py  to your config."
+    start_without_systemd "$AUTO"
 else
     ok "skipped (start it yourself with: $PY $DIR/src/petaltimed.py)"
 fi

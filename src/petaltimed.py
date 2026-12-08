@@ -137,8 +137,7 @@ class Names:
         self._maybe_rebuild()
         cands = [str(c) for c in candidates if c]
         for c in cands:
-            low = c.lower()
-            hit = self.idx.get(low) or self.idx.get(low[: -len(".desktop")] if low.endswith(".desktop") else low)
+            hit = self.idx.get(c.lower()) or self.idx.get(c.lower().removesuffix(".desktop"))
             if hit:
                 return hit
         if not cands:
@@ -168,8 +167,7 @@ def steam_app_of(pid):
 
 
 def has(cmd):
-    from shutil import which
-    return which(cmd) is not None
+    return shutil.which(cmd) is not None
 
 
 def run_json(cmd, timeout=3):
@@ -346,10 +344,9 @@ def bus_has(bus, name):
 class Service(dbus.service.Object):
     """KWin script and GNOME extension call Window() whenever the focused window changes."""
 
-    def __init__(self, bus, tracker, platform):
+    def __init__(self, bus, tracker):
         super().__init__(bus, BUS_PATH)
         self.tracker = tracker
-        self.platform = platform
         self.last_report = 0.0
 
     @dbus.service.method(BUS_NAME)
@@ -538,22 +535,18 @@ class WaylandIdle:
             return
         GLib.io_add_watch(self.proc.stdout, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, self._on_line)
 
-    def _on_line(self, src, cond):
+    def _on_line(self, src, _cond):
         line = src.readline()
         if not line:  # helper exited (compositor restarted, or it lacks the protocol)
             self.proc.wait()
             self.failures += 1
             delay = min(300, 10 * self.failures)
             log(f"idle helper exited; restarting in {delay}s")
-            GLib.timeout_add_seconds(delay, self._restart)
+            GLib.timeout_add_seconds(delay, self.start)
             return False
         self.failures = 0
         self.tracker.set_idle(line.strip() == "idle")
         return True
-
-    def _restart(self):
-        self.start()
-        return False
 
     def poll(self):
         pass
@@ -685,7 +678,6 @@ class Session:
                 self.tracker.set_window(ids, pid, zoom, windows)
         if self.idle:
             self.idle.poll()
-        return True
 
 
 def watch_lock(bus, system_bus, tracker):
@@ -721,7 +713,6 @@ def add_signal(sig, handler):
 
 
 # ---------------------------------------------------------------- notifications + updates
-ROOT = os.path.dirname(HERE)
 UPDATED_MARKER = os.path.join(store.DATA_DIR, ".updated-from")
 
 
@@ -766,13 +757,13 @@ class Notifier:
 
 
 def is_git_install():
-    return os.path.isdir(os.path.join(ROOT, ".git")) and bool(shutil.which("git"))
+    return os.path.isdir(os.path.join(ROOT, ".git")) and has("git")
 
 
 def run_update_in_background():
     """`petaltime update --auto`, outside this service: the installer restarts the service."""
     cmd = [sys.executable, os.path.join(HERE, "petaltime_cli.py"), "update", "--auto"]
-    if shutil.which("systemd-run"):
+    if has("systemd-run"):
         cmd = ["systemd-run", "--user", "--collect", "--quiet", "--unit", f"petaltime-update-{int(time.time())}"] + cmd
     try:
         subprocess.Popen(cmd, start_new_session=True, stdin=subprocess.DEVNULL,
@@ -800,8 +791,7 @@ def copy_update_command(notifier, command):
         notifier.send("Couldn't copy the command", f"Type this into a terminal and press Enter:\n{command}")
 
 
-def setup_updates(bus, tracker, notifier):
-
+def setup_updates(tracker, notifier):
     def announce(found):
         command = tracker.platform.update_command
         can_click = is_git_install() and not core.packaged()
@@ -938,7 +928,7 @@ def main():
             if attempt == 4:
                 sys.exit("petaltimed: already running")
             time.sleep(1)
-    service = Service(bus, tracker, platform)
+    service = Service(bus, tracker)
     watch_lock(bus, system_bus, tracker)
 
     session = Session(bus, tracker, platform, service)
@@ -948,7 +938,7 @@ def main():
     core.start_server(tracker)
     tracker.start_audio()
     notifier = Notifier(bus)
-    setup_updates(bus, tracker, notifier)
+    setup_updates(tracker, notifier)
     GLib.timeout_add_seconds(POLL, core.safe(session.poll))
     GLib.timeout_add_seconds(core.TICK, core.safe(tracker.tick))
     GLib.timeout_add_seconds(core.FLUSH, core.safe(tracker.flush))

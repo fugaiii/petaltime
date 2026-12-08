@@ -7,9 +7,12 @@ import json
 import os
 import re
 import shutil
+import socket
+import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -159,7 +162,6 @@ def package_update_how(app_dir=None):
 
 def copy_to_clipboard(text):
     """Put text on the clipboard (KDE, Wayland or X11). True if it worked."""
-    import subprocess
     tries = []
     if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper():
         tries.append(["dbus-send", "--session", "--print-reply", "--dest=org.kde.klipper", "/klipper",
@@ -184,7 +186,6 @@ def copy_to_clipboard(text):
 def version_on_disk(app_dir=None):
     """VERSION as written in src/core.py right now (None if the file is gone).
     Differs from VERSION when a package manager has updated the files under a running tracker."""
-    import re
     try:
         with open(os.path.join(app_dir or APP_DIR, "src", "core.py"), encoding="utf-8") as f:
             m = re.search(r'^VERSION = "([^"]+)"', f.read(), re.M)
@@ -247,7 +248,8 @@ class AppRules:
         if mtime == self.mtime:
             return
         self.mtime = mtime
-        hidden, always, names, listen = set(), {}, {}, set(LISTEN_APPS)   # built aside, then swapped in (other threads read these)
+        # Built aside, then swapped in: other threads read these.
+        hidden, always, names, listen = set(), {}, {}, set(LISTEN_APPS)
         section = None
         try:
             with open(self.path, encoding="utf-8") as f:
@@ -261,7 +263,7 @@ class AppRules:
                         hidden.add(line.lower())
                     elif section == "listen":
                         if line.startswith("-"):
-                            listen -= {plain_id(line[1:]), line[1:].strip().lower()}
+                            listen.discard(plain_id(line[1:]))
                         else:
                             listen.add(plain_id(line))
                     elif section in ("always", "names"):
@@ -338,13 +340,7 @@ class SteamGames:
                     libs += [os.path.join(p, "steamapps") for p in _vdf_values(f.read(), "path")]
             except OSError:
                 pass
-        seen, out = set(), []
-        for lib in libs:
-            real = os.path.realpath(lib)
-            if real not in seen and os.path.isdir(real):
-                seen.add(real)
-                out.append(real)
-        return out
+        return [lib for lib in dict.fromkeys(map(os.path.realpath, libs)) if os.path.isdir(lib)]
 
     def _refresh(self):
         now = time.time()
@@ -422,7 +418,7 @@ class Tracker:
         self.db = store.connect()
         self.rules = AppRules(config_path)
         self.rules.refresh()
-        self.update = None          # {"version", "url"} when a newer release exists (Windows)
+        self.update = None          # what newer_release() found, when there's a newer version
         self.open_windows = set()   # window classes / app ids currently open (not minimized)
         self.idle = False
         self.locked = False
@@ -594,7 +590,6 @@ class Tracker:
                     self.open[k][2] = now
                 else:
                     self.open[k] = [None, now, now, k]
-        return True
 
     def cut_sound(self, cut):
         """You left the computer at `cut`: sound from apps that don't count while you're away
@@ -627,7 +622,6 @@ class Tracker:
                         self.db.execute("UPDATE intervals SET end=? WHERE id=?", (b, rowid))
                 self.ingest_commands()
                 self.prune()
-        return True
 
     def fix_steam_names(self):
         """Older versions could save a Steam game as "Steam_app_<id>", and a game that isn't installed
@@ -684,7 +678,7 @@ class Tracker:
         tmp = path + ".ingest"
         rows = self.read_cmd_log(tmp)   # left over if we stopped mid-save last time
         try:
-            os.replace(path, tmp)   # (the leftover, if any, was read above)
+            os.replace(path, tmp)
             rows += self.read_cmd_log(tmp)
         except FileNotFoundError:
             if not rows:
@@ -746,7 +740,7 @@ def make_handler(tracker):
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *a):
-            if (os.environ.get("PETALTIME_DEBUG") or os.environ.get("SCREENTIME_DEBUG")):
+            if os.environ.get("PETALTIME_DEBUG") or os.environ.get("SCREENTIME_DEBUG"):
                 log(self.command, self.path, "Host=" + str(self.headers.get("Host")),
                     "Origin=" + str(self.headers.get("Origin")), fmt % a)
 
@@ -863,6 +857,10 @@ def make_handler(tracker):
 
 
 # ---------------------------------------------------------------- update check
+UPDATE_EVERY = 12 * 3600
+UPDATE_RETRY = 300   # after a failed check (not online yet at login, ...), try again this soon
+
+
 def version_tuple(text):
     """'v2.1.10' -> (2, 1, 10); None if it isn't a version."""
     parts = str(text).strip().lstrip("vV").split(".")
@@ -897,27 +895,19 @@ def update_text(found, command="", can_click=False):
 
 def check_for_update():
     """Ask GitHub for the newest release. Sends nothing but a normal request with
-    'Petaltime/<version>' as the user agent. Returns {"version", "url"} or None."""
-    import urllib.request
+    'Petaltime/<version>' as the user agent. Returns newer_release()'s answer."""
     req = urllib.request.Request(RELEASES_API, headers={
         "User-Agent": f"Petaltime/{VERSION}", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=15) as r:
         return newer_release(json.load(r))
 
 
-UPDATE_EVERY = 12 * 3600
-
-
 def updates_enabled():
     return store.load_settings().get("check_updates", True) is not False
 
 
-UPDATE_RETRY = 300   # after a failed check (not online yet at login, ...), try again this soon
-
-
 def update_loop(tracker, on_new, first_delay=5):
-    """Check GitHub for a newer version right after starting, then twice a day. A check that
-    fails (e.g. no network yet just after logging in) is retried after a few minutes.
+    """Check GitHub for a newer version right after starting, then every UPDATE_EVERY seconds.
     on_new(found) is called once per new version (from this thread)."""
     time.sleep(first_delay)
     told = None
@@ -935,7 +925,7 @@ def update_loop(tracker, on_new, first_delay=5):
                     told = found["version"]
                     log("update available:", found["version"])
                     on_new(found)
-            except Exception as e:   # offline, GitHub down, ...: try again soon
+            except Exception as e:   # offline, GitHub down, ...
                 log("update check failed:", repr(e))
                 wait = UPDATE_RETRY
         else:
@@ -967,7 +957,6 @@ def start_server(tracker):
 
 
 def port_in_use():
-    import socket
     with socket.socket() as s:
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", PORT)) == 0

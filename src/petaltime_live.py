@@ -22,6 +22,7 @@ class Live:
         self.lines, self.live, self.updated = [], True, ""
         self.hint_until = time.monotonic() + 5   # the key help shows for 5 s (press ? to see it again)
         self.theme = None
+        self.update = None           # {"version", ...} when there's a newer version
         self.picker = None           # colour picker: {"sel": index, "target": "main"|"accent", "rows": [...]}
         self.message = ("", 0.0)
         self.sort = store.command_sort()
@@ -96,7 +97,7 @@ class Live:
             hint = " " + self.message[0]
         elif self.pick is not None:
             hint = " copy a command: arrow keys choose · Enter or a click copies · Esc cancels"
-        elif not hint and getattr(self, "update", None):
+        elif not hint and self.update:
             hint = (f" ✨ Petaltime {self.update['version']} is the newest version: run `{cli.update_command()}`"
                     " (press u to copy it)")
         foot = f"{hint}{more}{state}"
@@ -372,7 +373,7 @@ class Live:
                 return
             if key == ord("?"):
                 self.hint_until = time.monotonic() + 5
-            if key == ord("u") and getattr(self, "update", None):
+            if key == ord("u") and self.update:
                 import core
                 cmd = cli.update_command()
                 text = (f"copied `{cmd}`: quit (q), paste it (Ctrl+Shift+V) and press Enter"
