@@ -176,7 +176,8 @@ You never need "Source code": GitHub adds that by itself.
 
 ## Help and license
 
-Found a bug or have an idea? [Open an issue](https://github.com/fugaiii/petaltime/issues). Want to work on the code? See
-[For developers](docs/developers.md).
+Found a bug or have an idea? [Open an issue](https://github.com/fugaiii/petaltime/issues/new/choose).
+Just a question? [Ask in Discussions](https://github.com/fugaiii/petaltime/discussions/categories/q-a).
+A security problem? [Tell me privately](SECURITY.md). Want to work on the code? See [For developers](docs/developers.md).
 
 Petaltime is free software under the [GPL-3.0](LICENSE): use it, change it and share it, as long as shared versions stay open source.

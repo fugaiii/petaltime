@@ -1,0 +1,65 @@
+name: Something's wrong
+description: Petaltime doesn't start, counts something wrong, looks broken...
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping! Short answers are fine. English or Ukrainian, whichever is easier. Можна писати українською.
+
+        **This page is public.** Please don't include anything private, also not in screenshots.
+        Found a security problem? Please [report it privately](https://github.com/fugaiii/petaltime/security/policy) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect instead? You can drag screenshots in here.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux, KDE Plasma
+        - Linux, GNOME
+        - Linux, Sway, Hyprland or niri
+        - Linux, another desktop
+        - I don't know
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Linux distribution
+      description: Only on Linux.
+      placeholder: Ubuntu 26.04
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install Petaltime?
+      options:
+        - Windows .exe
+        - Linux package (apt, dnf, zypper, apk, or a downloaded file)
+        - Linux, with git
+        - I don't know
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Petaltime version
+      description: "Linux: type `petaltime --version`. Windows: it's in the name of the .exe you downloaded. Not sure? Write \"don't know\"."
+      placeholder: 3.5.1
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Status (optional, but it helps a lot)
+      description: |
+        Linux: the output of `petaltime status`. Windows: what http://127.0.0.1:7777/api/status shows.
+        **It lists your open windows, and file paths that can include your username.** Delete anything you don't want to share.
+      render: text
