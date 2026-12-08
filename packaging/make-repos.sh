@@ -23,7 +23,12 @@ gpg --dearmor < "$site/petaltime.asc" > "$site/petaltime.gpg"
 # apt (Debian, Ubuntu, Mint, Pop!_OS...)
 if have '*.deb'; then
 mkdir -p "$site/deb/pool"
-cp "$pkgs"/*.deb "$site/deb/pool/"
+# apt-ftparchive only finds files called NAME_VERSION_ARCH.deb, but the release has friendlier names
+# (see release-names.sh): take the version and architecture from inside the package.
+for f in "$pkgs"/*.deb; do
+    v=$(dpkg-deb -f "$f" Version) a=$(dpkg-deb -f "$f" Architecture)
+    cp "$f" "$site/deb/pool/petaltime_${v}_$a.deb"
+done
 cd "$site/deb"
 for arch in amd64 arm64; do
     mkdir -p "dists/stable/main/binary-$arch"
