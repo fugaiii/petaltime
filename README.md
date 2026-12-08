@@ -1,9 +1,6 @@
-<p align="center"><img src="assets/icon.png" width="96" alt=""></p>
-
-<h1 align="center">Petaltime</h1>
+<h1 align="center"><img src="assets/banner.png" width="640" alt="Petaltime: a private screen-time tracker for Linux and Windows"></h1>
 
 <p align="center">
-A private, pretty screen-time tracker for <b>Linux</b> and <b>Windows</b>.<br>
 See the apps you actually use, the websites you listen to, and how long your terminal commands take.
 </p>
 
