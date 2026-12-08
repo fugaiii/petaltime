@@ -1,0 +1,434 @@
+# The Petaltime guide
+
+Everything that didn't fit in the [README](../README.md). Looking for one command, key or setting? See [All options](options.md).
+
+- [What it counts](#what-it-counts)
+- [Supported systems](#supported-systems)
+- [Installing: the details](#installing-the-details)
+- [Browser extension help](#browser-extension-help)
+- [Using it](#using-it)
+- [Colours](#colours)
+- [Settings (`apps.conf`)](#settings-appsconf)
+- [Privacy and how it works](#privacy-and-how-it-works)
+- [Updating](#updating) · [Uninstalling](#uninstalling)
+- [Troubleshooting](#troubleshooting)
+
+## What it counts
+
+| What | When it counts |
+|---|---|
+| **The app you're using** | While its window is focused, until you've been away from the keyboard and mouse for **5 minutes**. Locking the screen stops it immediately. |
+| **Anything playing sound** | Music, videos, games, calls: even in the background and even when you're not touching the computer. Petaltime checks for *real* sound, so apps that keep a silent audio channel open don't count. |
+| **...unless you've left** | If you lock the screen or don't touch the keyboard and mouse for **15 minutes**, sound from games and other apps stops counting, and the time since you last touched anything is taken off. So a game left in its lobby while you make food doesn't count. Music, videos and calls (Spotify, VLC, Discord, Zoom, browsers...) keep counting; you can [add more](#settings-appsconf). |
+| **Websites with sound** | With the [browser extension](../README.md#add-the-browser-extension), sound from your browser is listed **by website** (youtube.com, music.apple.com, ...) instead of just "Firefox". |
+| **Zoom meetings** | The whole meeting, even if you just listen and never touch the keyboard. |
+| **"Always" apps** | Apps you choose (a desktop pet, a timer...) count whenever they're open and you're at the computer. See [Settings](#settings-appsconf). |
+| **Terminal commands** *(Linux)* | How long each command in bash, zsh or fish takes, grouped by command, with exit codes when they fail. |
+
+Things happening at the same time (e.g. music while you code) are **counted once** in your total.
+Short breaks of up to 30 seconds (switching windows, clicking a panel) count in the total too; longer ones don't.
+Apps and websites you used for less than 15 seconds aren't listed (they still count towards the total).
+System parts (panels, the lock screen, screenshot tools, the Windows taskbar...) are never listed as apps.
+
+Data is kept for **this month and last month**; anything older is deleted automatically.
+
+## Supported systems
+
+| System | What you get |
+|---|---|
+| **Windows 10 / 11** | Tray app + web dashboard. |
+| **Linux: KDE Plasma 5 and 6** (Wayland or X11) | Everything: web dashboard, `petaltime` terminal command, live view, command timing. |
+| **Linux: GNOME 40+** (Wayland or X11) | Everything (installs a tiny GNOME Shell extension; log out and back in once). |
+| **Linux: Sway, Hyprland, niri** | Everything. |
+| **Linux: Xfce, Cinnamon, MATE, LXQt, Budgie, i3, Openbox...** (X11) | Everything. |
+| Other Wayland compositors | Sound, websites and commands are counted; the focused app isn't (there's no standard way to see it). |
+
+How well tested: KDE Plasma 6 (Wayland) is used every day. Windows, X11 (Openbox) and Sway are tested automatically
+on every change, and the installer is tested on Debian, Ubuntu, Fedora, Arch and openSUSE. GNOME, Plasma 5, Hyprland
+and niri support is written to their documentation but hasn't been tried on a real machine yet. If something doesn't
+work there, please [open an issue](https://github.com/fugaiii/petaltime/issues) with the output of `petaltime status`.
+
+Linux distributions: anything with **apt** (Debian, Ubuntu, Mint, Pop!_OS), **dnf** (Fedora), **pacman** (Arch, Manjaro, EndeavourOS),
+**zypper** (openSUSE), **xbps** (Void) or **apk** (Alpine). The installer is tested on Debian, Ubuntu, Fedora, Arch and openSUSE,
+and the packages on Debian, Ubuntu, Fedora, openSUSE, Alpine and Arch.
+Sound needs **PipeWire** or **PulseAudio** (every mainstream distro has one of them).
+
+## Installing: the details
+
+The steps themselves are in the [README](../README.md#install).
+
+### Windows
+
+You can put the .exe anywhere (e.g. in `Documents`); it doesn't need installing.
+
+- **Open the dashboard:** click the tray icon, or run the .exe again, or visit http://127.0.0.1:7777 (bookmark it!).
+- **Start with Windows:** on by default. Right-click the tray icon to turn **Start with Windows** off or on.
+- **Quit:** right-click the tray icon → **Quit Petaltime**.
+- **Websites with sound:** the first time, the dashboard asks **which browser you use** and gets the right
+  [browser extension](../README.md#add-the-browser-extension) ready. To choose again, right-click the tray icon →
+  **Get the browser extension**.
+
+On Windows, Petaltime is web-only: there's no terminal command, and terminal commands aren't timed.
+
+### Linux, with a package
+
+**Arch, Manjaro, EndeavourOS:** Petaltime isn't in the AUR yet, so [install it with git](../README.md#install-with-git) for now.
+(If you know makepkg: `packaging/aur/PKGBUILD` in this repository builds a package.)
+
+When asked whether to trust the key (apt and dnf do this once), say yes: it's Petaltime's own signing key.
+The first two lines only add Petaltime as a package source. You don't need to do that again.
+
+**After installing:** the tracker starts by itself (right away, and every time you log in) and sets itself up for
+you: your settings file, command timing for bash/zsh/fish, and on GNOME the GNOME Shell extension (log out and back
+in once). Open **http://127.0.0.1:7777**, or type `petaltime` in a **new** terminal. On another account on the same
+computer, the same happens the first time that person logs in.
+
+The first time, a small terminal window also opens and asks **which browser you use**, to get the right
+[browser extension](../README.md#add-the-browser-extension) ready (it counts websites with sound). Closed it, or it didn't open?
+Type `petaltime browser`.
+
+> **Just want the file?** Every [release](https://github.com/fugaiii/petaltime/releases/latest) also has the
+> packages ([which one?](../README.md#which-file-do-i-need)). Open it with your software centre, or go to the folder it's in and
+> type `sudo apt install ./petaltime_v*.deb` (Fedora: `sudo dnf install ./petaltime_v*.rpm`, Alpine:
+> `doas apk add --allow-untrusted ./petaltime_v*.apk`). Installed that way it
+> **doesn't update by itself**: Petaltime tells you when there's a new version, and you download the new file.
+>
+> Petaltime isn't available as a Flatpak or Snap: those keep apps in a sandbox that can't see other apps'
+> windows or sound, and that is exactly what Petaltime has to see.
+
+### Linux, with git
+
+You can clone to any folder you like; just don't delete or move it afterwards (Petaltime runs from there).
+
+The installer explains each step and asks before it installs anything with `sudo`. It:
+
+1. **Checks for what it needs and offers to install anything missing** (see the list below).
+2. **Builds** a tiny helper that notices when you're idle (where it's needed).
+3. **Adds the `petaltime` command** (to `~/.local/bin`).
+4. **Creates your settings file**, `~/.config/petaltime/apps.conf` (an existing one is kept).
+5. On GNOME, **installs the GNOME Shell extension** (log out and back in once afterwards).
+6. **Sets up command timing** for bash, zsh and fish (whichever you have).
+7. **Starts the tracker** and makes it start automatically every time you log in.
+8. **Asks which browser you use** and gets only that [browser extension](../README.md#add-the-browser-extension) ready
+   (it counts websites with sound). It remembers your answer, so updates don't ask again.
+
+Then open **http://127.0.0.1:7777**, or type `petaltime` in a new terminal.
+
+The installer's options are listed under [All options](options.md#installsh-linux).
+
+#### Dependencies
+
+The installer installs these for you; this list is for reference.
+
+| Needed for | Debian / Ubuntu | Fedora | Arch | openSUSE |
+|---|---|---|---|---|
+| Python 3.9 or newer | `python3` | `python3` | `python` | `python3` |
+| Talking to the desktop | `python3-dbus` `python3-gi` | `python3-dbus` `python3-gobject` | `python-dbus` `python-gobject` | `python3-dbus-python` `python3-gobject` |
+| Seeing which apps play sound | `pipewire-bin` | `pipewire-utils` | `pipewire` | `pipewire-tools` |
+| Telling sound from silence | `pulseaudio-utils` | `pulseaudio-utils` | `libpulse` | `pulseaudio-utils` |
+| Idle detection on Wayland (not GNOME) | `gcc` `make` `pkg-config` `libwayland-dev` `libwayland-bin` | `gcc` `make` `pkgconf-pkg-config` `wayland-devel` | `gcc` `make` `pkgconf` `wayland` | `gcc` `make` `pkgconf-pkg-config` `wayland-devel` |
+| Idle detection on X11 | `libxss1` | `libXScrnSaver` | `libxss` | `libXss1` |
+
+On **Sway, Hyprland or niri**, the tracker finds your session on its own. If your window manager doesn't use
+systemd, the installer adds an autostart entry instead; for Sway/Hyprland add
+`exec python3 ~/.local/share/petaltime-app/src/petaltimed.py` to your config (the installer tells you the exact line).
+
+## Browser extension help
+
+How to add it is in the [README](../README.md#add-the-browser-extension).
+
+**Firefox type** (Firefox, Zen, LibreWolf, Floorp, Waterfox): needs Firefox 140 or newer, or a browser based on it.
+
+> **"The developer says this extension collects: browsing activity"**: Mozilla requires this message, because the
+> extension tells Petaltime which websites are playing sound. It only tells Petaltime on your own computer
+> (127.0.0.1). Nothing is sent to the developer or anyone else.
+
+**If that doesn't work,** add the file yourself: `petaltime browser firefox` (Linux) puts **`petaltime-firefox.xpi`** in your
+Downloads folder, or download it from the [Releases page](https://github.com/fugaiii/petaltime/releases/latest) (under
+**Assets**; right-click → **Save Link As…**). Then type **`about:addons`** in the address bar, click the **⚙ gear** →
+**Install Add-on From File…** and pick it. You can delete the file afterwards.
+
+**Added it before version 3.5.0?** It keeps working. Do the two steps above once to get the signed one. If you changed
+`xpinstall.signatures.required` in `about:config` only for Petaltime, you can set it back to `true` after that.
+
+**Chrome type** (Chrome, Brave, Edge, Vivaldi, Opera): the folder you load has to stay where it is afterwards.
+
+- **Windows:** the dashboard shows the folder after you choose your browser, with a **Copy** button.
+  (Downloaded **`petaltime-chromium.zip`** yourself? Right-click it → **Extract All…** → to a folder you'll keep.)
+- **Linux:** `petaltime browser` shows the folder, usually `~/.local/share/petaltime-app/dist/chromium`
+  (installed with a package: `/usr/lib/petaltime/dist/chromium`). In the file picker, press **Ctrl+H** to show hidden
+  folders like `.local`, or **Ctrl+L** and paste the path.
+
+## Using it
+
+### The dashboard (Linux and Windows)
+
+Open **http://127.0.0.1:7777** in any browser. Tabs: **Today, Yesterday, This week, Last week, This month, Last month**
+(the tab bar stays at the top while you scroll; the round button next to it changes the [colours](#colours), and the **Petaltime** button on the left opens Petaltime on GitHub).
+It shows your total, a chart by hour or day, apps, websites with sound, and (on Linux) your top terminal commands.
+The **Reset** button at the bottom deletes the tracked time for today, this week or this month.
+
+### The terminal (Linux)
+
+`petaltime` opens the live view; `petaltime today`, `week`, `month` and so on print a report. `petal` is a shorter name for
+the same command. [All commands](options.md#petaltime-command-linux) · [All live view keys](options.md#live-view-keys)
+
+<p align="center">
+<img src="../assets/screenshot-terminal-month.png" width="880" alt="The live view in a terminal, showing the month as a calendar">
+</p>
+
+### Terminal commands (Linux)
+
+Every command you run in bash, zsh or fish is timed. Identical commands are grouped, e.g.
+`(3×)  make — 2 m  (1 failed, exit 2)`. Exit codes are only shown when a command failed.
+**Start a command with a space** and it won't be logged (handy for anything private).
+
+## Colours
+
+Petaltime is pink by default, but you can pick any colour. There are two:
+
+- the **main colour**: headings, bars, the selected tab;
+- the **accent colour**: totals and the outlines around the dashboard's boxes.
+
+Pick just the main colour and the accent is made automatically as a darker shade of it, or pick both yourself.
+The choice is shared: change it on the dashboard and the terminal follows within a second, and the other way round.
+
+| Where | How |
+|---|---|
+| Dashboard | Click the round two-coloured button at the top right. Choose a ready-made colour or any colour, and untick "a darker shade of the main colour" to choose the accent too. |
+| Live view (Linux) | Press **c**. Pick with ↑/↓ and Enter (or click). Press **a** to switch to the accent colour. "custom…" lets you type a hex code like `#88c0d0`. |
+| Command (Linux) | `petaltime color green`, `petaltime color "#88c0d0" "#5e81ac"`, `petaltime color reset` |
+
+Ready-made colours: pink, red, orange, yellow, green, teal, cyan, blue, purple, lavender, gray.
+They're saved in `theme.json` next to `apps.conf`. In terminals that show only 256 colours, the nearest one is used.
+
+## Settings (`apps.conf`)
+
+| System | File |
+|---|---|
+| Linux | `~/.config/petaltime/apps.conf` |
+| Windows | `%APPDATA%\petaltime\apps.conf` (paste that into the File Explorer address bar) |
+
+Open it in any text editor. Changes apply within a few seconds; no restart needed. It has four sections:
+
+```ini
+[hidden]
+# Never count these, even when focused or playing sound.
+discord
+spotify.exe
+
+[always]
+# Count these whenever they're open and you're at the computer, even if never focused.
+# Optional "= Name" sets the name shown in reports.
+clawd-pet = Clawd
+
+[listen]
+# Sound from these keeps counting while you're away (music, videos, calls).
+# Players, call apps and browsers are already included; "-name" removes one.
+my-radio-app
+-discord
+
+[names]
+# Rename apps in reports.
+org.kde.konsole = Terminal
+```
+
+**How do I find an app's name for this file?**
+Linux: open the app, then run `petaltime status` and look at **open windows**.
+Windows: open http://127.0.0.1:7777/api/status and look at `open_windows` (e.g. `spotify.exe`).
+
+## Privacy and how it works
+
+- **Everything stays on your computer.** Petaltime has no account, no cloud and no telemetry. The dashboard is served
+  only to your own machine (127.0.0.1); other devices on your network can't open it.
+- **The one exception: checking for updates.** When it starts, and then about twice a day, Petaltime asks GitHub what the newest
+  version is (the same as opening the Releases page). Nothing about you or your screen time is sent.
+  Turn it off with `petaltime updates off` (Linux) or right-click the tray icon → **Check for updates** (Windows).
+  (If you add the Firefox extension, your browser also checks for new versions of it, as it does for every extension.)
+- It records **which app** and **which website** (just the name, like `youtube.com`, never the full address or page title),
+  and **when**. On Linux it also records the terminal commands you run (not their output).
+- **Looking for its own extension:** to tell you when it's missing, Petaltime checks your browsers' profile folders for its
+  own browser extension, and nothing else. Nothing from there is saved or sent.
+- **Your data:** Linux `~/.local/share/petaltime/petaltime.db`, Windows `%LOCALAPPDATA%\petaltime\petaltime.db`.
+  It's a normal SQLite database.
+- **Gentle on your SSD:** tracked time is collected in memory and saved once a minute, not every time something changes.
+  So are terminal commands (on Linux, in `$XDG_RUNTIME_DIR`). [The numbers](#how-much-does-it-write-to-the-ssd) are below.
+
+<details>
+<summary><b>How does it see the focused window / idle time / sound?</b></summary>
+
+| | Linux | Windows |
+|---|---|---|
+| Focused window | KDE: a small KWin script. GNOME: a small GNOME Shell extension. Sway/Hyprland/niri: their IPC. X11: window properties. | `GetForegroundWindow` |
+| Idle (5 min) | Wayland `ext-idle-notify` (a tiny C helper), GNOME's idle monitor, or the X11 screensaver extension | `GetLastInputInfo` |
+| Screen locked | the desktop's screensaver signal and logind | the lock screen / secure desktop |
+| Sound | PipeWire or PulseAudio streams, each briefly "listened to" like a volume meter to tell sound from silence | per-app volume meters (Windows audio sessions) |
+| Websites | the browser extension | the browser extension |
+
+On Linux, Steam games are named from Steam's own files (its shortcuts, and the list of installed games in every
+Steam library folder), so you see "Portal 2" rather than "hl2_linux" or "steam_app_620". A game Steam no longer
+lists shows as "Steam game 620" until it's installed again, and older entries saved as "Steam_app_620" get the
+game's real name automatically. Nothing is downloaded for this.
+</details>
+
+### How much does it write to the SSD?
+
+Measured with Linux's own per-program counter (`write_bytes` in `/proc/PID/io`) on one KDE computer in normal use, December 2026:
+
+| Program | Written per hour, on average | Measured over |
+|---|---|---|
+| **Petaltime 3.5.1** | **about 7 MB** (about 2 MB in a quiet stretch) | 1 hour |
+| Discord | about 40 MB | 20 hours |
+| A web browser (Firefox-based) | about 330 MB | 2½ hours |
+
+It's one computer, so take it as a rough idea: your numbers depend on what you do. At 8 MB an hour, day and night,
+Petaltime would write about 70 GB a year. A typical 1 TB SSD is rated for around 600 TB, so that's about 0.01% of it per year.
+
+To check your own (Linux): `grep ^write_bytes /proc/$(systemctl --user show -p MainPID --value petaltimed)/io` shows the
+bytes written since the tracker started.
+
+## Updating
+
+**Updating always gets you the newest version.** Even if you skipped a few versions, you go straight to the newest
+one: no need to install the ones in between. [What's new in each version](../CHANGELOG.md). The update notice always names the newest version and links to it.
+
+**Windows:** Petaltime tells you when there's a new version: a Windows notification, a **Download update** item
+in the tray menu, and a banner on the dashboard. To update, download the new .exe (the banner and menu item open the
+newest version's page; take x64, or x86 on 32-bit Windows), quit Petaltime from the tray, run the new .exe, and delete the old one.
+Your data and settings stay. "Start with Windows" automatically switches to the new .exe.
+**Coming from Screentime** (the old name)? Quit Screentime from its tray icon, run the Petaltime .exe, then delete the
+old Screentime .exe. Your tracked time, settings and "Start with Windows" move over by themselves.
+
+**Linux, installed with a package:** it updates together with the rest of your system (Software Updater, Discover,
+GNOME Software). To update just Petaltime, run the command for your system:
+
+| System | Command |
+|---|---|
+| Debian, Ubuntu, Mint | `sudo apt update && sudo apt install --only-upgrade petaltime` |
+| Fedora | `sudo dnf upgrade --refresh petaltime` |
+| openSUSE | `sudo zypper refresh && sudo zypper update petaltime` |
+| Alpine | `doas apk upgrade -U petaltime` |
+
+You don't have to remember it: the update notification has a **Copy command** button (so does the banner on the
+dashboard, and in the live view you press **u**). It copies the right command for your computer. Then open a
+terminal, paste it with **Ctrl+Shift+V**, press **Enter** and type your password. `petaltime update` also shows the
+command and copies it for you.
+The tracker notices the new version within a couple of minutes, restarts into it, and shows "Petaltime updated".
+Petaltime also tells you when a new version is out, in case your system hasn't fetched it yet.
+If you installed a downloaded file instead of adding the package source, download and install the new file.
+
+**Linux, installed with git:** Petaltime tells you when there's a new version: a desktop notification with
+**Update now** and **Copy command** buttons, a banner on the dashboard (with a **Copy command** button), and a line at
+the bottom of the live view (press **u** there to copy the command). Click **Update now**, or run:
+
+```bash
+petaltime update
+```
+
+That downloads the new version and reinstalls it (it's `git pull` + `./install.sh` for you), then shows
+"Petaltime updated". If you'd rather do it by hand:
+
+```bash
+cd ~/.local/share/petaltime-app     # wherever you cloned it
+git pull
+./install.sh
+```
+
+> Versions before 2.3 don't have the update command yet: update those once by hand, as above.
+> Coming from **Screentime** (the old name)? `screentime update` or the steps above work. The installer stops the old
+> tracker, moves your data from `~/.local/share/screentime` to `~/.local/share/petaltime` (and settings likewise), and
+> keeps `screentime` working as another name for `petaltime`. Your folder can stay where it is.
+> The browser extension keeps working: no need to add it again.
+
+**Updating never touches your tracked time or settings.** `git pull` only changes the program files in
+`petaltime-app`. Your data lives in a separate folder (`~/.local/share/petaltime`), and your settings
+are in `~/.config/petaltime`. The installer keeps your existing `apps.conf` and colours.
+
+## Uninstalling
+
+**Windows:** right-click the tray icon → turn off **Start with Windows** → **Quit Petaltime**, then delete the .exe.
+To also delete your data, delete the folders `%LOCALAPPDATA%\petaltime` and `%APPDATA%\petaltime`.
+
+**Linux, installed with a package:** first remove your own part (tracked time, settings, shell hooks, GNOME
+extension), then the package:
+
+```bash
+/usr/lib/petaltime/uninstall.sh
+sudo apt remove petaltime     # Fedora: sudo dnf remove petaltime · openSUSE: sudo zypper remove petaltime
+                              # Alpine: doas apk del petaltime · Arch: sudo pacman -Rs petaltime
+```
+
+Removing only the package keeps your tracked time and settings, in case you install it again. To also remove the
+package source: `sudo rm /etc/apt/sources.list.d/petaltime.list /usr/share/keyrings/petaltime.gpg` (apt),
+`sudo rm /etc/yum.repos.d/petaltime.repo` (dnf), `sudo zypper removerepo petaltime` (openSUSE), or delete the
+Petaltime line from `/etc/apk/repositories` (Alpine).
+
+**Linux, installed with git:**
+
+```bash
+~/.local/share/petaltime-app/uninstall.sh
+```
+
+This removes **everything**, after asking you to confirm:
+- the tracker and its autostart
+- the `petaltime` command
+- the shell hooks and PATH lines in `.bashrc`, `.zshrc` and fish
+- the GNOME extension
+- **all your tracked screen time and settings** (`~/.local/share/petaltime`, `~/.config/petaltime`)
+- the program folder itself (`~/.local/share/petaltime-app`)
+
+| Option | What it does |
+|---|---|
+| `--keep-data` | Keep your tracked data and settings, for reinstalling later |
+| `--yes` | Don't ask for confirmation |
+
+Afterwards, remove the browser extension from your browser's add-ons page. System packages
+installed for Petaltime (Python, PipeWire tools and so on) are left alone, since other programs use them.
+
+## Troubleshooting
+
+<details>
+<summary><b>The dashboard says it can't reach Petaltime / the page doesn't load</b></summary>
+
+The tracker isn't running.
+Linux: `systemctl --user status petaltimed` and `journalctl --user -u petaltimed -n 30` show what happened;
+`systemctl --user restart petaltimed` restarts it.
+Windows: run the .exe again (check the tray for the pink clock).
+</details>
+
+<details>
+<summary><b>The focused app isn't counted (Linux)</b></summary>
+
+Run `petaltime status` and look at **focused window from**.
+- `gnome extension` but nothing counted: log out and back in, then `gnome-extensions enable screentime@fugaiii.github.io`.
+- `none`: your desktop isn't one Petaltime knows (see [Supported systems](#supported-systems)).
+  You can force a method by adding `Environment=PETALTIME_FOCUS=x11` (or `sway`, `hyprland`, `niri`, `kwin`, `gnome`)
+  with `systemctl --user edit petaltimed`.
+</details>
+
+<details>
+<summary><b>Websites with sound stays empty</b></summary>
+
+If Petaltime can't find the extension in any browser, the card says so and helps you add it. If it doesn't say so, check
+that the extension is switched on in your browser. `petaltime status` (Linux) or http://127.0.0.1:7777/api/status shows
+when the extension last reported in. Muted tabs don't count.
+</details>
+
+<details>
+<summary><b>An app shows up with a strange name, or something that isn't really an app shows up</b></summary>
+
+Rename it in the `[names]` section of [`apps.conf`](#settings-appsconf), or hide it in `[hidden]`.
+If it's a system part that should be hidden for everyone, please open an issue.
+</details>
+
+<details>
+<summary><b>Terminal commands aren't counted</b></summary>
+
+Open a **new** terminal after installing. Commands starting with a space are deliberately not logged.
+</details>
+
+<details>
+<summary><b>Port 7777 is already used by something else</b></summary>
+
+Petaltime always uses port 7777 (the browser extension expects it). Stop the other program, or open an issue.
+</details>

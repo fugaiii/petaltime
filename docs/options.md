@@ -1,0 +1,128 @@
+# All options
+
+Everything you can type, press or set, in one place. Explanations are in the [guide](guide.md).
+
+## `petaltime` command (Linux)
+
+| Command | What it does |
+|---|---|
+| `petaltime` (or `petaltime live`) | Live full-screen view |
+| `petaltime today` · `yesterday` · `week` · `last-week` · `month` · `last-month` | Print a report (`lastweek`, `last_week` and so on also work) |
+| `petaltime status` | What's counted right now, and which methods Petaltime uses on your desktop |
+| `petaltime color` | Show the current colours and the ready-made ones (`colour` and `theme` work too) |
+| `petaltime color MAIN` | Set the main colour; the accent becomes a darker shade of it |
+| `petaltime color MAIN ACCENT` | Set both colours |
+| `petaltime color reset` | Back to pink (`default` works too) |
+| `petaltime dashboard` | Open the web dashboard |
+| `petaltime reset today` · `week` · `month` | Delete tracked time and commands for that period (asks first) |
+| `petaltime browser` | Choose your browser and get the extension for it. Or say it right away: `petaltime browser firefox` · `chromium` · `both` · `none` |
+| `petaltime update` | Update to the newest version (keeps your data and settings). Installed with a package, it shows the command for your package manager instead, and copies it to the clipboard |
+| `petaltime setup` | Set Petaltime up for you again: settings file, command timing, GNOME extension, autostart. Takes the same options as `install.sh`. With a package this happens by itself; this is for redoing it |
+| `petaltime updates` | Show whether the twice-a-day check for new versions is on |
+| `petaltime updates on` · `off` | Turn the check for new versions on or off |
+| `petaltime --version` | Show the version |
+| `petaltime --help` | Show the command list |
+
+Colours can be a name (`pink` `red` `orange` `yellow` `green` `teal` `cyan` `blue` `purple` `lavender` `gray`)
+or a hex code: `#87afff`, `87afff` or the short `#8af`.
+
+## Live view keys
+
+| Key | What it does |
+|---|---|
+| **1**–**6**, or click a tab | Today, Yesterday, This week, Last week, This month, Last month |
+| **→** **Tab** **l** / **←** **Shift+Tab** **h** | Next / previous tab |
+| **↓** **j** / **↑** **k**, mouse wheel | Scroll |
+| **PgDn** / **PgUp** | Scroll a page |
+| **s**, or click the sort line under "Top commands" | Sort the commands: longest, latest or most run. "Latest" shows each day as its own block (side by side when the window is wide enough) and counts each day separately. Remembered, and used by `petaltime today` and the other reports too |
+| **y**, or click **copy (y)** under "Top commands" | Copy a command: **↑/↓** choose one, **←/→** switch between columns, **Enter** or a click copies it, **Esc** cancels. The numbers pause meanwhile. (Outside KDE this needs `wl-clipboard`, `xclip` or `xsel`) |
+| **c** | Open the colour picker |
+| **e**, or click the button under "Websites with sound" | Get the browser extension: **←/→** and **Enter** (or a click) choose your browser, then it shows the steps. **y** copies the path, **←** goes back, **Esc** closes |
+| **u** | Copy the update command, when there's a new version (then quit, paste it and press Enter) |
+| **?** | Show the key help |
+| **q** or **Esc** | Quit |
+
+**In the colour picker:** **↑/↓** (or **j/k**) to move · **Enter**, **Space** or a click to choose · **a** to switch between the main
+and accent colour · "automatic" (accent only) makes it a darker shade of the main colour · "custom…" lets you type a hex
+code · **Esc**, **c** or **q** to close.
+
+## Dashboard
+
+| What | How |
+|---|---|
+| Address | http://127.0.0.1:7777 |
+| Open straight on a tab | add `#r=` and the tab: `#r=today`, `yesterday`, `week`, `last-week`, `month`, `last-month` (e.g. http://127.0.0.1:7777/#r=week) |
+| Colours | the round button at the top right |
+| Sort the commands (Linux) | the **Longest / Latest / Most run** switch next to "Top commands": total time, when it last ran, or how many times it ran. **Latest** shows each day as its own block (side by side when the window is wide enough) and counts each day separately. Your browser remembers it |
+| Copy a command (Linux) | **Copy a command** next to "Top commands", then click one. Or choose with the **arrow keys** and press **Enter**. **Esc**, or a click anywhere else, cancels |
+| Browser extension | when no browser has it, "Websites with sound" says so: click **Get the extension**, choose your browser and follow the steps. On Windows this menu also opens by itself the first time, and from the tray icon → **Get the browser extension** |
+| Less movement | the fades and smooth scrolling are off when your system is set to reduce animations |
+| Delete tracked time | **Reset** button at the bottom: today, this week or this month |
+| Update | when there's a new version, a banner at the top: **What's new** opens the newest version's page, and on Linux **Copy command** copies the update command |
+
+## `install.sh` (Linux)
+
+| Option | What it does |
+|---|---|
+| *(none)* | Install everything, asking before installing system packages |
+| `--yes` (`-y`) | Don't ask before installing packages |
+| `--skip-deps` | Don't check or install system packages |
+| `--deps-only` | Only install system packages, then stop |
+| `--no-shell-hook` | Don't time terminal commands |
+| `--no-autostart` | Don't start the tracker automatically at login |
+| `--browser=NAME` | Which browser extension to get: `firefox`, `chromium`, `both` or `none` (otherwise it asks) |
+| `--help` (`-h`) | Show these options |
+
+Running `./install.sh` again is safe: it updates everything and keeps your data, `apps.conf` and colours.
+Installed with a package, `install.sh` (that's what `petaltime setup` runs) only does the steps for you, the person:
+settings, command timing, GNOME extension and autostart. The package already took care of the rest.
+
+## `uninstall.sh` (Linux)
+
+| Option | What it does |
+|---|---|
+| *(none)* | Remove everything (asks first). See [Uninstalling](guide.md#uninstalling) |
+| `--keep-data` | Keep your tracked time and settings |
+| `--yes` (`-y`) | Don't ask |
+| `--help` (`-h`) | Show these options |
+
+Installed with a package, it's `/usr/lib/petaltime/uninstall.sh`. It removes your part only; then remove the package
+itself (see [Uninstalling](guide.md#uninstalling)).
+
+## Windows app
+
+| Where | Options |
+|---|---|
+| Tray icon (click) | Opens the dashboard |
+| Tray icon (right-click) | **Open dashboard** · **Download update** (only when there is one) · **Start with Windows** (on/off) · **Check for updates** (on/off) · **Quit Petaltime** |
+| Command line | `Petaltime.exe --background` starts without opening the dashboard (that's what "Start with Windows" uses) · `--version` shows the version |
+
+## `apps.conf`
+
+| Section | Line format | Meaning |
+|---|---|---|
+| `[hidden]` | `appname` | Never count this app |
+| `[always]` | `appname` or `appname = Name` | Count it whenever it's open and you're at the computer |
+| `[listen]` | `appname` or `-appname` | Its sound keeps counting while you're away (music, videos, calls); `-` removes a built-in one |
+| `[names]` | `appname = Name` | Show it under a different name |
+
+Lines starting with `#` are comments. Changes apply within a few seconds, without restarting. See [Settings](guide.md#settings-appsconf).
+
+## Files
+
+| What | Linux | Windows |
+|---|---|---|
+| Tracked time (database) | `~/.local/share/petaltime/petaltime.db` | `%LOCALAPPDATA%\petaltime\petaltime.db` |
+| App rules | `~/.config/petaltime/apps.conf` | `%APPDATA%\petaltime\apps.conf` |
+| Colours | `~/.config/petaltime/theme.json` | `%APPDATA%\petaltime\theme.json` |
+| Other settings (update check, command order in the terminal) | `~/.config/petaltime/settings.json` | `%APPDATA%\petaltime\settings.json` |
+| The program | `~/.local/share/petaltime-app` (where you cloned it), or `/usr/lib/petaltime` if installed with a package | wherever you put the .exe |
+| Setup log (package installs) | `~/.local/share/petaltime/setup.log` | |
+
+## Environment variables (advanced)
+
+| Variable | What it does |
+|---|---|
+| `PETALTIME_FOCUS` | Force how the focused window is found: `kwin`, `gnome`, `sway`, `hyprland`, `niri`, `x11`, or `none`. See [Troubleshooting](guide.md#troubleshooting) |
+| `PETALTIME_DEBUG=1` | Log every web request the tracker gets |
+| `COLORTERM=truecolor` | Use exact colours in the terminal (most terminals set this already; otherwise the nearest of 256 colours is used) |
