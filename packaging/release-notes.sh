@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints the text for a release page: what's new in that version (from CHANGELOG.md), then the downloads.
+# Prints the text for a release page: what's new in that version (from CHANGELOG.md), then a link to the README's list of downloads.
 #   packaging/release-notes.sh VERSION [FILE WITH THE REST]
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)

@@ -3,6 +3,12 @@
 Every version, newest first. The part for each version is also shown at the top of its
 [release page](https://github.com/fugaiii/petaltime/releases).
 
+## 3.3.2
+
+- **Clearer package names** (Linux): a downloaded package now shows up in your software centre with its full version and author, like "petaltime_v3-3-2-by-fugaiii", instead of "petaltime_3".
+- Shorter release pages: the list explaining every file is now in the README.
+- New screenshots in the README, also of the terminal view.
+
 ## 3.3.1
 
 - **The dashboard is faster:** the effects need much less work, and fades and scrolling are quicker.

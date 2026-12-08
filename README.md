@@ -12,8 +12,14 @@ Nothing about you ever leaves your computer.
 > automatically, and the old `screentime` command keeps working. See [Updating](#updating).
 
 <p align="center">
-<img src="assets/screenshot-dashboard.png" width="760" alt="The web dashboard showing this week's screen time">
+<img src="assets/screenshot-dashboard.png" width="880" alt="The web dashboard showing this week's screen time">
 </p>
+<p align="center"><i>The web dashboard (Linux and Windows)</i></p>
+
+<p align="center">
+<img src="assets/screenshot-terminal-week.png" width="880" alt="The live view in a terminal showing this week's screen time">
+</p>
+<p align="center"><i>The same in the terminal (Linux)</i></p>
 
 ---
 
@@ -21,6 +27,7 @@ Nothing about you ever leaves your computer.
 
 - [What it counts](#what-it-counts)
 - [Supported systems](#supported-systems)
+- [Which file do I need?](#which-file-do-i-need): every download explained
 - [Install on Windows](#install-on-windows)
 - [Install on Linux](#install-on-linux): [with a package](#install-with-a-package) (apt, dnf, zypper, apk) or [with git](#install-with-git)
 - [Add the browser extension](#add-the-browser-extension) (for websites with sound)
@@ -75,6 +82,29 @@ Linux distributions: anything with **apt** (Debian, Ubuntu, Mint, Pop!_OS), **dn
 **zypper** (openSUSE), **xbps** (Void) or **apk** (Alpine). The installer is tested on Debian, Ubuntu, Fedora, Arch and openSUSE,
 and the packages on Debian, Ubuntu, Fedora, openSUSE, Alpine and Arch.
 Sound needs **PipeWire** or **PulseAudio** (every mainstream distro has one of them).
+
+---
+
+## Which file do I need?
+
+All downloads are on the [**Releases page**](https://github.com/fugaiii/petaltime/releases/latest), under **Assets**
+(click it if the list is closed). They're in the same order there as here. The **…** stands for the version.
+
+| File | What it is |
+|---|---|
+| **`Petaltime-…-windows-x64.exe`** | **The Windows app**, for almost every Windows 10/11 computer. See [Install on Windows](#install-on-windows). |
+| `Petaltime-…-windows-x86.exe` | The same app for old **32-bit** Windows. Only take it if the x64 one won't start. |
+| `petaltime-chromium.zip` | [Browser extension](#add-the-browser-extension) for Chrome, Brave, Edge, Vivaldi, Opera. |
+| `petaltime-firefox.xpi` | [Browser extension](#add-the-browser-extension) for Firefox, Zen, LibreWolf, Floorp. |
+| `petaltime_v…-by-fugaiii.amd64.apk` | Linux package for Alpine. |
+| **`petaltime_v…-by-fugaiii.amd64.deb`** | Linux package for Debian, Ubuntu, Linux Mint, Pop!_OS. |
+| **`petaltime_v…-by-fugaiii.amd64.rpm`** | Linux package for Fedora and openSUSE. |
+| `petaltime_v…-by-fugaiii.arm64.apk` / `.deb` / `.rpm` | The same three for ARM computers like the Raspberry Pi. |
+
+- **On Linux, you don't have to download anything here:** [adding Petaltime's package source](#install-with-a-package)
+  is better, because Petaltime then updates with the rest of your system.
+- You don't need **Source code (zip / tar.gz)**: GitHub adds those to every release by itself.
+- Linux packages up to version 3.3.1 have shorter names, like `petaltime_3.3.1_amd64.deb`.
 
 ---
 
@@ -161,9 +191,9 @@ computer, the same happens the first time that person logs in. To count **websit
 also puts a copy in your Downloads folder.
 
 > **Just want the file?** Every [release](https://github.com/fugaiii/petaltime/releases/latest) also has the
-> packages: `petaltime_…_amd64.deb`, `petaltime_…_amd64.rpm`, `petaltime_…_amd64.apk`, plus `arm64` ones
-> for ARM computers like the Raspberry Pi. Install one with `sudo apt install ./petaltime_…_amd64.deb` (or
-> `sudo dnf install ./petaltime_…_amd64.rpm`, `doas apk add --allow-untrusted ./petaltime_…_amd64.apk`). Installed that way it
+> packages ([which one?](#which-file-do-i-need)). Open it with your software centre, or go to the folder it's in and
+> type `sudo apt install ./petaltime_v*.deb` (Fedora: `sudo dnf install ./petaltime_v*.rpm`, Alpine:
+> `doas apk add --allow-untrusted ./petaltime_v*.apk`). Installed that way it
 > **doesn't update by itself**: Petaltime tells you when there's a new version, and you download the new file.
 >
 > Petaltime isn't available as a Flatpak or Snap: those keep apps in a sandbox that can't see other apps'
@@ -315,7 +345,7 @@ The **Reset** button at the bottom deletes the tracked time for today, this week
 | `petaltime --help` | Show the list of commands. |
 
 <p align="center">
-<img src="assets/screenshot-terminal-month.png" width="700" alt="The live view in a terminal, showing the month as a calendar">
+<img src="assets/screenshot-terminal-month.png" width="880" alt="The live view in a terminal, showing the month as a calendar">
 </p>
 
 **Live view keys:** click a tab or press **1–6** · **←/→** or **Tab** switch tabs · **↑/↓**, **PgUp/PgDn** or the
@@ -714,6 +744,8 @@ assets/       icon, screenshots, and scripts that make them from demo data
 - Run the tests: `make test`.
 - The icon is drawn in `assets/icon.svg` (and `assets/icon-small.svg`, a simpler one for browser tabs and the tray).
   After changing it, run `python3 assets/make_icons.py` (needs Playwright) to make all the icon files.
+- The screenshots are made from demo data. After changing how the dashboard or the terminal view looks, run
+  `python3 assets/make_screenshots.py` (needs Playwright and the JetBrains Mono font) to make them all again.
 - Try the dashboard with made-up data: `python3 assets/demo.py`, then open http://127.0.0.1:47777.
 - Build the Windows app (on Windows): `pip install -r windows\requirements.txt`, then `windows\build.ps1` → `dist\petaltime.exe`.
 - Debug logging of web requests: run the tracker with `PETALTIME_DEBUG=1`.

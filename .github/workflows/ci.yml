@@ -163,6 +163,7 @@ jobs:
             make -s -B idle
             APK_KEY_FILE=/src/apk.key packaging/build.sh apk
             chown -R '"$(id -u):$(id -g)"' dist linux'
+          packaging/release-names.sh dist/packages "$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/core.py)"
           GPG_KEY_ID=$(gpg --show-keys --with-colons /tmp/test.asc | awk -F: '/^fpr/ {print $10; exit}') \
           APK_KEY_FILE=/tmp/test.rsa PUBLIC_GPG_KEY=/tmp/test.asc PUBLIC_APK_KEY=/tmp/test.rsa.pub \
             packaging/make-repos.sh dist/packages site

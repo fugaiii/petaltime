@@ -3,6 +3,7 @@ Run: make test   (or: python3 -m unittest discover -s tests)"""
 import datetime as dt
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -391,6 +392,21 @@ class PackageTests(unittest.TestCase):
             parts = f.read().split("\n## ")
         self.assertTrue(parts[1].startswith(core.VERSION + "\n"), f"add a '## {core.VERSION}' part at the top of CHANGELOG.md")
         self.assertIn("\n- ", parts[1])
+
+    @unittest.skipIf(os.name == "nt", "the release is put together on Linux")
+    def test_release_file_names(self):
+        """Discover shows a downloaded package by its file name up to the first dot."""
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        folder = tempfile.mkdtemp(dir=TMP)
+        for name in ("petaltime_3.4.10-1_amd64.deb", "petaltime_3.4.10-1_arm64.deb", "petaltime-3.4.10-1.x86_64.rpm",
+                     "petaltime-3.4.10-1.aarch64.rpm", "petaltime_3.4.10-r1_x86_64.apk", "petaltime_3.4.10-r1_aarch64.apk"):
+            open(os.path.join(folder, name), "w").close()
+        for _ in range(2):   # (running it again changes nothing)
+            subprocess.run(["bash", os.path.join(root, "packaging", "release-names.sh"), folder, "3.4.10"],
+                           check=True, stdout=subprocess.DEVNULL)
+            self.assertEqual(sorted(os.listdir(folder)), [f"petaltime_v3-4-10-by-fugaiii.{arch}.{kind}"
+                                                          for arch in ("amd64", "arm64") for kind in ("apk", "deb", "rpm")])
+        self.assertEqual({n.split(".")[0] for n in os.listdir(folder)}, {"petaltime_v3-4-10-by-fugaiii"})
 
     def test_version_on_disk_notices_upgrades_and_removal(self):
         self.assertEqual(core.version_on_disk(self.make_app(version=core.VERSION)), core.VERSION)

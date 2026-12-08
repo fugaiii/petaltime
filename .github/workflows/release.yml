@@ -103,7 +103,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         # GitHub lists a release's files sorted by name, so the names decide the order:
         # Windows, browser extensions, then the Linux packages for normal PCs (amd64) and ARM (arm64).
-        # (release-notes.md lists them in the same order.)
+        # (The README's "Which file do I need?" lists them in the same order.)
         run: |
           v=${GITHUB_REF_NAME#v}
           packaging/release-notes.sh "$v" > notes.md   # (stops here if CHANGELOG.md has no part for it)

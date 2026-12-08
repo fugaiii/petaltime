@@ -1,5 +1,6 @@
 """Serves the dashboard with made-up data on http://127.0.0.1:47777 (for README screenshots).
-Also prints a terminal report: python3 assets/demo.py [--print RANGE COLS]"""
+Also prints a terminal report: python3 assets/demo.py [--print RANGE COLS]
+It always pretends to be the same Saturday evening, so screenshots only change when Petaltime does."""
 import datetime as dt
 import os
 import random
@@ -19,7 +20,9 @@ if not os.path.realpath(store.DB_PATH).startswith(os.path.realpath(TMP) + os.sep
 
 random.seed(7)
 db = store.connect()
-now = dt.datetime.now()
+now = dt.datetime(2026, 11, 28, 21, 30)
+real_bounds = store.range_bounds
+store.range_bounds = lambda name, at=None: real_bounds(name, at or now)
 apps = [("Firefox", 2.2), ("Visual Studio Code", 2.0), ("Discord", 0.8), ("Konsole", 0.7),
         ("Portal 2", 0.6), ("Zoom Workplace", 0.5), ("Files", 0.25), ("Telegram", 0.15), ("Krita", 0.4)]
 sites = [("music.apple.com", 1.1), ("youtube.com", 0.7), ("twitch.tv", 0.3), ("open.spotify.com", 0.2)]
