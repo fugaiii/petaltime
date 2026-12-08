@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlparse
 import store
 import webext
 
-VERSION = "3.5.0"
+VERSION = "3.5.1"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 LATEST_URL = "https://github.com/fugaiii/petaltime/releases/latest"   # always the newest release
 PORT = 7777

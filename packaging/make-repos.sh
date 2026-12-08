@@ -46,7 +46,9 @@ for f in "$pkgs"/*.deb; do
     cp "$f" "$site/deb/pool/petaltime_${v}_$a.deb"
 done
 cd "$site/deb"
-for arch in amd64 arm64; do
+# (i386 is also there for 64-bit PCs with 32-bit packages switched on, e.g. for Steam: without it,
+# every `apt update` says that this source "doesn't support architecture 'i386'".)
+for arch in amd64 arm64 i386; do
     mkdir -p "dists/stable/main/binary-$arch"
     apt-ftparchive --arch "$arch" packages pool > "dists/stable/main/binary-$arch/Packages"
     gzip -9kf "dists/stable/main/binary-$arch/Packages"
@@ -54,7 +56,7 @@ done
 cd dists/stable
 apt-ftparchive -o APT::FTPArchive::Release::Origin=Petaltime -o APT::FTPArchive::Release::Label=Petaltime \
     -o APT::FTPArchive::Release::Suite=stable -o APT::FTPArchive::Release::Codename=stable \
-    -o APT::FTPArchive::Release::Architectures="amd64 arm64" -o APT::FTPArchive::Release::Components=main \
+    -o APT::FTPArchive::Release::Architectures="amd64 arm64 i386" -o APT::FTPArchive::Release::Components=main \
     release . > ../Release.new   # (written outside, so it doesn't list itself)
 mv ../Release.new Release
 sign --clearsign -o InRelease Release
@@ -71,9 +73,12 @@ fi
 
 # apk (Alpine)
 arches=""
-for arch in x86_64 aarch64; do
-    if [[ $arch == x86_64 ]]; then have '*amd64.apk' || have '*x86_64*.apk' || continue
-    else have '*arm64.apk' || have '*aarch64*.apk' || continue; fi
+for arch in x86_64 aarch64 x86; do
+    case $arch in
+        x86_64)  have '*amd64.apk' || have '*x86_64*.apk' || continue ;;
+        aarch64) have '*arm64.apk' || have '*aarch64*.apk' || continue ;;
+        x86)     have '*i386.apk' || have '*_x86.apk' || continue ;;
+    esac
     mkdir -p "$site/alpine/$arch"
     # apk looks for NAME-VERSION-rN.apk, but the files have friendlier names (see release-names.sh):
     # take the version from inside the package.
@@ -81,6 +86,7 @@ for arch in x86_64 aarch64; do
         case ${f##*/} in
             *amd64*|*x86_64*) a=x86_64 ;;
             *arm64*|*aarch64*) a=aarch64 ;;
+            *i386*|*_x86.apk) a=x86 ;;
             *) continue ;;
         esac
         [[ $a == "$arch" ]] || continue

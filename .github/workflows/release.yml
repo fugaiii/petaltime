@@ -57,6 +57,24 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "packages-${{ matrix.arch }}", path: dist/packages/ }
 
+  # The .deb for 32-bit PCs, built on 32-bit Debian 12. (In Docker: GitHub's own actions can't run
+  # inside a 32-bit container. No .rpm: Fedora has no 32-bit edition.)
+  deb-i386:
+    name: .deb (i386)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          docker run --rm --platform linux/386 -v "$PWD:/src" -w /src debian:bookworm sh -euc '
+            apt-get update -q
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -q gcc libc6-dev make pkg-config libwayland-dev libwayland-bin zip curl ca-certificates
+            packaging/install-nfpm.sh x86_64
+            packaging/build.sh deb i386
+            chown -R '"$(id -u):$(id -g)"' dist'
+      - uses: actions/upload-artifact@v4
+        with: { name: packages-i386, path: dist/packages/ }
+
   # Alpine uses musl instead of glibc, so its package is built on Alpine itself.
   # (In Docker: GitHub's own actions can't run inside an Alpine container.)
   alpine-package:
@@ -65,8 +83,9 @@ jobs:
     strategy:
       matrix:
         include:
-          - { arch: amd64, runner: ubuntu-latest, nfpm: x86_64 }
-          - { arch: arm64, runner: ubuntu-24.04-arm, nfpm: arm64 }
+          - { arch: amd64, runner: ubuntu-latest, nfpm: x86_64, platform: linux/amd64 }
+          - { arch: arm64, runner: ubuntu-24.04-arm, nfpm: arm64, platform: linux/arm64 }
+          - { arch: i386, runner: ubuntu-latest, nfpm: x86_64, platform: linux/386 }   # (nfpm runs on the 64-bit kernel)
     steps:
       - uses: actions/checkout@v4
       - name: Build (signed)
@@ -74,7 +93,7 @@ jobs:
           APK_KEY: ${{ secrets.PACKAGES_APK_KEY }}
         run: |
           printf '%s\n' "$APK_KEY" > apk.key
-          docker run --rm -v "$PWD:/src" -w /src alpine:3.21 sh -euc '
+          docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/src" -w /src alpine:3.21 sh -euc '
             apk add -q bash build-base pkgconf wayland-dev zip curl
             packaging/install-nfpm.sh ${{ matrix.nfpm }}
             APK_KEY_FILE=/src/apk.key packaging/build.sh apk ${{ matrix.arch }}
@@ -84,7 +103,7 @@ jobs:
         with: { name: "apk-${{ matrix.arch }}", path: dist/packages/ }
 
   release:
-    needs: [windows, linux-packages, alpine-package]
+    needs: [windows, linux-packages, deb-i386, alpine-package]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -102,7 +121,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         # GitHub lists a release's files sorted by name, so the names decide the order:
-        # Windows, browser extensions, then the Linux packages for normal PCs (amd64) and ARM (arm64).
+        # Windows, browser extensions, then the Linux packages for normal PCs (amd64), ARM (arm64) and 32-bit PCs (i386).
         # (The README's "Which file do I need?" lists them in the same order.)
         run: |
           v=${GITHUB_REF_NAME#v}

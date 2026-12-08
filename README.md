@@ -101,6 +101,7 @@ All downloads are on the [**Releases page**](https://github.com/fugaiii/petaltim
 | **`petaltime_v…-by-fugaiii.amd64.deb`** | Linux package for Debian, Ubuntu, Linux Mint, Pop!_OS. |
 | **`petaltime_v…-by-fugaiii.amd64.rpm`** | Linux package for Fedora and openSUSE. |
 | `petaltime_v…-by-fugaiii.arm64.apk` / `.deb` / `.rpm` | The same three for ARM computers like the Raspberry Pi. |
+| `petaltime_v…-by-fugaiii.i386.apk` / `.deb` | Alpine and Debian packages for old **32-bit** PCs. (Fedora has no 32-bit edition, so there's no `.rpm`.) |
 
 - **On Linux, you don't have to download anything here:** [adding Petaltime's package source](#install-with-a-package)
   is better, because Petaltime then updates with the rest of your system.

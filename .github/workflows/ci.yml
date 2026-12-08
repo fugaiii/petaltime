@@ -136,15 +136,50 @@ jobs:
       - name: Install, set up and remove on the newest Alpine
         run: docker run --rm -v "$PWD:/src" -w /src alpine:latest sh -c 'packaging/test-package.sh dist/packages/*.apk'
 
+  # The packages for 32-bit PCs: built, installed, set up and removed on 32-bit Debian and Alpine.
+  # (In Docker: GitHub's own actions can't run inside a 32-bit container.)
+  packages-i386:
+    name: 32-bit .deb and .apk (build and install)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the .deb
+        run: |
+          docker run --rm --platform linux/386 -v "$PWD:/src" -w /src debian:bookworm sh -euc '
+            apt-get update -q
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -q gcc libc6-dev make pkg-config libwayland-dev libwayland-bin zip curl ca-certificates python3 git
+            packaging/install-nfpm.sh x86_64
+            packaging/build.sh deb i386
+            test "$(dpkg-deb -f dist/packages/*.deb Architecture)" = i386
+            python3 -m unittest discover -s tests'
+      - name: Build the .apk
+        run: |
+          docker run --rm --platform linux/386 -v "$PWD:/src" -w /src alpine:3.21 sh -euc '
+            apk add -q bash build-base pkgconf wayland-dev zip curl
+            packaging/install-nfpm.sh x86_64
+            make -s -B idle
+            packaging/build.sh apk i386'
+      - name: Install, set up and remove on Debian 12, the newest Debian and the newest Alpine
+        run: |
+          for image in debian:bookworm debian:stable; do
+            docker run --rm --platform linux/386 -v "$PWD:/src" -w /src $image sh -c 'packaging/test-package.sh dist/packages/*.deb'
+          done
+          docker run --rm --platform linux/386 -v "$PWD:/src" -w /src alpine:latest sh -c 'packaging/test-package.sh dist/packages/*.apk'
+      - uses: actions/upload-artifact@v4
+        with: { name: ci-packages-i386, path: dist/packages/ }
+
   # The same signed package sources the release publishes (with throwaway keys), installed
   # the way the README says, with signature checks on.
   repositories:
     name: Package sources (apt, dnf, apk) with signatures
+    needs: packages-i386
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y apt-utils createrepo-c libwayland-dev libwayland-bin zip
       - run: sudo NFPM_VERSION=2.49.0 packaging/install-nfpm.sh x86_64
+      - uses: actions/download-artifact@v4
+        with: { name: ci-packages-i386, path: ci-packages-i386 }
       - name: Throwaway signing keys
         run: |
           gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key "CI test <ci@example.invalid>" rsa3072 sign never
@@ -163,6 +198,7 @@ jobs:
             make -s -B idle
             APK_KEY_FILE=/src/apk.key packaging/build.sh apk
             chown -R '"$(id -u):$(id -g)"' dist linux'
+          cp ci-packages-i386/* dist/packages/
           packaging/release-names.sh dist/packages "$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/core.py)"
           GPG_KEY_ID=$(gpg --show-keys --with-colons /tmp/test.asc | awk -F: '/^fpr/ {print $10; exit}') \
           APK_KEY_FILE=/tmp/test.rsa PUBLIC_GPG_KEY=/tmp/test.asc PUBLIC_APK_KEY=/tmp/test.rsa.pub \
@@ -173,6 +209,16 @@ jobs:
             cp /site/petaltime.gpg /usr/share/keyrings/petaltime.gpg
             echo "deb [signed-by=/usr/share/keyrings/petaltime.gpg] file:/site/deb stable main" > /etc/apt/sources.list.d/petaltime.list
             apt-get update && apt-get install -y petaltime && petaltime --version'
+      - name: apt on a 64-bit PC that also has 32-bit packages switched on (e.g. for Steam)
+        run: |
+          docker run --rm -v "$PWD/site:/site:ro" debian:stable sh -euxc '
+            dpkg --add-architecture i386
+            cp /site/petaltime.gpg /usr/share/keyrings/petaltime.gpg
+            echo "deb [signed-by=/usr/share/keyrings/petaltime.gpg] file:/site/deb stable main" > /etc/apt/sources.list.d/petaltime.list
+            apt-get update -o quiet=0 2>&1 | tee /tmp/update.txt   # (apt hides notices in a pipe otherwise)
+            if grep "support architecture" /tmp/update.txt; then exit 1; fi
+            apt-get install -y petaltime
+            test "$(dpkg-query -W -f "\${Architecture}" petaltime)" = amd64'
       - name: dnf (Fedora)
         run: |
           docker run --rm -v "$PWD/site:/site:ro" fedora:latest sh -euxc '
@@ -181,6 +227,17 @@ jobs:
       - name: apk (Alpine)
         run: |
           docker run --rm -v "$PWD/site:/site:ro" alpine:latest sh -euxc '
+            cp /site/petaltime.rsa.pub /etc/apk/keys/petaltime.rsa.pub
+            echo /site/alpine >> /etc/apk/repositories
+            apk add petaltime && petaltime --version'
+      # (last: after this, Docker's debian:stable and alpine:latest are the 32-bit ones)
+      - name: apt and apk on a 32-bit PC
+        run: |
+          docker run --rm --platform linux/386 -v "$PWD/site:/site:ro" debian:stable sh -euxc '
+            cp /site/petaltime.gpg /usr/share/keyrings/petaltime.gpg
+            echo "deb [signed-by=/usr/share/keyrings/petaltime.gpg] file:/site/deb stable main" > /etc/apt/sources.list.d/petaltime.list
+            apt-get update && apt-get install -y petaltime && petaltime --version'
+          docker run --rm --platform linux/386 -v "$PWD/site:/site:ro" alpine:latest sh -euxc '
             cp /site/petaltime.rsa.pub /etc/apk/keys/petaltime.rsa.pub
             echo /site/alpine >> /etc/apk/repositories
             apk add petaltime && petaltime --version'

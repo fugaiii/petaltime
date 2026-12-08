@@ -3,6 +3,13 @@
 Every version, newest first. The part for each version is also shown at the top of its
 [release page](https://github.com/fugaiii/petaltime/releases).
 
+## 3.5.1
+
+- **Packages for 32-bit PCs (Linux):** there's now an i386 `.deb` (Debian and systems based on it) and `.apk` (Alpine).
+  The install steps are the same as for other computers.
+- **No more notice in `apt update` (Linux):** on 64-bit PCs that also use 32-bit packages (for Steam, for example), apt said
+  that Petaltime's package source "doesn't support architecture 'i386'". Now it does.
+
 ## 3.5.0
 
 - **The Firefox extension is now signed by Mozilla.** Regular Firefox keeps it after a restart, and you no longer have to

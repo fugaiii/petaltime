@@ -499,13 +499,15 @@ class PackageTests(unittest.TestCase):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         folder = tempfile.mkdtemp(dir=TMP)
         for name in ("petaltime_3.4.10-1_amd64.deb", "petaltime_3.4.10-1_arm64.deb", "petaltime-3.4.10-1.x86_64.rpm",
-                     "petaltime-3.4.10-1.aarch64.rpm", "petaltime_3.4.10-r1_x86_64.apk", "petaltime_3.4.10-r1_aarch64.apk"):
+                     "petaltime-3.4.10-1.aarch64.rpm", "petaltime_3.4.10-r1_x86_64.apk", "petaltime_3.4.10-r1_aarch64.apk",
+                     "petaltime_3.4.10-1_i386.deb", "petaltime_3.4.10-r1_x86.apk"):
             open(os.path.join(folder, name), "w").close()
         for _ in range(2):   # (running it again changes nothing)
             subprocess.run(["bash", os.path.join(root, "packaging", "release-names.sh"), folder, "3.4.10"],
                            check=True, stdout=subprocess.DEVNULL)
             self.assertEqual(sorted(os.listdir(folder)), [f"petaltime_v3-4-10-by-fugaiii.{arch}.{kind}"
-                                                          for arch in ("amd64", "arm64") for kind in ("apk", "deb", "rpm")])
+                                                          for arch in ("amd64", "arm64", "i386") for kind in ("apk", "deb", "rpm")
+                                                          if (arch, kind) != ("i386", "rpm")])
         self.assertEqual({n.split(".")[0] for n in os.listdir(folder)}, {"petaltime_v3-4-10-by-fugaiii"})
 
     def test_version_on_disk_notices_upgrades_and_removal(self):
