@@ -1,13 +1,16 @@
 """Serves the dashboard with made-up data on http://127.0.0.1:47777 (for README screenshots).
 Also prints a terminal report: python3 assets/demo.py [--print RANGE COLS]
 It always pretends to be the same Saturday evening, so screenshots only change when Petaltime does."""
+import atexit
 import datetime as dt
 import os
 import random
+import shutil
 import sys
 import tempfile
 
 TMP = tempfile.mkdtemp(prefix="petaltime-demo-")
+atexit.register(shutil.rmtree, TMP, True)        # (removed again when the program ends)
 os.environ["XDG_DATA_HOME"] = os.environ["XDG_CONFIG_HOME"] = TMP
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 import core  # noqa: E402

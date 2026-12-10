@@ -1,8 +1,10 @@
 """Tests for the platform-independent parts: storage, reports, the tracker and the web API.
 Run: make test   (or: python3 -m unittest discover -s tests)"""
+import atexit
 import datetime as dt
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,6 +15,7 @@ import zipfile
 from unittest import mock
 
 TMP = tempfile.mkdtemp(prefix="petaltime-test-")
+atexit.register(shutil.rmtree, TMP, True)        # (nothing left behind in the temp folder)
 os.environ["XDG_DATA_HOME"] = os.path.join(TMP, "data")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(TMP, "config")
 os.environ["LOCALAPPDATA"] = os.environ["APPDATA"] = TMP
