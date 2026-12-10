@@ -449,14 +449,18 @@ def status():
 
 # ---------------------------------------------------------------- which apps count
 def app_rules():
-    """{"hidden", "shown", "known"}: from the tracker, or worked out here when it isn't running."""
+    """{"hidden", "shown", "known", "system"}: from the tracker, or worked out here when it isn't running."""
     try:
         with urllib.request.urlopen(f"{API}/api/apps", timeout=3) as r:
-            return json.load(r)
+            data = json.load(r)
+        data.setdefault("system", [])       # (a tracker older than this command)
+        return data
     except Exception:
         import core
         hidden, shown = core.app_rule_lines(store.CONFIG_PATH)
-        return {"hidden": hidden, "shown": shown, "known": sorted(set(local_known().values()), key=str.lower)}
+        known = local_known()
+        return {"hidden": hidden, "shown": shown, "known": sorted(set(known.values()), key=str.lower),
+                "system": core.system_suggestions(local_rules(), known, shown)}
 
 
 def change_apps(action, text):
@@ -508,12 +512,12 @@ def apps(args):
     if args:
         sys.exit(f"petaltime: unknown option '{args[0]}' (use: petaltime apps hide NAME, or petaltime apps count NAME)")
     data = app_rules()
-    print("Not counted (you left them out):  " + (", ".join(data["hidden"]) or "none"))
+    print("Not counted:                          " + (", ".join(data["hidden"]) or "none"))
     if data["shown"]:
-        print("Parts of the system you count:     " + ", ".join(data["shown"]))
-    print("Parts of the system (panels, launchers, the sound system...) are never counted as apps.")
-    print("  petaltime apps hide NAME     stop counting an app (its time so far is left out too)")
-    print("  petaltime apps count NAME    count it again")
+        print("Parts of the system counted as apps:  " + ", ".join(data["shown"]))
+    print("Parts of the system (panels, launchers, the sound system...) aren't counted as apps unless you count one.")
+    print("  petaltime apps hide NAME     don't count an app (its earlier time is left out too)")
+    print("  petaltime apps count NAME    count an app, or a part of the system")
     print("  In the live view, press a.")
 
 

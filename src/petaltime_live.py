@@ -378,12 +378,12 @@ class Live:
     # --- which apps count
     def open_apps(self):
         data = cli.app_rules()
-        rows = [("hide", "Stop counting an app…"), ("count", "Count an app again…")]
+        rows = [("hide", "Don't count an app…"), ("count", "Count an app…")]
         if data["hidden"]:
-            rows.append(("head", "Not counted (Enter counts it again):"))
+            rows.append(("head", "Not counted (Enter: count it):"))
             rows += [("again", name) for name in data["hidden"]]
         if data["shown"]:
-            rows.append(("head", "Parts of the system you count (Enter: stop):"))
+            rows.append(("head", "Parts of the system counted as apps (Enter: don't count):"))
             rows += [("system", name) for name in data["shown"]]
         sel = self.apps["sel"] if self.apps else 0
         self.apps = {"sel": min(sel, len(rows) - 1), "rows": rows, "data": data, "spans": []}
@@ -417,8 +417,12 @@ class Live:
         if kind == "head":
             return
         if kind in ("hide", "count"):
-            what = "stop counting" if kind == "hide" else "count again"
-            names = self.apps["data"]["hidden"] if kind == "count" else self.apps["data"]["known"]
+            data = self.apps["data"]
+            if kind == "count":         # the apps that aren't counted: left out, or parts of the system
+                what, names = "Count", data["hidden"] + data.get("system", [])
+            else:
+                skip = {n.lower() for n in data["hidden"] + data.get("system", [])}
+                what, names = "Don't count", [n for n in data["known"] if n.lower() not in skip]
             text = self.ask_line(f" {what} which app? (Tab completes, Esc cancels): ", names)
             if text is None:
                 return

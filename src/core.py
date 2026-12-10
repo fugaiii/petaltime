@@ -523,13 +523,21 @@ def app_rule_lines(path):
     return hidden, shown
 
 
+def system_suggestions(rules, known, shown):
+    """Parts of the system among the apps Petaltime knows that aren't counted: what "count an app" can
+    offer besides the apps someone left out. known: {lower case id or name: name}; shown: the "-name" lines."""
+    counted = {s.lower() for s in shown}
+    return sorted({name for key, name in known.items() if key != "desktop-shell" and rules.system.matches(key)
+                   and name.lower() not in counted}, key=str.lower)
+
+
 def change_app_rules(rules, action, text, known):
     """Checks what someone typed, then changes apps.conf. known: {lower case: name} of the apps and
     websites Petaltime knows. Returns {"ok": bool, "message": str, "suggestions": [...]}."""
     def no(message, suggestions=()):
         return {"ok": False, "message": message, "suggestions": list(suggestions)}
     if action not in ("hide", "count"):
-        return no("Choose whether to stop counting an app or to count it again.")
+        return no("Choose whether to count the app or not.")
     name, why = clean_app_name(text)
     if why:
         return no(why)
@@ -545,34 +553,36 @@ def change_app_rules(rules, action, text, known):
     try:
         if action == "hide":
             if mine or patterns:
-                return no(f"“{nice}” already isn't counted" +
-                          (f" (the line “{patterns[0]}” in apps.conf leaves it out)." if patterns and not mine else "."))
+                return no(f"Petaltime already doesn't count “{nice}”" +
+                          (f" (because of the line “{patterns[0]}” in apps.conf)." if patterns and not mine else "."))
             if system and not counted_anyway:
-                return no(f"“{nice}” already isn't counted: it's a part of the system, not an app.")
+                return no(f"Petaltime already doesn't count “{nice}”: it's a part of the system.")
             if low not in known and not system:
                 return no(f"Petaltime doesn't know an app called “{typed}”. Check the spelling, or choose one "
                           "from the list.", [known[k] for k in difflib.get_close_matches(low, list(known), 3, 0.6)])
             if counted_anyway:              # (it's a part of the system again: not listed)
                 edit_hidden_section(rules.path, remove=["-" + x for x in counted_anyway])
+                message = f"Petaltime doesn't count “{nice}” as an app anymore: it's a part of the system again."
             else:
                 edit_hidden_section(rules.path, add=[nice])
-            message = f"Petaltime doesn't count “{nice}” anymore. Its time so far is left out too."
+                message = f"Petaltime doesn't count “{nice}” anymore. Its time so far is left out too."
         else:
             if patterns and not mine:
-                return no(f"“{nice}” is left out by the line “{patterns[0]}” in apps.conf, which can match other "
-                          "apps too. Change that line there.")
+                return no(f"“{nice}” isn't counted because of the line “{patterns[0]}” in apps.conf, which can match "
+                          "other apps too. Change that line there.")
             if mine:
                 edit_hidden_section(rules.path, remove=mine)
-                message = f"Petaltime counts “{nice}” again, its earlier time too."
+                message = f"Petaltime counts “{nice}” now, its earlier time too."
             elif system and not counted_anyway:
                 edit_hidden_section(rules.path, add=["-" + nice])
-                message = f"“{nice}” counts as an app now (it's usually left out as a part of the system)."
+                message = (f"Petaltime counts “{nice}” as an app now. It's a part of the system, so it wasn't "
+                           "counted before.")
             elif low in known or counted_anyway:
-                return no(f"“{nice}” is already counted.")
+                return no(f"Petaltime already counts “{nice}”. Apps count by themselves as soon as you use them.")
             else:
                 close = difflib.get_close_matches(low, list(known), 3, 0.6)
-                return no(f"Petaltime doesn't know an app called “{typed}”, and it isn't left out. Check the spelling.",
-                          [known[k] for k in close])
+                return no(f"Petaltime doesn't know an app called “{typed}”. Check the spelling, or choose one "
+                          "from the list.", [known[k] for k in close])
     except ValueError:
         return no("apps.conf isn't saved as UTF-8 text, so Petaltime can't change it. Open it, save it as UTF-8, "
                   "and try again.")
@@ -1096,14 +1106,17 @@ class Tracker:
         return known
 
     def app_rules(self):
-        """For the Apps menu: what the person left out, what they count after all, and suggestions."""
+        """For the Apps menu: what isn't counted, the parts of the system that are counted after all,
+        and suggestions (known: every app and website; system: parts of the system that could be counted)."""
+        known = self.known_apps()
         with self.lock:
             self.rules.refresh()
             hidden, shown = app_rule_lines(self.rules.path)
-        return {"hidden": hidden, "shown": shown, "known": sorted(set(self.known_apps().values()), key=str.lower)}
+            system = system_suggestions(self.rules, known, shown)
+        return {"hidden": hidden, "shown": shown, "known": sorted(set(known.values()), key=str.lower), "system": system}
 
     def change_apps(self, action, text):
-        """action "hide" (stop counting it) or "count" (count it again). Returns {"ok", "message", ...}."""
+        """action "hide" (don't count it) or "count" (count it). Returns {"ok", "message", ...}."""
         result = change_app_rules(self.rules, action, text, self.known_apps())
         if result["ok"]:
             self.reapply_rules()

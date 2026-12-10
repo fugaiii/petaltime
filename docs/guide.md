@@ -226,19 +226,20 @@ They're saved in `theme.json` next to `apps.conf`. In terminals that show only 2
 
 ## Choosing which apps count
 
-Don't want an app counted (a game launcher left open, a chat you only keep in the background)? Or want one back?
+Don't want an app counted (a game launcher left open, a chat you only keep in the background)? Or want one counted
+that isn't (one you left out before, or a part of the system like Spectacle)?
 
 | Where | How |
 |---|---|
-| Dashboard | Click **⚙** on the **Apps** box. Choose **Stop counting an app** or **Count an app again**, type its name (suggestions appear as you type) and press Enter. The lists below show what you left out, with a button to count each one again. |
+| Dashboard | Click **⚙** on the **Apps** box. Choose **Don't count an app** or **Count an app**, type its name (suggestions appear as you type) and press Enter. The list below shows what isn't counted, with a button to count each one. |
 | Live view (Linux) | Press **a**. Pick with ↑/↓ and Enter (or click); Tab completes the name you're typing, Esc cancels. |
 | Command (Linux) | `petaltime apps` lists them; `petaltime apps hide Discord`, `petaltime apps count Discord`. |
 
 Petaltime checks the name first: it has to be an app installed on this computer, one already in your history, or a
-website. A typo gets a "did you mean" suggestion instead of a change. An app that's left out doesn't count at all,
-**its earlier time included** (count it again and that time comes back). Websites work the same (`youtube.com`).
-Parts of the system (panels, launchers, the sound system...) are never counted as apps anyway; "count an app again"
-on one of them lists it as an app after all. Everything is saved in the `[hidden]` section of `apps.conf`, below.
+website. A typo gets a "did you mean" suggestion instead of a change. An app you don't count is left out completely,
+**its earlier time included** (count it and that time comes back). Websites work the same (`youtube.com`).
+Parts of the system (panels, launchers, the sound system...) aren't counted as apps; "Count an app" on one of them
+lists it as an app after all. Everything is saved in the `[hidden]` section of `apps.conf`, below.
 
 ## Settings (`apps.conf`)
 

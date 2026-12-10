@@ -990,13 +990,20 @@ class AppChoiceTests(unittest.TestCase):
         self.assertEqual(self.read(), before)                       # nothing written for any of them
 
     def test_parts_of_the_system(self):
+        known = {**self.known, "desktop-shell": "desktop-shell", "org.kde.plasmashell": "Plasma"}
+        # "Count an app" offers them (but not the desktop itself), next to the apps someone left out
+        self.assertEqual(core.system_suggestions(self.rules, known, []), ["Plasma", "Spectacle"])
         self.assertFalse(self.change("hide", "spectacle")["ok"])    # never counted anyway
         r = self.change("count", "Spectacle")
         self.assertTrue(r["ok"], r)
+        self.assertIn("part of the system", r["message"])
         self.assertIn("-Spectacle", self.read())
         self.assertFalse(self.rules.is_system("spectacle"))
         self.assertEqual(core.app_rule_lines(self.path), (["steam*"], ["Spectacle"]))
-        self.assertTrue(self.change("hide", "spectacle")["ok"])     # back to a part of the system
+        self.assertEqual(core.system_suggestions(self.rules, known, ["Spectacle"]), ["Plasma"])   # counted now
+        r = self.change("hide", "spectacle")                        # back to a part of the system
+        self.assertTrue(r["ok"], r)
+        self.assertIn("part of the system again", r["message"])
         self.assertEqual(core.app_rule_lines(self.path), (["steam*"], []))
         self.assertTrue(self.rules.is_system("spectacle"))
 
@@ -1039,6 +1046,9 @@ class AppChoiceTests(unittest.TestCase):
         t.set_web(["youtube.com", 42, None, {"x": 1}, "example.org"], "firefox")
         self.assertEqual(t.web["firefox"][0], {"example.org"})
         self.assertIn("Kate", t.app_rules()["hidden"])
+        self.assertIsInstance(t.app_rules()["system"], list)
+        with mock.patch.object(cli, "API", "http://127.0.0.1:9"):     # (the tracker isn't running)
+            self.assertIsInstance(cli.app_rules()["system"], list)
 
     def test_commands_both_ways(self):
         db = store.connect()

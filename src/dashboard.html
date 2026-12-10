@@ -160,16 +160,25 @@
   .notice span { flex: 1 1 240px; }
   .notice .copybtn { background: var(--surface); color: var(--ink); }
   .notice .copybtn:hover { filter: brightness(1.05); }
+  /* Menus over the page are frosted glass like the top menu: the same tint and grain, over the page blurred
+     as much. The page itself is blurred, once, and stands still meanwhile. (backdrop-filter blurs it again for
+     every mouse movement: 10 instead of 60 frames a second in browsers without graphics acceleration.) */
   .ext { width: min(680px, calc(100vw - 28px)); padding: 24px 26px; border-radius: 26px; color: var(--ink);
-         background: color-mix(in srgb, var(--surface) 84%, transparent); border: 1px solid var(--border); box-shadow: var(--shadow);
-         overscroll-behavior: contain; }
-  .ext::backdrop { background: rgba(0,0,0,.42); }
-  /* The page itself is blurred, once, and stands still meanwhile. (backdrop-filter blurs it again for every
-     mouse movement: 10 instead of 60 frames a second in browsers without graphics acceleration.) */
-  .menu main { filter: blur(6px); }
+         background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 1.2 -.1'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='.14'/></svg>"), var(--glass);
+         border: 1px solid var(--border); box-shadow: var(--shadow); overscroll-behavior: contain; }
+  .ext::backdrop { background: rgba(0,0,0,.28); }
+  main { transition: filter .22s ease; }
+  .menu main { filter: blur(18px) saturate(1.5); }
   .menu header { backdrop-filter: none; -webkit-backdrop-filter: none; }
-  .ext[open], .ext[open]::backdrop { animation: appear .15s ease; }
-  @keyframes appear { from { opacity: 0; } }
+  /* They rise in when opened, and sink away when closed (Done, Esc, or a click next to them). */
+  .ext[open] { animation: menu-in .24s cubic-bezier(.2,.8,.3,1); }
+  .ext[open]::backdrop { animation: fade-in .24s ease; }
+  .ext[open].closing { animation: menu-out .18s cubic-bezier(.5,0,.75,.4) forwards; pointer-events: none; }
+  .ext[open].closing::backdrop { animation: fade-out .18s ease forwards; }
+  @keyframes menu-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+  @keyframes menu-out { to { opacity: 0; transform: translateY(8px) scale(.97); } }
+  @keyframes fade-in { from { opacity: 0; } }
+  @keyframes fade-out { to { opacity: 0; } }
   .ext h2 { margin: 0 0 8px; }
   .ext p { margin: 0 0 16px; }
   .ext ol { margin: 0 0 16px; padding-left: 26px; }
@@ -213,7 +222,7 @@
   /* Things fade in the first time you scroll to them. */
   .reveal { opacity: 0; transform: translateY(10px); }
   .reveal.shown { opacity: 1; transform: none; transition: opacity .25s ease, transform .25s cubic-bezier(.2,.7,.3,1); transition-delay: var(--wait, 0ms); }
-  @media (prefers-reduced-motion: reduce) { .ext[open], .ext[open]::backdrop { animation: none; } .picker, .picker span, .glow, .tip { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .ext[open], .ext[open]::backdrop { animation: none !important; } main { transition: none; } .picker, .picker span, .glow, .tip { transition: none !important; } }
 </style>
 </head>
 <body>
@@ -272,18 +281,19 @@
     </div><button class="copybtn" id="cmdOrder" title="Turn the order round"></button></div></div><div id="cmds"></div></section>
   <footer><span>Counts focused apps (until 5 min without input), anything playing sound, Zoom meetings, and always-on apps from your apps.conf while you're here. Overlaps are counted once in the total. Apps and sites used under 15 s aren't listed. Keeps this month and last month. Refreshes every minute.</span>
     <button class="reset" id="reset">Reset</button></footer>
+  <div id="spare" aria-hidden="true"></div>
 </main>
 <dialog class="ext" id="ext" aria-label="Browser extension"></dialog>
 <dialog class="ext apps-menu" id="appsMenu" aria-label="Which apps count">
   <h2>Which apps count</h2>
-  <div class="tabs" role="group" aria-label="What to do"><button data-a="hide" aria-pressed="true">Stop counting an app</button><button data-a="count" aria-pressed="false">Count an app again</button></div>
+  <div class="tabs" role="group" aria-label="What to do"><button data-a="hide" aria-pressed="true">Don't count an app</button><button data-a="count" aria-pressed="false">Count an app</button></div>
   <form class="appform" id="appForm" novalidate><input id="appName" list="appList" maxlength="120" autocomplete="off" spellcheck="false" aria-label="App name"><button class="copybtn add" type="submit" id="appGo"></button></form>
   <datalist id="appList"></datalist>
   <div class="said" id="appSaid" role="status"></div>
   <h3>Not counted</h3><ul class="chips" id="appHidden"></ul>
-  <div id="appShownBox"><h3>Parts of the system you count</h3><ul class="chips" id="appShown"></ul></div>
-  <p class="note">Parts of the system (panels, launchers, lock screens, the sound system…) are never counted as apps.
-    <a href="https://github.com/fugaiii/petaltime/blob/main/src/system-apps.conf" target="_blank" rel="noopener">See the list</a>.
+  <div id="appShownBox"><h3>Parts of the system counted as apps</h3><ul class="chips" id="appShown"></ul></div>
+  <p class="note">Parts of the system (panels, launchers, lock screens, the sound system…) aren't counted as apps
+    unless you count one. <a href="https://github.com/fugaiii/petaltime/blob/main/src/system-apps.conf" target="_blank" rel="noopener">See the list</a>.
     Everything here is saved in apps.conf.</p>
   <div class="row"><button class="copybtn" data-close>Done</button></div>
 </dialog>
@@ -394,7 +404,28 @@ function drawRank(el, items, emptyText) {
     `<span class="track"><i style="width:${(i.seconds / max) * 100}%"></i></span></li>`).join("");
 }
 
-function drawCmds(c) {
+// Redrawing the commands mustn't move the page. (Firefox scrolled up when the old list was gone for a moment,
+// and every browser does when the new list is shorter and you're near the bottom.) Space at the end of the page
+// holds the place; what's left of it shrinks as you scroll up, out of sight.
+const spare = $("spare");
+function fitSpare(y) {
+  const need = Math.max(0, Math.ceil(y + innerHeight - (document.documentElement.scrollHeight - spare.offsetHeight)));
+  if (need !== spare.offsetHeight) spare.style.height = need + "px";
+}
+function steady(draw) {
+  const y = scrollY;
+  spare.style.height = spare.offsetHeight + $("cmds").offsetHeight + "px";
+  draw();
+  fitSpare(y);
+  if (Math.abs(scrollY - y) >= 1) scrollTo({ top: y, behavior: "instant" });
+  // Nothing but empty space on screen (the list got much shorter while you were far below it): glide back up.
+  if (spare.offsetHeight && $("cmdsCard").getBoundingClientRect().bottom < 0)
+    glideTo(document.documentElement.scrollHeight - spare.offsetHeight - innerHeight);
+}
+addEventListener("scroll", () => { if (spare.offsetHeight) fitSpare(scrollY); }, { passive: true });
+
+function drawCmds(c) { steady(() => drawCmdList(c)); }
+function drawCmdList(c) {
   if (!c.top.length) { $("cmds").innerHTML = `<div class="empty">No commands logged yet.</div>`; return; }
   // Latest first: a block per day, next to each other when the window is wide enough.
   const byDay = c.sort === "recent" && !isDay(range);
@@ -430,9 +461,12 @@ function packDays(fresh) {
   const n = Math.max(1, Math.min(days.length, Math.floor((box.clientWidth + 48) / (400 + 48))));
   if (!fresh && box.children.length === n) return;
   box._days = days;
-  const cols = Array.from({ length: n }, () => document.createElement("div"));
-  box.replaceChildren(...cols);
-  for (const day of days) cols.reduce((a, b) => b.offsetHeight < a.offsetHeight ? b : a).append(day);
+  const pack = () => {
+    const cols = Array.from({ length: n }, () => document.createElement("div"));
+    box.replaceChildren(...cols);
+    for (const day of days) cols.reduce((a, b) => b.offsetHeight < a.offsetHeight ? b : a).append(day);
+  };
+  fresh ? pack() : steady(pack);   // (a new list is already held in place by drawCmds)
 }
 new ResizeObserver(() => packDays(false)).observe($("cmds"));
 
@@ -459,6 +493,19 @@ function drawOrder() {
   $("cmdOrder").title = "Turn the order round: " + ORDER[cmdSort][down ? 1 : 0].toLowerCase();
 }
 
+// ---- menus over the page: they sink away when closed (Done, Esc, or a click next to them)
+function shut(menu) {
+  if (!menu.open || menu.classList.contains("closing")) return;
+  if (calm.matches || document.hidden) return menu.close();
+  menu.classList.add("closing");
+  document.body.classList.remove("menu");      // the page comes back into focus meanwhile
+  menu._shut = setTimeout(() => { menu.classList.remove("closing"); menu.close(); }, 180);
+}
+function keepOpen(menu) {   // opened again while it was closing
+  clearTimeout(menu._shut);
+  menu.classList.remove("closing");
+}
+
 // ---- browser extension: which one, and how to add it
 const ext = $("ext"), HELP = "https://github.com/fugaiii/petaltime#add-the-browser-extension";
 const HERE = /Firefox\//.test(navigator.userAgent) ? "firefox" : "chromium";
@@ -483,6 +530,7 @@ function openExt() {
     <p>With a small extension, Petaltime lists sound by website (youtube.com instead of just your browser's name). It only talks to your own computer.</p>
     <div class="choices">${choice("firefox", "Firefox type", "Firefox, Zen, LibreWolf, Floorp, Waterfox")}${choice("chromium", "Chrome type", "Chrome, Edge, Brave, Vivaldi, Opera, Chromium")}</div>
     <p class="fail" role="alert"></p><div class="row"><button class="copybtn" data-close>Not now</button></div>`;
+  keepOpen(ext);
   if (!ext.open) ext.showModal();
   document.body.classList.add("menu");
   document.body.classList.remove("lit");
@@ -512,6 +560,7 @@ function extSteps(family, path) {
   }, 2000);
 }
 $("extNotice").querySelector("button").addEventListener("click", openExt);
+ext.addEventListener("cancel", e => { e.preventDefault(); shut(ext); });   // (Esc)
 ext.addEventListener("close", async () => {
   document.body.classList.remove("menu");
   clearInterval(extWatch);
@@ -523,12 +572,12 @@ ext.addEventListener("close", async () => {
 ext.addEventListener("click", async e => {
   if (e.target === ext) {   // a click next to the menu closes it
     const r = ext.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) ext.close();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) shut(ext);
     return;
   }
   const btn = e.target.closest("button");
   if (!btn) return;
-  if ("close" in btn.dataset) return ext.close();
+  if ("close" in btn.dataset) return shut(ext);
   if ("back" in btn.dataset) return openExt();
   if (btn.dataset.copy) {
     try { await navigator.clipboard.writeText(btn.dataset.copy); btn.textContent = "Copied!"; }
@@ -836,27 +885,28 @@ document.addEventListener("keydown", e => {
 }, true);
 addEventListener("resize", () => { if (picked) frame(true); });
 
-// ---- which apps count: stop counting an app, or count it again (saved in apps.conf by the tracker)
+// ---- which apps count: don't count an app, or count one that isn't (saved in apps.conf by the tracker)
 const appsMenu = $("appsMenu");
-let appAction = "hide", appData = { hidden: [], shown: [], known: [] }, appBusy = false;
+let appAction = "hide", appData = { hidden: [], shown: [], known: [], system: [] }, appBusy = false;
 function drawAppsMenu() {
   appsMenu.querySelectorAll("[data-a]").forEach(b => b.setAttribute("aria-pressed", b.dataset.a === appAction));
-  $("appGo").textContent = appAction === "hide" ? "Stop counting" : "Count again";
-  $("appName").placeholder = appAction === "hide" ? "App name, like Discord" : "An app you left out";
-  const left = new Set(appData.hidden.map(n => n.toLowerCase()));
-  const names = appAction === "hide" ? appData.known.filter(n => !left.has(n.toLowerCase())) : appData.hidden;
+  $("appGo").textContent = appAction === "hide" ? "Don't count" : "Count";
+  $("appName").placeholder = appAction === "hide" ? "App name, like Discord" : "App name, or a part of the system";
+  // Suggestions: the apps that count now, or the ones that don't (left out, or parts of the system).
+  const off = [...appData.hidden, ...(appData.system || [])], skip = new Set(off.map(n => n.toLowerCase()));
+  const names = appAction === "hide" ? appData.known.filter(n => !skip.has(n.toLowerCase())) : off;
   $("appList").replaceChildren(...names.slice(0, 1000).map(n => Object.assign(document.createElement("option"), { value: n })));
   const chips = (list, label, action) => list.length ? list.map(n =>
     `<li><span title="${esc(n)}">${esc(n)}</span><button class="copybtn" data-do="${action}" data-app="${esc(n)}">${label}</button></li>`).join("")
     : `<li class="empty" style="border:0;padding-left:0">Nothing yet.</li>`;
-  $("appHidden").innerHTML = chips(appData.hidden, "Count again", "count");
-  $("appShown").innerHTML = chips(appData.shown, "Stop", "hide");
+  $("appHidden").innerHTML = chips(appData.hidden, "Count", "count");
+  $("appShown").innerHTML = chips(appData.shown, "Don't count", "hide");
   $("appShownBox").hidden = !appData.shown.length;
 }
 function sayApps(text, ok, suggestions = []) {
   const said = $("appSaid");
   said.className = "said " + (ok ? "ok" : "fail");
-  said.textContent = (ok ? "✓ " : "") + text;
+  said.textContent = text && ok ? "✓ " + text : text;
   if (suggestions.length) {
     said.append(document.createElement("br"), "Did you mean: ");
     for (const name of suggestions) {
@@ -869,6 +919,7 @@ function sayApps(text, ok, suggestions = []) {
 async function openApps() {
   sayApps("", true);
   $("appName").value = "";
+  keepOpen(appsMenu);
   if (!appsMenu.open) appsMenu.showModal();
   document.body.classList.add("menu");
   document.body.classList.remove("lit");
@@ -891,7 +942,7 @@ async function changeApp(action, name) {
                                          body: JSON.stringify({ action, app: name }) });
     let answer;
     try { answer = await r.json(); } catch (e) { throw new Error("The tracker gave an answer this page doesn't understand."); }
-    if (answer.hidden) appData = { hidden: answer.hidden, shown: answer.shown, known: answer.known };
+    if (answer.hidden) appData = { hidden: answer.hidden, shown: answer.shown, known: answer.known, system: answer.system || [] };
     sayApps(answer.message || answer.error || "Something went wrong.", !!answer.ok, answer.suggestions || []);
     if (answer.ok) { $("appName").value = ""; load(); }
   } catch (e) {
@@ -906,17 +957,18 @@ $("appForm").addEventListener("submit", e => { e.preventDefault(); changeApp(app
 appsMenu.addEventListener("click", e => {
   if (e.target === appsMenu) {   // a click next to the menu closes it
     const r = appsMenu.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) appsMenu.close();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) shut(appsMenu);
     return;
   }
   const btn = e.target.closest("button");
   if (!btn) return;
-  if ("close" in btn.dataset) appsMenu.close();
+  if ("close" in btn.dataset) shut(appsMenu);
   else if (btn.dataset.a && btn.dataset.a !== appAction) {
     appAction = btn.dataset.a; sayApps("", true); drawAppsMenu(); $("appName").focus();
   } else if (btn.dataset.do) changeApp(btn.dataset.do, btn.dataset.app);
 });
 appsMenu.addEventListener("close", () => { document.body.classList.remove("menu"); });
+appsMenu.addEventListener("cancel", e => { e.preventDefault(); shut(appsMenu); });   // (Esc)
 
 load();
 setInterval(load, 60000);

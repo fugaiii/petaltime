@@ -7,9 +7,10 @@ Every version, newest first. The part for each version is also shown at the top 
 
 - **Choose which apps count, right where you see them.** The new **⚙** on the dashboard's Apps box, **a** in the live
   view, or `petaltime apps hide Discord` / `petaltime apps count Discord`. Petaltime checks the name first (installed,
-  in your history, or a website; typos get a "did you mean"), then it applies at once. An app you leave out doesn't
-  count at all, its earlier time included, and counting it again brings that time back. `apps.conf` also takes the
-  names reports show now (`Zen Browser`), not only ids.
+  in your history, or a website; typos get a "did you mean"), then it applies at once. An app you don't count is left
+  out completely, its earlier time included, and counting it brings that time back. Parts of the system (Spectacle,
+  Klipper...) can be counted as apps the same way. `apps.conf` also takes the names reports show now (`Zen Browser`),
+  not only ids. Menus on the dashboard are frosted glass like the top bar now, and fade away when you close them.
 - **Sorting commands, renamed and both ways:** **Duration**, **Date** and **Times run**, and a button next to them
   (**o** in the live view) turns the order round: shortest, oldest or fewest first.
 - **No more big gaps between days of commands.** With a week or a month shown by date, each day goes into the shortest
@@ -35,8 +36,8 @@ Every version, newest first. The part for each version is also shown at the top 
   `petaltime update --whatever`, an empty colour and `petaltime live` without a terminal say what's wrong instead of
   doing something else; `petaltime dashboard` says where the dashboard is when there's no desktop to open it on;
   `grey`, `petal`, `violet` and a few more colour names work; Ctrl+C or Ctrl+D at `petaltime reset`'s question
-  means no instead of a Python error; and the tracker no longer waits forever for a request that
-  stops halfway.
+  means no instead of a Python error; the tracker no longer waits forever for a request that stops halfway; and in
+  Firefox-type browsers, sorting commands by date (or the minute's refresh) no longer scrolls the page up.
 
 ## 3.6.0
 

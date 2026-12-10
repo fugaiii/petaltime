@@ -13,9 +13,9 @@ Everything you can type, press or set, in one place. Explanations are in the [gu
 | `petaltime color MAIN` | Set the main colour; the accent becomes a darker shade of it |
 | `petaltime color MAIN ACCENT` | Set both colours |
 | `petaltime color reset` | Back to pink (`default` works too) |
-| `petaltime apps` | Which apps you left out (see [choosing which apps count](guide.md#choosing-which-apps-count)) |
-| `petaltime apps hide NAME` | Stop counting an app or website, its earlier time too (`exclude` works too) |
-| `petaltime apps count NAME` | Count it again (`include` works too) |
+| `petaltime apps` | Which apps aren't counted (see [choosing which apps count](guide.md#choosing-which-apps-count)) |
+| `petaltime apps hide NAME` | Don't count an app or website, its earlier time too (`exclude` works too) |
+| `petaltime apps count NAME` | Count an app that isn't counted: one left out before, or a part of the system (`include` works too) |
 | `petaltime dashboard` | Open the web dashboard (without a desktop, e.g. over SSH, it says how to reach it) |
 | `petaltime reset today` · `week` · `month` | Delete tracked time and commands for that period (asks first) |
 | `petaltime browser` | Choose your browser and get the extension for it. Or say it right away: `petaltime browser firefox` · `chromium` · `both` · `none` |
@@ -41,7 +41,7 @@ also `grey`, `petal`, `rose`, `violet`, `aqua` and `mint`) or a hex code: `#87af
 | **o**, or click the **↓/↑** button after the sort line | Turn the order round: shortest, oldest or fewest first (and back). Remembered too |
 | **y**, or click **copy (y)** under "Top commands" | Copy a command: **↑/↓** choose one, **←/→** switch between columns, **Enter** or a click copies it, **Esc** cancels. The numbers pause meanwhile. (Outside KDE this needs `wl-clipboard`, `xclip` or `xsel`) |
 | **c** | Open the colour picker |
-| **a** | Choose which apps count: stop counting one, or count it again. **↑/↓** and **Enter** (or a click) choose; while typing a name, **Tab** completes it (again: the next match), **Ctrl+U** clears, **Esc** cancels |
+| **a** | Choose which apps count: don't count one, or count one that isn't counted. **↑/↓** and **Enter** (or a click) choose; while typing a name, **Tab** completes it (again: the next match), **Ctrl+U** clears, **Esc** cancels |
 | **e**, or click the button under "Websites with sound" | Get the browser extension: **←/→** and **Enter** (or a click) choose your browser, then it shows the steps. **y** copies the path, **←** goes back, **Esc** closes |
 | **u** | Copy the update command, when there's a new version (then quit, paste it and press Enter) |
 | **?** | Show the key help at the bottom again (it shows for 30 seconds after starting; every key works whether it's showing or not) |
