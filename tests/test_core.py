@@ -176,7 +176,7 @@ class TrackerTests(unittest.TestCase):
 
     def test_default_config_is_created(self):
         self.assertTrue(os.path.exists(store.CONFIG_PATH))
-        with open(store.CONFIG_PATH) as f:
+        with open(store.CONFIG_PATH, encoding="utf-8") as f:
             self.assertIn("system-apps.conf", f.read())       # explains where the system parts are
         self.assertTrue(self.tracker.rules.is_system("plasmashell"))
 
@@ -249,7 +249,7 @@ class TrackerTests(unittest.TestCase):
 
     def test_hidden_rules_wildcards_and_counting_a_system_part(self):
         path = os.path.join(TMP, "hidden.conf")
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write("[hidden]\nmy-launcher*\nDiscord\n-spectacle\n")
         rules = core.AppRules(path)
         rules.refresh()
@@ -268,10 +268,10 @@ class TrackerTests(unittest.TestCase):
                "# Background/system stuff that never counts, even when focused or making sound.\n"
                "kded6\nplasmashell\nmy-own-thing\nxdg-desktop-portal-kde\n# my note\ntaskmgr.exe\n\n"
                "[always]\nclawd-pet = Clawd\n")
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write(old)
         rules = core.AppRules(path)
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             text = f.read()
         self.assertNotIn("kded6", text)
         self.assertNotIn("taskmgr.exe", text)
@@ -283,8 +283,16 @@ class TrackerTests(unittest.TestCase):
         self.assertTrue(rules.is_hidden("my-own-thing"))
         self.assertEqual(rules.always, {"clawd-pet": "Clawd"})
         core.tidy_hidden_section(path)                       # nothing more to do the next time
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             self.assertEqual(f.read(), text)
+        # Saved by old Windows Notepad (not UTF-8): left alone, and its rules still work.
+        with open(path, "wb") as f:
+            f.write(b"# rules \x97 mine\n[hidden]\nkded6\nmy-game\n")
+        rules = core.AppRules(path)
+        rules.refresh()
+        self.assertTrue(rules.is_hidden("my-game"))
+        with open(path, "rb") as f:
+            self.assertIn(b"kded6", f.read())
 
     def test_old_system_entries_are_tidied_once(self):
         t, now = self.tracker, time.time()

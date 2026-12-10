@@ -24,6 +24,8 @@ Every version, newest first. The part for each version is also shown at the top 
 - **`apps.conf`:** `[hidden]` takes `*` (for example `my-launcher*`), and `-name` lists a built-in system part as an app
   after all (for example `-spectacle`). The long list older versions copied into `[hidden]` is taken out, keeping
   anything you added yourself.
+- **Fixed (Windows):** an `apps.conf` saved in an older text format (by old versions of Notepad, for example) could stop
+  Petaltime from starting. Now its rules just work.
 
 ## 3.5.1
 

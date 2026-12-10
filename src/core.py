@@ -98,7 +98,7 @@ def add_missing_section(path, section):
         with open(path, "a", encoding="utf-8") as f:
             f.write(("" if text.endswith("\n") else "\n") + f"\n[{section}]" + block.rstrip() + "\n")
         log(f"added a [{section}] section to {path}")
-    except (OSError, IndexError) as e:
+    except (OSError, IndexError, ValueError) as e:   # (ValueError: saved in another encoding; leave it be)
         log(f"could not add [{section}] to app rules:", e)
 
 
@@ -323,7 +323,7 @@ def tidy_hidden_section(path):
         with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines(keepends=True)
         start = next(n for n, line in enumerate(lines) if line.strip().lower() == "[hidden]")
-    except (OSError, StopIteration):
+    except (OSError, ValueError, StopIteration):   # (ValueError: saved in another encoding; leave it be)
         return
     end = next((n for n in range(start + 1, len(lines)) if lines[n].strip().startswith("[")), len(lines))
     kept = [line for line in lines[start + 1:end]
@@ -382,7 +382,7 @@ class AppRules:
         hidden, shown, always, names, listen = IdSet(), set(), {}, {}, set(LISTEN_APPS)
         section = None
         try:
-            with open(self.path, encoding="utf-8") as f:
+            with open(self.path, encoding="utf-8", errors="replace") as f:   # (saved by old Notepad: still works)
                 for line in f:
                     line = line.split("#", 1)[0].strip()
                     if not line:
