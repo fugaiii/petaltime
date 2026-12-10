@@ -36,6 +36,9 @@ export default class PetaltimeExtension extends Extension {
         this._watched.set(w, [
             w.connect('notify::minimized', () => this._report()),
             w.connect('notify::title', () => this._report()),
+            // (On Wayland an app says who it is just after its window appears: report again then.)
+            w.connect('notify::wm-class', () => this._report()),
+            w.connect('notify::gtk-application-id', () => this._report()),
             w.connect('unmanaged', () => {
                 this._watched?.delete(w);
                 this._report();

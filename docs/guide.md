@@ -56,8 +56,9 @@ Windows 7 and 8 aren't supported (the Windows app needs Windows 10 or newer). On
 newer (Debian 11, Ubuntu 22.04, Fedora 34 and newer have it); the installer says so if the system's is too old.
 
 How well tested: KDE Plasma 6 (Wayland) is used every day. Windows, X11 (Openbox) and Sway are tested automatically
-on every change, and the installer is tested on Debian, Ubuntu, Fedora, Arch and openSUSE. GNOME, Plasma 5, Hyprland
-and niri support is written to their documentation but hasn't been tried on a real machine yet. If something doesn't
+on every change, and the installer is tested on Debian, Ubuntu, Fedora, Arch and openSUSE. GNOME 51 (Fedora 45) was
+tried in a virtual machine, including switching between workspaces. Plasma 5, Hyprland and niri support is written to
+their documentation but hasn't been tried on a real machine yet. If something doesn't
 work there, please [open an issue](https://github.com/fugaiii/petaltime/issues) with the output of `petaltime status`.
 
 Linux distributions: anything with **apt** (Debian, Ubuntu, Mint, Pop!_OS), **dnf** (Fedora), **pacman** (Arch, Manjaro, EndeavourOS),
@@ -446,7 +447,9 @@ Windows: run the .exe again (check the tray for the pink clock).
 <summary><b>The focused app isn't counted (Linux)</b></summary>
 
 Run `petaltime status` and look at **focused window from**.
-- `gnome extension` but nothing counted: log out and back in, then `gnome-extensions enable screentime@fugaiii.github.io`.
+- `gnome extension` but nothing counted: log out and back in once (the installer switches the extension on for the
+  next login). Still nothing? `gnome-extensions info screentime@fugaiii.github.io` should say `State: ACTIVE`; if it
+  says it's out of date, run `./install.sh` again (or `petaltime setup`): it adds your GNOME version.
 - `none`: your desktop isn't one Petaltime knows (see [Supported systems](#supported-systems)).
   You can force a method by adding `Environment=PETALTIME_FOCUS=x11` (or `sway`, `hyprland`, `niri`, `kwin`, `gnome`)
   with `systemctl --user edit petaltimed`.

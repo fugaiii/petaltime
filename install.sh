@@ -312,11 +312,22 @@ if [[ $HAS_DESKTOP == 1 ]] && { [[ $IS_GNOME == 1 ]] || command -v gnome-shell >
     src="$DIR/linux/gnome-extension"; (( ${ver:-45} < 45 )) && src="$DIR/linux/gnome-extension-legacy"
     mkdir -p "$EXT"
     cp "$src/extension.js" "$src/metadata.json" "$EXT/"
+    # GNOME refuses an extension that doesn't list its version. This one only uses long-stable parts of
+    # GNOME Shell, so a newer GNOME than the list knows is added here (GNOME 3.x-44 get the legacy copy).
+    if [[ $src == */gnome-extension && -n $ver ]] && ! grep -q "\"$ver\"" "$EXT/metadata.json"; then
+        sed -i "s/\"shell-version\": \[/\"shell-version\": [\"$ver\", /" "$EXT/metadata.json"
+    fi
     ok "installed for GNOME ${ver:-?} in $EXT"
     if gnome-extensions enable "$UUID" 2>/dev/null; then
         ok "enabled"
     else
-        warn "GNOME only notices new extensions after you log out and back in. Then run:  gnome-extensions enable $UUID"
+        # GNOME only finds new extensions when it starts: switch it on now, so it runs from the next login.
+        enabled=$(gsettings get org.gnome.shell enabled-extensions 2>/dev/null || true)
+        if [[ -n $enabled && $enabled != *"'$UUID'"* ]]; then
+            enabled=$(python3 -c 'import ast, sys; v = ast.literal_eval(sys.argv[1].replace("@as ", "")); print(repr(list(v) + [sys.argv[2]]))' "$enabled" "$UUID") \
+                && gsettings set org.gnome.shell enabled-extensions "$enabled" || true
+        fi
+        warn "GNOME only notices new extensions when you log in: log out and back in once, and it starts by itself."
     fi
 fi
 

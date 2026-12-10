@@ -22,7 +22,11 @@ Every version, newest first. The part for each version is also shown at the top 
   installer skips everything desktop-only; it used to stop with an error there. Run on macOS, Android, BSD or Windows'
   Git Bash, the installer explains instead of failing, and in WSL it says what can and can't be counted first. It also
   says so when Python is too old, and how to add packages on Fedora Silverblue / Kinoite, Bazzite and NixOS.
-- **GNOME:** time on an empty workspace counts in your total (like an empty desktop on KDE), instead of not at all.
+- **GNOME, tried for real** (GNOME 51 on Fedora 45, in a virtual machine), workspaces included: switching workspaces
+  counts each app as it should. Found and fixed on the way: GNOME 51 refused the extension because it wasn't on its
+  list (the installer now adds newer GNOME versions by itself); the extension now switches itself on at your next login
+  instead of asking you to run a command; windows that tell GNOME their name a moment late are named right away; and
+  time on an empty workspace counts in your total (like an empty desktop on KDE) instead of not at all.
 - **Live view:** the key help at the bottom stays for 30 seconds (**?** shows it again), fits on two lines instead of
   running under the clock, and lists the new keys. Bold text always has its own colour, so it isn't drawn blue in
   Konsole.
