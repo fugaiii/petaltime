@@ -101,12 +101,14 @@ itself (see [Uninstalling](guide.md#uninstalling)).
 
 | Section | Line format | Meaning |
 |---|---|---|
-| `[hidden]` | `appname` | Never count this app |
+| `[hidden]` | `appname`, `appname*` or `-appname` | Never count this app (not even in the total); `*` matches anything; `-` lists a built-in [system part](../src/system-apps.conf) as an app after all |
 | `[always]` | `appname` or `appname = Name` | Count it whenever it's open and you're at the computer |
 | `[listen]` | `appname` or `-appname` | Its sound keeps counting while you're away (music, videos, calls); `-` removes a built-in one |
 | `[names]` | `appname = Name` | Show it under a different name |
 
 Lines starting with `#` are comments. Changes apply within a few seconds, without restarting. See [Settings](guide.md#settings-appsconf).
+Parts of the system (panels, launchers, lock screens, the sound system...) are never listed as apps; they're in
+[`src/system-apps.conf`](../src/system-apps.conf), the same for everyone.
 
 ## Files
 

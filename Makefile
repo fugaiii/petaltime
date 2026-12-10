@@ -39,7 +39,7 @@ install: idle extensions
 	install -d $(DESTDIR)$(APPDIR)/src $(DESTDIR)$(APPDIR)/linux/idle $(DESTDIR)$(APPDIR)/linux/shell \
 	           $(DESTDIR)$(APPDIR)/linux/gnome-extension $(DESTDIR)$(APPDIR)/linux/gnome-extension-legacy \
 	           $(DESTDIR)$(APPDIR)/assets $(DESTDIR)$(APPDIR)/dist/chromium $(DESTDIR)$(PREFIX)/bin
-	install -m644 src/core.py src/webext.py src/store.py src/petaltime_live.py src/dashboard.html src/apps.default.conf $(DESTDIR)$(APPDIR)/src/
+	install -m644 src/core.py src/webext.py src/store.py src/petaltime_live.py src/dashboard.html src/apps.default.conf src/system-apps.conf $(DESTDIR)$(APPDIR)/src/
 	install -m755 src/petaltime_cli.py src/petaltimed.py $(DESTDIR)$(APPDIR)/src/
 	install -m755 $(IDLE)/petaltime-idle $(DESTDIR)$(APPDIR)/linux/idle/
 	install -m644 linux/kwin-script.js $(DESTDIR)$(APPDIR)/linux/

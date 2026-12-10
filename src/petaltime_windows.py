@@ -33,6 +33,10 @@ APP_NAME = "Petaltime"
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 DWMWA_CLOAKED = 14
 ZOOM_MEETING_CLASSES = {"confmultitabcontentwndclass", "zpcontentviewwndclass"}
+SHELL_CLASSES = {"Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW"}   # taskbar, desktop
+FILE_EXPLORER_CLASSES = {"CabinetWClass", "ExploreWClass"}   # explorer.exe's own windows that are an app
+TH32CS_SNAPPROCESS = 0x2
+INVALID_HANDLE = ctypes.c_void_p(-1).value
 
 WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 user32.GetForegroundWindow.restype = wintypes.HWND
@@ -51,6 +55,8 @@ kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
                                                 ctypes.POINTER(wintypes.DWORD)]
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
 version.GetFileVersionInfoSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]
 version.GetFileVersionInfoW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
 version.VerQueryValueW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p),
@@ -118,6 +124,52 @@ def _exe_ids(pid):
         return []
     base = os.path.basename(path).lower()
     return [base, core.plain_id(base)]
+
+
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                ("szExeFile", ctypes.c_wchar * 260)]
+
+
+kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+_parents = (0.0, {})
+
+
+def parent_pids():
+    """{process id: its parent's id} for every running process (cached for a few seconds)."""
+    global _parents
+    if time.time() - _parents[0] < 10:
+        return _parents[1]
+    out = {}
+    snap = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if snap and snap != INVALID_HANDLE:
+        try:
+            entry = PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(entry)
+            ok = kernel32.Process32FirstW(snap, ctypes.byref(entry))
+            while ok:
+                out[entry.th32ProcessID] = entry.th32ParentProcessID
+                ok = kernel32.Process32NextW(snap, ctypes.byref(entry))
+        finally:
+            kernel32.CloseHandle(snap)
+    _parents = (time.time(), out)
+    return out
+
+
+def sound_owner(pid):
+    """Apps built on WebView2 (Widgets, the new Outlook and Teams, Copilot...) play sound from
+    msedgewebview2.exe; the app it belongs to is the first parent that isn't WebView2."""
+    for _ in range(5):
+        if "msedgewebview2.exe" not in exe_ids(pid):
+            return pid
+        pid = parent_pids().get(pid)
+        if not pid:
+            return None
+    return None
 
 
 def is_cloaked(hwnd):
@@ -200,6 +252,8 @@ class WindowsPlatform(core.Platform):
             self.sound = None
 
     def app_name(self, ids, pid=None):
+        if ids and ids[0] == "file-explorer":
+            return "File Explorer"
         path = exe_path(pid) if pid else ""
         key = path or (ids[0] if ids else "")
         if key in self._names:
@@ -242,7 +296,7 @@ class WindowsPlatform(core.Platform):
                 peak = s._ctl.QueryInterface(IAudioMeterInformation).GetPeakValue()
             except Exception:
                 peak = None
-            pid = s.ProcessId
+            pid = sound_owner(s.ProcessId) or s.ProcessId
             ids = exe_ids(pid)
             if skip and skip(ids):
                 continue
@@ -281,8 +335,12 @@ def sample():
         pid = real_app_pid(fg)
         ids = exe_ids(pid)
         cls = window_class(fg)
-        if cls in ("Shell_TrayWnd", "Progman", "WorkerW", "Shell_SecondaryTrayWnd"):
-            ids = ["windows-shell"]  # taskbar / desktop, not an app (hidden in apps.conf)
+        if cls in SHELL_CLASSES:
+            ids = ["windows-shell"]  # taskbar / desktop: not an app (see system-apps.conf)
+        elif "explorer.exe" in ids:
+            # File Explorer is an app; explorer.exe's other windows (Alt+Tab, the Run box, copy
+            # progress...) are the shell.
+            ids = ["file-explorer"] if cls in FILE_EXPLORER_CLASSES else ["windows-shell"]
     open_ids, zoom = set(), False
     for hwnd in top_windows():
         wids = exe_ids(real_app_pid(hwnd))
@@ -476,6 +534,9 @@ def selftest(path):
     attempt("find_extension", webext.find)
     attempt("extensions", lambda: {family: os.path.exists(path) for family, path in platform.give_extensions("both").items()})
     attempt("explorer_description", lambda: file_description(os.path.join(os.environ["WINDIR"], "explorer.exe")))
+    attempt("system_parts", lambda: len(core.system_apps("windows")[0]))     # (system-apps.conf is in the .exe)
+    attempt("parent_of_this_process", lambda: parent_pids().get(os.getpid()))
+    attempt("sound_owner_of_this_process", lambda: sound_owner(os.getpid()) == os.getpid())
     runner = Runner()
     server = core.start_server(runner.tracker)
     runner.tracker.set_window(["notepad.exe", "notepad"], 0, False, ["notepad"])

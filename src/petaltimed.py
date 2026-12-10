@@ -46,6 +46,8 @@ BUS_PATH = "/io/github/fugaiii/Screentime"
 POLL = 1            # seconds between focus/idle polls for backends that need polling
 SILENCE = 30        # peak sample level (of 32767) below which a stream counts as silent
 AUDIO_LISTEN = 0.4  # seconds spent listening to each sound stream per sample
+# Sounds that aren't listening to anything: notification dings and clicks, screen readers, test sounds.
+SKIP_ROLES = {"event", "notification", "a11y", "test"}
 
 
 # ---------------------------------------------------------------- app names
@@ -134,9 +136,15 @@ class Names:
             pass
         return out
 
+    SETTINGS_WINDOWS = ("kcmshell5", "kcmshell6", "systemsettings5")
+
     def lookup(self, *candidates):
         self._maybe_rebuild()
         cands = [str(c) for c in candidates if c]
+        # A single page of KDE's System Settings opened on its own (e.g. from a panel): System Settings.
+        plain = [c.lower().removesuffix(".desktop").rsplit(".", 1)[-1] for c in cands]   # (org.kde.kcmshell6)
+        if any(c.startswith("kcm_") or c in self.SETTINGS_WINDOWS for c in plain):
+            return self.idx.get("systemsettings") or "System Settings"
         for c in cands:
             hit = self.idx.get(c.lower()) or self.idx.get(c.lower().removesuffix(".desktop"))
             if hit:
@@ -210,6 +218,10 @@ class Audio:
             p = info.get("props") or {}
             if p.get("media.class") != "Stream/Output/Audio" or info.get("state") != "running":
                 continue
+            # Loopbacks, filters and combined outputs only pass other streams' sound along
+            # (PipeWire made them, so they'd show up as "Pipewire"); the app making the sound is counted.
+            if p.get("node.link-group") or str(p.get("media.role", "")).lower() in SKIP_ROLES:
+                continue
             # Some apps (e.g. Telegram via OpenAL) only name themselves on their PipeWire client.
             c = clients.get(p.get("client.id")) or {}
 
@@ -229,9 +241,11 @@ class Audio:
         out = []
         for block in text.split("Sink Input #")[1:]:
             index = block.split("\n", 1)[0].strip()
-            if re.search(r"^\s*Corked: yes", block, re.M):
-                continue
+            if re.search(r"^\s*Corked: yes", block, re.M) or re.search(r"^\s*Owner Module: \d", block, re.M):
+                continue   # (a module's stream, like a loopback, passes other apps' sound along)
             props = dict(re.findall(r'^\s*([\w.-]+) = "(.*)"\s*$', block, re.M))
+            if props.get("media.role", "").lower() in SKIP_ROLES:
+                continue
             ids = [props.get("pipewire.access.portal.app_id"), props.get("application.process.binary"),
                    props.get("application.name")]
             out.append((index, [i for i in ids if i], props.get("application.process.id")))
@@ -448,27 +462,35 @@ class X11:
 
 class X11Focus:
     name = "x11"
+    # Not apps: the desktop background, panels and docks, splash screens, notifications.
+    SHELL_TYPES = ("_NET_WM_WINDOW_TYPE_DESKTOP", "_NET_WM_WINDOW_TYPE_DOCK", "_NET_WM_WINDOW_TYPE_SPLASH",
+                   "_NET_WM_WINDOW_TYPE_NOTIFICATION")
 
     def __init__(self, x11):
         self.x = x11
+
+    def ids(self, w):
+        cls = (self.x.prop(w, "WM_CLASS") or b"").split(b"\0")
+        return [s.decode("utf-8", "replace") for s in reversed(cls[:2]) if s]  # class, then instance
 
     def poll(self):
         x = self.x
         active = (x.prop(x.root, "_NET_ACTIVE_WINDOW") or [0])[0]
         hidden = x.atom("_NET_WM_STATE_HIDDEN")
-        open_ids, zoom, focus = set(), False, None
+        open_ids, zoom = set(), False
         for w in x.prop(x.root, "_NET_CLIENT_LIST") or []:
-            cls = (x.prop(w, "WM_CLASS") or b"").split(b"\0")
-            ids = [s.decode("utf-8", "replace") for s in reversed(cls[:2]) if s]  # class, then instance
-            title = x.text(w, "_NET_WM_NAME") or x.text(w, "WM_NAME")
-            if w == active:
-                focus = (ids, (x.prop(w, "_NET_WM_PID") or [0])[0])
             if hidden in (x.prop(w, "_NET_WM_STATE") or []):
                 continue
+            ids = self.ids(w)
+            title = x.text(w, "_NET_WM_NAME") or x.text(w, "WM_NAME")
             open_ids.update(ids)
             zoom = zoom or any(is_zoom_meeting(i, title) for i in ids)
-        ids, pid = focus or ([], 0)
-        return ids, pid, zoom, open_ids
+        if not active:
+            return [], 0, zoom, open_ids
+        types = x.prop(active, "_NET_WM_WINDOW_TYPE") or []
+        if any(x.atom(t) in types for t in self.SHELL_TYPES):
+            return ["desktop-shell"], 0, zoom, open_ids    # (see system-apps.conf)
+        return self.ids(active), (x.prop(active, "_NET_WM_PID") or [0])[0], zoom, open_ids
 
 
 class SwayFocus:

@@ -176,8 +176,9 @@ class TrackerTests(unittest.TestCase):
 
     def test_default_config_is_created(self):
         self.assertTrue(os.path.exists(store.CONFIG_PATH))
-        self.assertIn("plasmashell", self.tracker.rules.hidden)
-        self.assertIn("explorer.exe", self.tracker.rules.hidden)
+        with open(store.CONFIG_PATH) as f:
+            self.assertIn("system-apps.conf", f.read())       # explains where the system parts are
+        self.assertTrue(self.tracker.rules.is_system("plasmashell"))
 
     def test_focus_idle_and_hidden(self):
         t = self.tracker
@@ -188,6 +189,119 @@ class TrackerTests(unittest.TestCase):
         t.set_idle(False)
         t.set_window(["plasmashell"], 0, False, [])
         self.assertIsNone(t.focus)
+
+    def test_system_parts_count_in_the_total_but_are_never_listed(self):
+        t = self.tracker
+        # KDE's Bluetooth wizard (window class, desktop file id) and the desktop: not apps.
+        for ids in (["org.kde.bluedevilwizard", "bluedevil-wizard"], ["desktop-shell"]):
+            t.set_window(ids, 0, False, [])
+            self.assertIsNone(t.focus)
+            self.assertIn(("system", "system"), t.open)
+        t.open[("system", "system")][1] -= 600                # 10 minutes of it
+        t.set_window(["org.kde.dolphin", "dolphin"], 0, False, [])
+        self.assertIn(("focus", "Org.Kde.Dolphin"), t.open)
+        self.assertNotIn(("system", "system"), t.open)
+        t.flush()
+        summary = store.summarize(t.db, "today")
+        self.assertGreaterEqual(summary["total"], 599)        # it's screen time...
+        self.assertNotIn("system", [a["name"].lower() for a in summary["apps"]])   # ...but not an app
+        # Hidden by the person: never counts at all.
+        t.rules.hidden = core.IdSet(["kate"])
+        t.set_window(["kate"], 0, False, [])
+        self.assertIsNone(t.focus)
+        self.assertNotIn(("system", "system"), t.open)
+
+    def test_pipewire_and_notification_helpers_make_no_app_sound(self):
+        t = self.tracker
+        self.platform.streams = [("1", ["pipewire", "PipeWire"], 1, True), ("2", ["paplay"], 2, True),
+                                 ("3", ["easyeffects", "com.github.wwmm.easyeffects"], 3, True),
+                                 ("4", ["spotify"], 4, True)]
+        t.sample_audio()
+        self.assertEqual({a[0] for a in t.audio_apps(time.time())}, {"Spotify"})
+        # The equalizer's window still counts when you use it; only its sound doesn't.
+        t.set_window(["com.github.wwmm.easyeffects"], 0, False, [])
+        self.assertEqual(t.focus, "Com.Github.Wwmm.Easyeffects")
+
+    def test_system_parts_list(self):
+        linux, sound = core.system_apps("linux")
+        windows, _ = core.system_apps("windows")
+        for ids in (["plasmashell"], ["org.kde.plasma.emojier"], ["gcr-prompter"], ["gsd-power"],   # (gsd-*)
+                    ["xdg-desktop-portal-gnome"], ["pipewire-pulse"], ["pinentry-qt"], ["nm-applet"],
+                    ["org.freedesktop.impl.portal.desktop.kde"], ["Org.KDE.BlueDevilWizard"]):
+            self.assertTrue(linux.matches(*ids), ids)
+        # Apps people really spend time in, including the system's own: never on the list.
+        for ids in (["org.kde.dolphin", "dolphin"], ["org.kde.gwenview"], ["org.kde.konsole"], ["systemsettings"],
+                    ["org.kde.plasma-systemmonitor"], ["org.kde.discover"], ["org.gnome.Nautilus"],
+                    ["org.gnome.Settings"], ["steam_app_400", "portal"], ["kate"], ["zen"], ["discord"],
+                    ["org.gnome.Ptyxis"], ["xfce4-terminal"], ["thunar"], ["nemo"], ["caja"], ["pavucontrol"],
+                    ["telegram-desktop"], ["code"], ["firefox"], ["io.elementary.files"], ["easyeffects"]):
+            self.assertFalse(linux.matches(*ids), ids)
+        for ids in (["explorer.exe"], ["windows-shell"], ["SearchHost.exe"], ["lockapp.exe", "lockapp"]):
+            self.assertTrue(windows.matches(*ids), ids)
+        for ids in (["file-explorer"], ["taskmgr.exe", "taskmgr"], ["systemsettings.exe"], ["notepad.exe"],
+                    ["msedge.exe"], ["spotify.exe"]):
+            self.assertFalse(windows.matches(*ids), ids)
+        self.assertFalse(linux.matches("searchhost.exe"))      # (each system only gets its own list)
+        self.assertTrue(sound.matches("easyeffects"))
+        with open(core.resource("system-apps.conf"), encoding="utf-8") as f:
+            entries = [line.strip() for line in f if line.strip() and not line.startswith(("#", "["))]
+        self.assertEqual(entries, [e.lower() for e in entries])  # (lower case, as they're matched)
+
+    def test_hidden_rules_wildcards_and_counting_a_system_part(self):
+        path = os.path.join(TMP, "hidden.conf")
+        with open(path, "w") as f:
+            f.write("[hidden]\nmy-launcher*\nDiscord\n-spectacle\n")
+        rules = core.AppRules(path)
+        rules.refresh()
+        self.assertTrue(rules.is_hidden("my-launcher-beta"))
+        self.assertTrue(rules.is_hidden("discord"))
+        self.assertFalse(rules.is_hidden("spectacle"))
+        self.assertFalse(rules.is_system("org.kde.spectacle", "spectacle"))   # counted as an app after all
+        self.assertTrue(rules.is_system("org.kde.krunner"))
+        self.assertTrue(rules.ignores_sound("discord"))
+        self.assertTrue(rules.ignores_sound("pipewire"))
+        self.assertFalse(rules.ignores_sound("spectacle"))
+
+    def test_old_apps_conf_loses_the_copied_system_list(self):
+        path = os.path.join(TMP, "old-apps.conf")
+        old = ("# screentime app rules. Changes apply within a few seconds — no restart needed.\n\n[hidden]\n"
+               "# Background/system stuff that never counts, even when focused or making sound.\n"
+               "kded6\nplasmashell\nmy-own-thing\nxdg-desktop-portal-kde\n# my note\ntaskmgr.exe\n\n"
+               "[always]\nclawd-pet = Clawd\n")
+        with open(path, "w") as f:
+            f.write(old)
+        rules = core.AppRules(path)
+        with open(path) as f:
+            text = f.read()
+        self.assertNotIn("kded6", text)
+        self.assertNotIn("taskmgr.exe", text)
+        self.assertNotIn("Background/system stuff", text)
+        self.assertIn("system-apps.conf", text)
+        self.assertIn("my-own-thing\n# my note\n\n[always]\nclawd-pet = Clawd\n", text)
+        self.assertTrue(text.startswith("# screentime app rules."))
+        rules.refresh()
+        self.assertTrue(rules.is_hidden("my-own-thing"))
+        self.assertEqual(rules.always, {"clawd-pet": "Clawd"})
+        core.tidy_hidden_section(path)                       # nothing more to do the next time
+        with open(path) as f:
+            self.assertEqual(f.read(), text)
+
+    def test_old_system_entries_are_tidied_once(self):
+        t, now = self.tracker, time.time()
+        rows = [("focus", "Add Bluetooth Device"), ("audio", "Pipewire"), ("focus", "Portal"), ("audio", "Discord"),
+                ("focus", "Emoji Selector")]
+        with t.db:
+            for kind, name in rows:
+                t.db.execute("INSERT INTO intervals(kind,name,start,end) VALUES (?,?,?,?)", (kind, name, now - 60, now))
+        store.save_setting("system_apps_cleanup", 0)
+        with t.db:
+            t.forget_system_apps()
+        left = sorted(t.db.execute("SELECT kind, name FROM intervals").fetchall())
+        self.assertEqual(left, [("audio", "Discord"), ("focus", "Portal"), ("system", "system"), ("system", "system")])
+        with t.db:
+            t.db.execute("INSERT INTO intervals(kind,name,start,end) VALUES ('focus','Emoji Selector',?,?)", (now, now))
+            t.forget_system_apps()                           # once only: later choices stay
+        self.assertEqual(t.db.execute("SELECT count(*) FROM intervals WHERE name='Emoji Selector'").fetchone()[0], 1)
 
     def test_silent_streams_dont_count(self):
         t = self.tracker
@@ -630,6 +744,56 @@ class SteamTests(unittest.TestCase):
         self.assertEqual(steam.name("steam_app_12345"), "Celeste")
         self.assertIsNone(core.SteamGames(roots=[os.path.join(TMP, "no-steam")]).name("x"))
         self.assertEqual(core.SteamGames(roots=[]).name("steam_app_7"), "Steam game 7")
+
+    def test_linux_tracker_finds_system_parts(self):
+        try:
+            import petaltimed
+        except (ImportError, SystemExit) as e:   # (it exits when dbus or gi are missing)
+            self.skipTest(f"needs the Linux tracker's modules ({e})")
+        names = petaltimed.Names(steam=core.SteamGames(roots=[]))
+        names.app_dirs = []
+        names.idx = {"systemsettings": "System Settings"}
+        names._maybe_rebuild = lambda: None
+        self.assertEqual(names.lookup("kcm_kscreen", "kcmshell6"), "System Settings")   # one settings page
+        self.assertEqual(names.lookup("org.kde.kcmshell6"), "System Settings")
+        self.assertEqual(names.lookup("kcm_kscreen.desktop"), "System Settings")
+        # Sound: loopbacks and filters only pass sound along; notification dings aren't listening.
+        dump = [{"type": "PipeWire:Interface:Client", "id": 5, "info": {"props": {"application.name": "Zen"}}}]
+        for serial, props in ((1, {"application.process.binary": "zen", "client.id": 5}),
+                              (2, {"application.process.binary": "pipewire", "node.link-group": "loopback-1-2"}),
+                              (3, {"application.process.binary": "dolphin", "media.role": "event"})):
+            dump.append({"type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {
+                "media.class": "Stream/Output/Audio", "object.serial": serial, **props}}})
+        with mock.patch.object(petaltimed, "run_json", return_value=dump):
+            audio = petaltimed.Audio()
+            self.assertEqual([s[0] for s in audio._pipewire()], [1])
+        pactl = ("Sink Input #7\n\tOwner Module: n/a\n\tCorked: no\n\tProperties:\n\t\tapplication.name = \"VLC\"\n"
+                 "Sink Input #8\n\tOwner Module: 25\n\tCorked: no\n\tProperties:\n\t\tapplication.name = \"Loopback\"\n"
+                 "Sink Input #9\n\tOwner Module: n/a\n\tCorked: no\n\tProperties:\n\t\tmedia.role = \"event\"\n")
+        with mock.patch.object(petaltimed.subprocess, "run",
+                               return_value=subprocess.CompletedProcess([], 0, pactl.encode(), b"")):
+            self.assertEqual([s[0] for s in audio._pulse()], ["7"])
+
+        # X11: the desktop, panels and docks are reported as "desktop-shell", whatever program draws them.
+        class FakeX:
+            root = 1
+            props = {(1, "_NET_ACTIVE_WINDOW"): [10], (1, "_NET_CLIENT_LIST"): [10, 11],
+                     (10, "WM_CLASS"): b"desktop_window\0Caja\0", (10, "_NET_WM_WINDOW_TYPE"): [101],
+                     (11, "WM_CLASS"): b"caja\0Caja\0", (11, "_NET_WM_PID"): [42]}
+
+            def atom(self, name):
+                return {"_NET_WM_WINDOW_TYPE_DESKTOP": 101, "_NET_WM_STATE_HIDDEN": 200}.get(name, 999)
+
+            def prop(self, win, name):
+                return self.props.get((win, name))
+
+            def text(self, win, name):
+                return ""
+        x = FakeX()
+        focus = petaltimed.X11Focus(x)
+        self.assertEqual(focus.poll()[:2], (["desktop-shell"], 0))
+        x.props[(1, "_NET_ACTIVE_WINDOW")] = [11]
+        self.assertEqual(focus.poll()[:2], (["Caja", "caja"], 42))     # a file manager window: an app
 
     def test_linux_tracker_never_shows_steam_app(self):
         try:

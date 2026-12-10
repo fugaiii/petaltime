@@ -28,7 +28,12 @@ Everything that didn't fit in the [README](../README.md). Looking for one comman
 Things happening at the same time (e.g. music while you code) are **counted once** in your total.
 Short breaks of up to 30 seconds (switching windows, clicking a panel) count in the total too; longer ones don't.
 Apps and websites you used for less than 15 seconds aren't listed (they still count towards the total).
-System parts (panels, the lock screen, screenshot tools, the Windows taskbar...) are never listed as apps.
+**Parts of the system are never listed as apps**: the desktop, panels and docks, app launchers, lock screens, password
+prompts, pop-up wizards (like KDE's "Add Bluetooth Device"), the Windows taskbar and Start menu, and the sound system
+itself (PipeWire). Time with one of them in front still counts in your total, since you were at the computer. Their
+sound, and notification sounds, never count. Apps you really use stay listed, including the system's own: file managers
+(Dolphin, Files, File Explorer), terminals, image viewers, System Settings, System Monitor and Task Manager.
+The full list, for every system and desktop, is [`src/system-apps.conf`](../src/system-apps.conf).
 
 Data is kept for **this month and last month**; anything older is deleted automatically.
 
@@ -213,9 +218,12 @@ Open it in any text editor. Changes apply within a few seconds; no restart neede
 
 ```ini
 [hidden]
-# Never count these, even when focused or playing sound.
+# Never count these at all, even when focused or playing sound. * matches anything.
 discord
 spotify.exe
+my-game-launcher*
+# "-name" lists one of the built-in system parts as an app after all.
+-spectacle
 
 [always]
 # Count these whenever they're open and you're at the computer, even if never focused.
@@ -234,7 +242,8 @@ org.kde.konsole = Terminal
 ```
 
 **How do I find an app's name for this file?**
-Linux: open the app, then run `petaltime status` and look at **open windows**.
+Linux: open the app, then run `petaltime status` and look at **open windows** (the names of the focused one are shown
+next to **focused app**).
 Windows: open http://127.0.0.1:7777/api/status and look at `open_windows` (e.g. `spotify.exe`).
 
 ## Privacy and how it works
@@ -418,7 +427,8 @@ when the extension last reported in. Muted tabs don't count.
 <summary><b>An app shows up with a strange name, or something that isn't really an app shows up</b></summary>
 
 Rename it in the `[names]` section of [`apps.conf`](#settings-appsconf), or hide it in `[hidden]`.
-If it's a system part that should be hidden for everyone, please open an issue.
+If it's a part of the system, please open an issue with its names (`petaltime status` shows them next to
+**focused app**), so it can go on the [list](../src/system-apps.conf) for everyone.
 </details>
 
 <details>

@@ -1,6 +1,6 @@
 // Petaltime for GNOME 40-44: tells the petaltime daemon which window is focused and which
 // windows are open. GNOME doesn't let other programs see this on Wayland, hence the extension.
-const {Gio, GLib, Shell} = imports.gi;
+const {Gio, GLib, Meta, Shell} = imports.gi;
 
 const BUS = 'io.github.fugaiii.Screentime', PATH = '/io/github/fugaiii/Screentime';
 
@@ -54,9 +54,13 @@ class PetaltimeExtension {
             if (/zoom/i.test(w.get_wm_class() ?? '') && /meeting/i.test(w.get_title() ?? '')) zoom = true;
         }
         const f = global.display.focus_window;
+        // Not apps: the desktop (e.g. desktop icons), docks, splash screens, notifications.
+        // Reported as "desktop-shell" (see system-apps.conf).
+        const shell = f && [Meta.WindowType.DESKTOP, Meta.WindowType.DOCK, Meta.WindowType.SPLASHSCREEN,
+            Meta.WindowType.NOTIFICATION].includes(f.get_window_type());
         Gio.DBus.session.call(BUS, PATH, BUS, 'Window',
             new GLib.Variant('(ssbsu)', [
-                f?.get_wm_class() ?? '', f ? appId(f) : '', zoom, [...open].join('\n'), f?.get_pid() > 0 ? f.get_pid() : 0,
+                shell ? 'desktop-shell' : f?.get_wm_class() ?? '', shell || !f ? '' : appId(f), zoom, [...open].join('\n'), f?.get_pid() > 0 ? f.get_pid() : 0,
             ]),
             null, Gio.DBusCallFlags.NO_AUTO_START, 1000, null, null);
     }

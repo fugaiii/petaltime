@@ -397,7 +397,8 @@ def status():
     state = ("screen locked" if st["locked"] else "away (only music, videos and calls count)" if st.get("away")
              else "idle" if st["idle"] else "active")
     print(f"  you are              {state}")
-    print(f"  focused app          {st.get('focus') or '-'}")
+    print(f"  focused app          {st.get('focus') or '-'}" +
+          (f"  ({', '.join(st['focused_ids'])})" if st.get("focused_ids") else ""))
     print("  counting             " + (", ".join(st.get("counting_now", [])) or "nothing"))
     print("  open windows         " + (", ".join(st.get("open_windows", [])) or "-"))
     up = st.get("update_available")

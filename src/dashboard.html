@@ -56,14 +56,14 @@
   .hero .stat span { color: var(--ink-2); font-size: 15px; }
   h2 { font-size: 16px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; margin: 0 0 12px; }
   .chart { position: relative; height: 200px; margin-top: 6px; }
-  .cols { position: absolute; inset: 0 0 24px 80px; display: flex; align-items: flex-end; gap: 2px;
-          border-bottom: 1px solid var(--axis); }
+  /* Bars are placed by layoutBars(), on whole screen pixels, so every gap is the same. */
+  .cols { position: absolute; inset: 0 0 24px 80px; border-bottom: 1px solid var(--axis); }
   .gridline { position: absolute; left: 80px; right: 0; border-top: 1px solid var(--grid); }
   .gridline span { position: absolute; left: -80px; top: -10px; width: 72px; white-space: nowrap; text-align: right; font-size: 14px; color: var(--ink-2); }
-  .col { flex: 1; height: 100%; display: flex; align-items: flex-end; position: relative; cursor: default; }
-  .col i { display: block; width: 100%; background: var(--bar); border-radius: 4px 4px 0 0; }
+  .col { position: absolute; top: 0; bottom: 0; left: 0; width: 0; display: flex; align-items: flex-end; cursor: default; }
+  .col i { display: block; width: calc(100% - var(--gap, 0px)); background: var(--bar); border-radius: 4px 4px 0 0; }
   .col:hover i { filter: brightness(1.12); }
-  .col em { position: absolute; bottom: -23px; left: 0; right: 0; text-align: center; font-style: normal; font-size: 14px; color: var(--ink-2); white-space: nowrap; }
+  .col em { position: absolute; bottom: -23px; left: 0; right: var(--gap, 0px); text-align: center; font-style: normal; font-size: 14px; color: var(--ink-2); white-space: nowrap; }
   .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--surface); padding: 6px 9px; border-radius: 6px;
          font-size: 15px; white-space: nowrap; left: 0; top: 0; z-index: 10; opacity: 0; scale: .9; transform-origin: 0 100%;
          transition: opacity .12s ease, scale .16s cubic-bezier(.3,1.5,.6,1); }
@@ -294,8 +294,37 @@ function drawChart(d) {
   chartHtml = html;
   hideTip();
   el.innerHTML = html;
+  layoutBars();
   el.setAttribute("aria-label", d.buckets.map(b => `${b.label}: ${fmt(b.seconds)}`).join(", "));
 }
+
+// Bars and gaps on whole screen pixels. Spread out by the browser, bars start and end between pixels,
+// so some 2 px gaps looked like 1 px and others like 3 px. The rule: a gap is about 4% of each bar's
+// share of the width, at least 2 px and at most 6 px, turned into a whole number of screen pixels for
+// this screen and zoom (at least one). Every gap is exactly that; a bar may be one screen pixel wider
+// than another, which nobody can see.
+function layoutBars() {
+  const cols = document.querySelector("#chart .cols"), n = cols ? cols.children.length : 0;
+  if (!n) return;
+  const r = cols.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  if (r.width <= 0) return;
+  const left = Math.round(r.left * dpr), right = Math.round(r.right * dpr);   // (screen pixels)
+  const gap = Math.max(1, Math.round(Math.min(6, Math.max(2, r.width / n * .04)) * dpr));
+  const at = i => left + Math.round(i * (right - left + gap) / n);   // where bar i starts
+  cols.style.setProperty("--gap", gap / dpr + "px");
+  for (let i = 0; i < n; i++) {
+    const col = cols.children[i];
+    col.style.left = (at(i) / dpr - r.left) + "px";
+    col.style.width = (at(i + 1) - at(i)) / dpr + "px";   // the bar, and the gap after it
+  }
+}
+new ResizeObserver(layoutBars).observe($("chart"));
+new ResizeObserver(layoutBars).observe(document.documentElement);
+addEventListener("resize", layoutBars);
+(function onScreenChange() {   // (moved to a screen with other scaling, or zoomed)
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener("change", () => { layoutBars(); onScreenChange(); },
+                                                                     { once: true });
+})();
 
 // The chart's popup: appears once the mouse slows down on a bar, not while it sweeps across.
 let chartHtml = "", tipTimer = 0, tipLast = null;

@@ -2,7 +2,7 @@
 
 ```
 src/          the tracker (core.py, store.py, webext.py), Linux daemon (petaltimed.py), Windows app (petaltime_windows.py),
-              terminal command + live view, dashboard.html, default apps.conf
+              terminal command + live view, dashboard.html, default apps.conf, system-apps.conf
 linux/        KWin script, GNOME Shell extensions, Wayland idle helper (C), shell hooks, systemd unit
 packaging/    .deb/.rpm/.apk (nfpm), the AUR PKGBUILD, the package repositories' build script and start page
 extension/    the browser extension (one script, Firefox and Chromium manifests)
@@ -12,6 +12,14 @@ assets/       icon, screenshots, and scripts that make them from demo data
 ```
 
 - Run the tests: `make test`.
+- **Parts of the system that aren't apps** are listed in `src/system-apps.conf`, per system (`[linux]`, `[windows]`), plus
+  `[sound]` for programs that only pass other apps' sound along. Time with one of them focused is saved as kind `system`
+  (in the total, never listed). The KWin script, the GNOME extensions and the X11 backend also report the desktop,
+  docks, splash screens and notifications as `desktop-shell`, whatever draws them; Windows reports the taskbar, desktop
+  and explorer.exe's other windows as `windows-shell`, and File Explorer windows as `file-explorer`. Sound from PipeWire
+  loopbacks and filters (`node.link-group`) and event sounds (`media.role` event, notification...) never counts.
+  When a name that older versions saved changes meaning, add it to `OLD_SYSTEM_WINDOWS`/`OLD_SYSTEM_SOUNDS` in core.py
+  and raise `SYSTEM_CLEANUP`.
 - Changed the browser extension? Raise `version` in `extension/manifest.firefox.json` and run `extension/sign.sh`, which has
   Mozilla sign it (needs your own Mozilla API keys), then commit `extension/petaltime-firefox.xpi`. A test checks this.
 - The icon is drawn in `assets/icon.svg` (and `assets/icon-small.svg`, a simpler one for browser tabs and the tray).

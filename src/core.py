@@ -3,6 +3,7 @@
 
 Each platform (petaltimed.py for Linux, petaltime_windows.py for Windows) supplies a
 `Platform` object that knows how to name apps and which apps are playing sound."""
+import fnmatch
 import json
 import os
 import re
@@ -19,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 import store
 import webext
 
-VERSION = "3.5.1"
+VERSION = "3.6.0"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 LATEST_URL = "https://github.com/fugaiii/petaltime/releases/latest"   # always the newest release
 PORT = 7777
@@ -220,15 +221,141 @@ def log_to_file(path):
 
 
 # ---------------------------------------------------------------- app rules
+class IdSet:
+    """App ids (window classes, app ids, program names), matched without caring about case.
+    Entries with * or ? in them are wildcards, e.g. "gsd-*"."""
+
+    def __init__(self, entries=()):
+        self.exact, self.patterns = set(), []
+        for e in entries:
+            self.add(e)
+
+    def add(self, entry):
+        entry = str(entry).strip().lower()
+        if entry:
+            (self.patterns.append if "*" in entry or "?" in entry else self.exact.add)(entry)
+
+    def matches(self, *ids):
+        for i in ids:
+            if i:
+                i = str(i).lower()
+                if i in self.exact or any(fnmatch.fnmatchcase(i, p) for p in self.patterns):
+                    return True
+        return False
+
+    __contains__ = matches
+
+    def __len__(self):
+        return len(self.exact) + len(self.patterns)
+
+
+_system_apps = {}
+
+
+def system_apps(platform="linux"):
+    """The parts of the system that aren't apps (src/system-apps.conf), for "linux" or "windows":
+    (IdSet of system parts, IdSet of programs whose sound is really other apps' sound)."""
+    platform = "windows" if platform == "windows" else "linux"
+    if platform not in _system_apps:
+        sections = {}
+        section = None
+        try:
+            with open(resource("system-apps.conf"), encoding="utf-8") as f:
+                for line in f:
+                    line = line.split("#", 1)[0].strip()
+                    if line.startswith("[") and line.endswith("]"):
+                        section = sections.setdefault(line[1:-1].strip().lower(), IdSet())
+                    elif line and section is not None:
+                        section.add(line)
+        except OSError as e:
+            log("could not read the list of system parts:", e)
+        _system_apps[platform] = (sections.get(platform, IdSet()), sections.get("sound", IdSet()))
+    return _system_apps[platform]
+
+
+# Everything older versions put in the [hidden] section of new apps.conf files. It's all in
+# system-apps.conf now (except taskmgr.exe: Task Manager counts, like System Monitor on Linux),
+# so tidy_hidden_section() takes these out of people's apps.conf, keeping anything they added.
+OLD_DEFAULT_HIDDEN = {
+    "applicationframehost.exe", "caja-desktop", "cinnamon", "consent.exe", "dunst", "explorer.exe", "fuzzel",
+    "gnome-shell", "gsd-media-keys", "kaccess", "kdeconnectd", "kded5", "kded6", "kdesu", "krunner",
+    "kscreenlocker_greet", "ksmserver", "ksmserver-logout-greeter", "ksplashqml", "kwalletd5", "kwalletd6",
+    "kwin", "kwin_wayland", "kwin_x11", "lockapp.exe", "lxqt-panel", "mako", "mate-panel", "nemo-desktop",
+    "org.freedesktop.impl.portal.desktop.kde", "org.gnome.screenshot", "org.gnome.shell.extensions",
+    "org.kde.kdesu", "org.kde.krunner", "org.kde.kwalletd6", "org.kde.plasmashell",
+    "org.kde.polkit-kde-authentication-agent-1", "org.kde.powerdevil", "org_kde_powerdevil", "org.kde.spectacle",
+    "pcmanfm-qt-desktop", "petaltime.exe", "plasmashell", "polkit-gnome-authentication-agent-1",
+    "polkit-kde-authentication-agent-1", "powerdevil", "rofi", "screentime.exe", "searchapp.exe",
+    "searchhost.exe", "shellexperiencehost.exe", "spectacle", "startmenuexperiencehost.exe", "swaync",
+    "systemsettingsbroker.exe", "taskmgr.exe", "textinputhost.exe", "waybar", "windows-shell", "wofi",
+    "xdg-desktop-portal", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk", "xdg-desktop-portal-hyprland",
+    "xdg-desktop-portal-kde", "xdg-desktop-portal-wlr", "xfce4-notifyd", "xfce4-panel", "xfce4-screensaver",
+    "xfdesktop", "xwaylandvideobridge",
+}
+OLD_HIDDEN_COMMENTS = {
+    "# background/system parts that never count, even when focused or making sound.",
+    "# background/system stuff that never counts, even when focused or making sound.",
+    "# --- kde plasma", "# --- gnome", "# --- xfce / cinnamon / mate / lxqt", "# --- portals and other helpers",
+    "# --- windows",
+}
+
+
+# What older versions saved for some of those system parts (Tracker.forget_system_apps tidies them
+# once). Raise SYSTEM_CLEANUP when adding names, so it runs again for everyone.
+SYSTEM_CLEANUP = 1
+OLD_SYSTEM_WINDOWS = {
+    "Add Bluetooth Device", "Bluetooth File Transfer", "Emoji Selector", "KDialog", "Access Prompt", "Zenity",
+    "SSH Credentials", "Secret Prompter", "KDE Wallet Service", "PolicyKit Authentication Agent", "Dr Konqi",
+    "KWin Kill Helper", "Configure Printer", "Plasma Print Queue Manager", "KNetAttach", "Plasma Windowed",
+    "KTelnetService", "Xwayland",
+}
+OLD_SYSTEM_SOUNDS = OLD_SYSTEM_WINDOWS | {
+    "Pipewire", "Pipewire-pulse", "Wireplumber", "Pulseaudio", "Pw-loopback", "Paplay", "Pw-play", "Pw-cat",
+    "Aplay", "Canberra-gtk-play", "Speaker-test", "Speech-dispatcher", "Sd_espeak-ng", "Easy Effects",
+}
+
+
+def tidy_hidden_section(path):
+    """apps.conf files made by older versions have a long list of system parts in [hidden]. Those
+    are built in now (system-apps.conf), so take them out, keeping what people added themselves,
+    and explain the section the new way. Changes nothing else in the file."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines(keepends=True)
+        start = next(n for n, line in enumerate(lines) if line.strip().lower() == "[hidden]")
+    except (OSError, StopIteration):
+        return
+    end = next((n for n in range(start + 1, len(lines)) if lines[n].strip().startswith("[")), len(lines))
+    kept = [line for line in lines[start + 1:end]
+            if line.strip().lower() not in OLD_DEFAULT_HIDDEN | OLD_HIDDEN_COMMENTS]
+    if len(kept) == end - start - 1:
+        return
+    try:
+        with open(resource("apps.default.conf"), encoding="utf-8") as f:
+            block = f.read().split("[hidden]", 1)[1].split("\n[", 1)[0].strip("\n")
+        explain = [line + "\n" for line in block.splitlines() if line.startswith("#")]
+        kept = [line if line.endswith("\n") else line + "\n" for line in kept if line.strip()]
+        text = "".join(lines[:start + 1] + explain + kept + (["\n"] if end < len(lines) else []) + lines[end:])
+        with open(path + ".new", "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(path + ".new", path)
+        log(f"app rules: system parts are built in now, took the old list out of {path}")
+    except (OSError, IndexError) as e:
+        log("could not tidy app rules:", e)
+
+
 class AppRules:
     """apps.conf: [hidden] apps never count; [always] apps count whenever their window is
     open and you're active; [names] renames apps; [listen] adds apps whose sound counts even
-    while you're away (see LISTEN_APPS; "-name" removes a built-in one). Reloaded when the file changes."""
+    while you're away (see LISTEN_APPS; "-name" removes a built-in one). Reloaded when the file changes.
+    Parts of the system (system-apps.conf) are never listed as apps; "-name" in [hidden] lists one."""
 
-    def __init__(self, path):
+    def __init__(self, path, platform="linux"):
         self.path = path
         self.mtime = None
-        self.hidden = set()
+        self.hidden = IdSet()
+        self.shown = set()  # system parts that count as apps after all ("-name" in [hidden])
+        self.system, self.sound_only = system_apps(platform)
         self.always = {}  # id -> display name (or None)
         self.names = {}   # id -> display name
         self.listen = set(LISTEN_APPS)
@@ -241,6 +368,7 @@ class AppRules:
                 log("could not create app rules:", e)
         else:
             add_missing_section(path, "listen")
+            tidy_hidden_section(path)
 
     def refresh(self):
         try:
@@ -251,7 +379,7 @@ class AppRules:
             return
         self.mtime = mtime
         # Built aside, then swapped in: other threads read these.
-        hidden, always, names, listen = set(), {}, {}, set(LISTEN_APPS)
+        hidden, shown, always, names, listen = IdSet(), set(), {}, {}, set(LISTEN_APPS)
         section = None
         try:
             with open(self.path, encoding="utf-8") as f:
@@ -262,7 +390,10 @@ class AppRules:
                     if line.startswith("[") and line.endswith("]"):
                         section = line[1:-1].strip().lower()
                     elif section == "hidden":
-                        hidden.add(line.lower())
+                        if line.startswith("-"):
+                            shown.add(line[1:].strip().lower())
+                        else:
+                            hidden.add(line)
                     elif section == "listen":
                         if line.startswith("-"):
                             listen.discard(plain_id(line[1:]))
@@ -277,12 +408,25 @@ class AppRules:
                             names[key] = name
         except OSError:
             pass
-        self.hidden, self.always, self.names, self.listen = hidden, always, names, listen
+        self.hidden, self.shown, self.always, self.names, self.listen = hidden, shown, always, names, listen
         log(f"app rules: {len(self.hidden)} hidden, {len(self.always)} always-count, {len(self.names)} renamed, "
-            f"{len(self.listen)} listened to")
+            f"{len(self.listen)} listened to, {len(self.system)} system parts ({len(self.shown)} counted anyway)")
 
     def is_hidden(self, *ids):
-        return any(i and str(i).lower() in self.hidden for i in ids)
+        """Hidden by the person: never counts, not even in the total."""
+        return self.hidden.matches(*ids)
+
+    def is_system(self, *ids):
+        """A part of the system, not an app (system-apps.conf), unless they've asked to count it."""
+        if any(i and str(i).lower() in self.shown for i in ids):
+            return False
+        return self.system.matches(*ids)
+
+    def ignores_sound(self, *ids):
+        """Sound that doesn't count: from hidden apps, from system parts, and from programs that
+        only pass other apps' sound along (an equalizer: the sound is the music player's)."""
+        return self.is_hidden(*ids) or self.is_system(*ids) or (
+            self.sound_only.matches(*ids) and not any(i and str(i).lower() in self.shown for i in ids))
 
     def is_listen(self, *ids):
         """Whether this app's sound counts even while you're away (music, video, calls)."""
@@ -428,7 +572,7 @@ class Tracker:
         self.platform = platform
         self.lock = threading.RLock()
         self.db = store.connect()
-        self.rules = AppRules(config_path)
+        self.rules = AppRules(config_path, platform.name)
         self.rules.refresh()
         self.update = None          # what newer_release() found, when there's a newer version
         self.open_windows = set()   # window classes / app ids currently open (not minimized)
@@ -437,7 +581,8 @@ class Tracker:
         self.away_since = None      # your last keyboard/mouse input, while idle or locked
         self._sound_cut = False     # whether sound has been trimmed back to away_since yet
         self.quiet_apps = set()     # names of sound apps that stop counting while you're away
-        self.focus = None
+        self.focus = None           # name of the focused app, if it's one that counts
+        self.focus_system = False   # a part of the system is focused (counts in the total, not as an app)
         self.zoom_meeting = False
         self.web = {}               # browser family -> (set of sites, last report time)
         self.open = {}              # (kind, name) -> [rowid|None, start, end, (kind, name)]
@@ -450,6 +595,7 @@ class Tracker:
         self._last_window = None
         with self.db:
             self.fix_steam_names()
+            self.forget_system_apps()
 
     def name(self, ids, pid=None):
         return self.rules.rename(*ids) or self.platform.app_name(ids, pid)
@@ -463,10 +609,13 @@ class Tracker:
                 return
             self._last_window = state
             ids = [i for i in ids if i]
-            if ids and not self.rules.is_hidden(*ids):
-                self.focus = self.name(ids, pid)
+            self.focus, self.focus_system = None, False
+            if not ids or self.rules.is_hidden(*ids):
+                pass
+            elif self.rules.is_system(*ids):
+                self.focus_system = True
             else:
-                self.focus = None
+                self.focus = self.name(ids, pid)
             self.zoom_meeting = bool(zoom)
             self.open_windows = set(state[3])
             self.tick()
@@ -548,7 +697,7 @@ class Tracker:
         rules = self.rules
 
         def skip(ids):
-            return rules.is_hidden(*ids) or browser_family(*ids) in alive
+            return rules.ignores_sound(*ids) or browser_family(*ids) in alive
         try:
             streams = self.platform.read_audio(skip)
         except Exception as e:  # never let a sound-system hiccup stop tracking
@@ -586,6 +735,8 @@ class Tracker:
         here = not self.idle and not self.locked
         if self.focus and here:
             keys.add(("focus", self.focus))
+        elif self.focus_system and here:
+            keys.add(("system", "system"))   # at the computer, but not in an app: the total only
         alive = self.web_alive(now)
         for f in alive:
             keys |= {("web", s) for s in self.web[f][0]}
@@ -673,6 +824,23 @@ class Tracker:
                                         (new, old)).rowcount
                     log(f"renamed {old} to {new} ({n} entries)")
 
+    def forget_system_apps(self):
+        """Older versions listed some parts of the system as apps. Once: their window time becomes
+        plain screen time (in the total, not listed), and sound they passed along is dropped
+        (the app that really made the sound was counted too)."""
+        if store.load_settings().get("system_apps_cleanup", 0) >= SYSTEM_CLEANUP:
+            return
+        with self.lock:
+            moved = self.db.execute(
+                f"UPDATE intervals SET kind='system', name='system' WHERE kind='focus' "
+                f"AND name IN ({','.join('?' * len(OLD_SYSTEM_WINDOWS))})", sorted(OLD_SYSTEM_WINDOWS)).rowcount
+            dropped = self.db.execute(
+                f"DELETE FROM intervals WHERE kind='audio' "
+                f"AND name IN ({','.join('?' * len(OLD_SYSTEM_SOUNDS))})", sorted(OLD_SYSTEM_SOUNDS)).rowcount
+        if moved or dropped:
+            log(f"system parts are no longer listed as apps: {moved} window and {dropped} sound entries tidied")
+        store.save_setting("system_apps_cleanup", SYSTEM_CLEANUP)
+
     def prune(self):
         """Keep only this month and last month. Runs at most once an hour (caller commits)."""
         if time.time() - self.last_prune < 3600:
@@ -758,10 +926,13 @@ class Tracker:
                 "version": VERSION,
                 "platform": self.platform.name,
                 "backends": self.platform.describe(),
-                "idle": self.idle, "locked": self.locked, "away": self.away(now), "focus": self.focus,
+                "idle": self.idle, "locked": self.locked, "away": self.away(now),
+                "focus": self.focus or ("(a part of the system, not an app)" if self.focus_system else None),
                 "zoom_meeting": self.zoom_meeting,
                 "open_windows": sorted(self.open_windows),
-                "counting_now": sorted(f"{k}: {n}" for k, n in self.open),
+                "focused_ids": list(dict.fromkeys(i for i in (self._last_window or ((),))[0] if i)),
+                "counting_now": sorted(f"{k}: {n}" if k != "system" else "screen time only (a part of the system)"
+                                       for k, n in self.open),
                 "browser_extension_seen_secs_ago": {f: round(now - seen) for f, (_, seen) in self.web.items()},
                 "extension": extension,
                 "update_available": self.update,

@@ -2,6 +2,7 @@
 // windows are open. GNOME doesn't let other programs see this on Wayland, hence the extension.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
@@ -57,9 +58,13 @@ export default class PetaltimeExtension extends Extension {
             if (/zoom/i.test(w.get_wm_class() ?? '') && /meeting/i.test(w.get_title() ?? '')) zoom = true;
         }
         const f = global.display.focus_window;
+        // Not apps: the desktop (e.g. desktop icons), docks, splash screens, notifications.
+        // Reported as "desktop-shell" (see system-apps.conf).
+        const shell = f && [Meta.WindowType.DESKTOP, Meta.WindowType.DOCK, Meta.WindowType.SPLASHSCREEN,
+            Meta.WindowType.NOTIFICATION].includes(f.get_window_type());
         Gio.DBus.session.call(BUS, PATH, BUS, 'Window',
             new GLib.Variant('(ssbsu)', [
-                f?.get_wm_class() ?? '', f ? appId(f) : '', zoom, [...open].join('\n'), f?.get_pid() > 0 ? f.get_pid() : 0,
+                shell ? 'desktop-shell' : f?.get_wm_class() ?? '', shell || !f ? '' : appId(f), zoom, [...open].join('\n'), f?.get_pid() > 0 ? f.get_pid() : 0,
             ]),
             null, Gio.DBusCallFlags.NO_AUTO_START, 1000, null, null);
     }

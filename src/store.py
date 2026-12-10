@@ -40,7 +40,7 @@ CONFIG_PATH = os.path.join(CONFIG_DIR, "apps.conf")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS intervals(
     id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL,      -- focus | audio | meeting | always | web
+    kind TEXT NOT NULL,      -- focus | audio | meeting | always | web | system (not an app: total only)
     name TEXT NOT NULL,      -- app name, or website hostname for kind=web
     start REAL NOT NULL,     -- unix seconds
     end REAL NOT NULL
@@ -178,7 +178,7 @@ def summarize(db, name, top_commands=None, extra_intervals=(), extra_commands=()
         if b > a:
             everything.append((a, b))
         a, b = max(a, s), min(b, e)
-        if b <= a:
+        if b <= a or kind == "system":   # (a part of the system, not an app: in the total only)
             continue
         group = "sites" if kind == "web" else "apps"
         per.setdefault((group, nm), []).append((a, b))

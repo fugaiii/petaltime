@@ -6,8 +6,16 @@ const plasma6 = typeof workspace.windowList === "function";
 const windows = () => plasma6 ? workspace.windowList() : workspace.clientList();
 const active = () => plasma6 ? workspace.activeWindow : workspace.activeClient;
 
+// Not apps: the desktop background, panels, notifications, on-screen displays, splash screens
+// and Plasma's widget pop-ups. Reported as "desktop-shell" (see system-apps.conf).
+function isShell(w) {
+    return w.desktopWindow || w.dock || w.splash || w.notification || w.criticalNotification ||
+        w.onScreenDisplay || w.appletPopup;
+}
+
 function report() {
     const w = active();
+    const shell = w && isShell(w);
     const open = new Set();
     let zoomMeeting = false;
     for (const x of windows()) {
@@ -17,8 +25,8 @@ function report() {
         if (/zoom/i.test(String(x.resourceClass)) && /meeting/i.test(String(x.caption))) zoomMeeting = true;
     }
     callDBus(SVC, PATH, IFACE, "Window",
-        w ? String(w.resourceClass || "") : "",
-        w ? String(w.desktopFileName || "") : "",
+        shell ? "desktop-shell" : w ? String(w.resourceClass || "") : "",
+        shell ? "" : w ? String(w.desktopFileName || "") : "",
         zoomMeeting,
         Array.from(open).join("\n"),
         w ? Number(w.pid || 0) : 0);

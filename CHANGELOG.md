@@ -3,6 +3,28 @@
 Every version, newest first. The part for each version is also shown at the top of its
 [release page](https://github.com/fugaiii/petaltime/releases).
 
+## 3.6.0
+
+- **Parts of the system are no longer listed as apps.** Things like "Pipewire" (the sound system) and "Add Bluetooth
+  Device" showed up next to real apps. Now the desktop, panels, app launchers, lock screens, password prompts, pop-up
+  wizards, the Windows taskbar and Start menu and the sound system are left out, on Windows and on every Linux desktop.
+  Time with them in front still counts in your total. Apps you really use stay listed: file managers, terminals,
+  image viewers, System Settings, System Monitor, Task Manager...
+  The full list is [`src/system-apps.conf`](https://github.com/fugaiii/petaltime/blob/main/src/system-apps.conf).
+  Missing something? Please open an issue.
+- **Your earlier days are tidied too:** entries like these are taken out of your history once.
+- **Notification sounds no longer count** as time in an app (Linux), and neither does sound that an equalizer or
+  virtual mixer only passes along.
+- **File Explorer counts as "File Explorer" (Windows).** Before, it was hidden together with the taskbar. Task Manager
+  counts now too, like System Monitor on Linux.
+- **Sound from apps built on WebView2 (Windows)**, like Widgets or the new Outlook and Teams, is counted for that app instead
+  of "Microsoft Edge WebView2".
+- **Even gaps in the chart.** Some bars looked closer together than others. Every gap is now exactly the same, at any screen
+  scaling and zoom.
+- **`apps.conf`:** `[hidden]` takes `*` (for example `my-launcher*`), and `-name` lists a built-in system part as an app
+  after all (for example `-spectacle`). The long list older versions copied into `[hidden]` is taken out, keeping
+  anything you added yourself.
+
 ## 3.5.1
 
 - **Packages for 32-bit PCs (Linux):** there's now an i386 `.deb` (Debian and systems based on it) and `.apk` (Alpine).
