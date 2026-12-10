@@ -1054,6 +1054,48 @@ class AppChoiceTests(unittest.TestCase):
         self.assertEqual(store.order_label("time", "asc"), "shortest first")
 
 
+class CliInputTests(unittest.TestCase):
+    """Typing the "wrong" thing gets a clear message, never a Python error (and never a change)."""
+    def setUp(self):
+        patch = mock.patch.object(cli, "API", "http://127.0.0.1:9")    # (never the real tracker)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def exits(self, func, *args):
+        with self.assertRaises(SystemExit) as caught:
+            func(*args)
+        self.assertIsInstance(caught.exception.code, str)              # a message, not a crash
+        return caught.exception.code
+
+    def test_odd_options(self):
+        self.assertIn("on", self.exits(cli.updates_setting, ["maybe"]))
+        self.assertIn("unknown option", self.exits(cli.update, ["--whatever"]))
+        self.assertIn("type a colour", self.exits(cli.color, ["  "]))
+        self.assertIn("at most two", self.exits(cli.color, ["pink", "blue", "red"]))
+        self.assertIn("which app", self.exits(cli.apps, ["hide"]))
+        self.assertIn("unknown option", self.exits(cli.apps, ["frobnicate"]))
+        self.assertEqual(store.parse_color("Grey"), store.PRESETS["gray"])
+        self.assertEqual(store.parse_color("petal"), store.PRESETS["pink"])
+
+    def test_reset_question_answered_with_ctrl_d(self):
+        for answer in (EOFError, KeyboardInterrupt, "maybe", ""):
+            with mock.patch("builtins.input", side_effect=answer if not isinstance(answer, str) else [answer]), \
+                    mock.patch.object(cli.urllib.request, "urlopen") as sent, mock.patch("sys.stdout"):
+                cli.reset("today")
+            sent.assert_not_called()                                    # nothing deleted
+
+    def test_dashboard_without_a_desktop_says_where_it_is(self):
+        with mock.patch.dict(os.environ, {"SSH_CONNECTION": "10.0.0.2 5000 10.0.0.5 22"}, clear=False), \
+                mock.patch.object(cli.os, "execvp") as opened, mock.patch("builtins.print") as said:
+            os.environ.pop("DISPLAY", None)
+            os.environ.pop("WAYLAND_DISPLAY", None)
+            cli.dashboard()
+        opened.assert_not_called()
+        text = " ".join(str(c.args[0]) for c in said.call_args_list)
+        self.assertIn("ssh -L 7777:127.0.0.1:7777", text)
+        self.assertIn("@10.0.0.5", text)
+
+
 class ServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

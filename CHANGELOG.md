@@ -30,7 +30,8 @@ Every version, newest first. The part for each version is also shown at the top 
   colour box in the live view now handles Esc, Backspace and non-English letters; `petaltime updates maybe`,
   `petaltime update --whatever`, an empty colour and `petaltime live` without a terminal say what's wrong instead of
   doing something else; `petaltime dashboard` says where the dashboard is when there's no desktop to open it on;
-  `grey`, `petal`, `violet` and a few more colour names work; and the tracker no longer waits forever for a request that
+  `grey`, `petal`, `violet` and a few more colour names work; Ctrl+C or Ctrl+D at `petaltime reset`'s question
+  means no instead of a Python error; and the tracker no longer waits forever for a request that
   stops halfway.
 
 ## 3.6.0

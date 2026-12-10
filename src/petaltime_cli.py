@@ -386,8 +386,12 @@ def reset(rng):
         sys.exit("petaltime: reset takes today, week or month")
     since = store.range_bounds(rng)[0]
     label = {"today": "today", "week": "this week", "month": "this month"}[rng]
-    answer = input(f"Delete all screen time and commands for {label} "
-                   f"(since {since:%a %d %b %H:%M})? This can't be undone. [y/N] ")
+    try:
+        answer = input(f"Delete all screen time and commands for {label} "
+                       f"(since {since:%a %d %b %H:%M})? This can't be undone. [y/N] ")
+    except (EOFError, KeyboardInterrupt):     # (Ctrl+D / Ctrl+C: that's a no)
+        answer = ""
+        print()
     if answer.strip().lower() not in ("y", "yes"):
         print("Nothing deleted.")
         return
@@ -844,4 +848,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:     # Ctrl+C: stop quietly, without a Python error message
+        print()
+        sys.exit(130)
