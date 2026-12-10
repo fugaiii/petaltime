@@ -23,11 +23,11 @@ dist/petaltime-firefox.xpi: extension/petaltime-firefox.xpi
 	@mkdir -p dist
 	cp $< $@
 
-dist/petaltime-chromium.zip: extension/manifest.chromium.json extension/background.js extension/icon.png
+dist/petaltime-chromium.zip: extension/manifest.chromium.json extension/background.js extension/meet.js extension/icon.png
 	@mkdir -p dist/chromium && rm -f dist/chromium/*
-	cp extension/background.js extension/icon.png dist/chromium/
+	cp extension/background.js extension/meet.js extension/icon.png dist/chromium/
 	sed 's/"version": "[^"]*"/"version": "$(VERSION)"/' extension/manifest.chromium.json > dist/chromium/manifest.json
-	cd dist/chromium && zip -q -X -FS ../petaltime-chromium.zip manifest.json background.js icon.png
+	cd dist/chromium && zip -q -X -FS ../petaltime-chromium.zip manifest.json background.js meet.js icon.png
 
 # Puts a ready-to-run copy into $(DESTDIR)$(PREFIX) for .deb/.rpm/.apk/AUR packages (packaging/).
 # PACKAGED names the package type (deb, rpm, apk, arch): it's how Petaltime knows it was installed

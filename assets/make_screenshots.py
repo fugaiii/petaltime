@@ -84,8 +84,8 @@ def run_live(rng, rows):
     fake = live.curses = Curses()
     live.time = types.SimpleNamespace(monotonic=lambda: 0.0, strftime=demo.now.strftime)
     # Only ever the made-up data: never ask a running tracker for the real one.
-    cli.fetch = live.cli.fetch = lambda r, sort="time": (
-        {**store.summarize(demo.db, r, sort=sort), "theme": store.load_theme()}, True)
+    cli.fetch = live.cli.fetch = lambda r, sort="time", order="desc": (
+        {**store.summarize(demo.db, r, sort=sort, order=order), "theme": store.load_theme()}, True)
     scr = Screen(rows, TERMINAL_COLS, [ord("1") + list(store.RANGES).index(rng), ord("q")])
     view = live.Live(scr)
     view.run()
@@ -94,7 +94,7 @@ def run_live(rng, rows):
 
 def terminal_html(rng):
     _, _, lines = run_live(rng, 300)
-    rows = lines + 3                    # just tall enough for everything: tabs, line, report, key help
+    rows = lines + 4                    # just tall enough for everything: tabs, line, report, key help (2 lines)
     scr, fake, _ = run_live(rng, rows)
     out = []
     for y in range(rows):

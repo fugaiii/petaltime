@@ -3,6 +3,36 @@
 Every version, newest first. The part for each version is also shown at the top of its
 [release page](https://github.com/fugaiii/petaltime/releases).
 
+## 3.7.0
+
+- **Choose which apps count, right where you see them.** The new **⚙** on the dashboard's Apps box, **a** in the live
+  view, or `petaltime apps hide Discord` / `petaltime apps count Discord`. Petaltime checks the name first (installed,
+  in your history, or a website; typos get a "did you mean"), then it applies at once. An app you leave out doesn't
+  count at all, its earlier time included, and counting it again brings that time back. `apps.conf` also takes the
+  names reports show now (`Zen Browser`), not only ids.
+- **Sorting commands, renamed and both ways:** **Duration**, **Date** and **Times run**, and a button next to them
+  (**o** in the live view) turns the order round: shortest, oldest or fewest first.
+- **No more big gaps between days of commands.** With a week or a month shown by date, each day goes into the shortest
+  column, so short days fill the space next to a long one (on the dashboard and in the terminal).
+- **A smoother "copy a command" frame:** it glides to the next command instead of jumping.
+- **Google Meet calls count through their quiet moments** (with the browser extension): from the first sound of the
+  call until you leave, even when everyone's quiet. The waiting room before a call doesn't count. Firefox updates the
+  extension by itself; in Chrome-type browsers, click its reload arrow in `chrome://extensions` once.
+- **Servers and other systems.** On Linux without a desktop (a server), Petaltime counts terminal commands and the
+  installer skips everything desktop-only; it used to stop with an error there. Run on macOS, Android, BSD or Windows'
+  Git Bash, the installer explains instead of failing, and in WSL it says what can and can't be counted first. It also
+  says so when Python is too old, and how to add packages on Fedora Silverblue / Kinoite, Bazzite and NixOS.
+- **GNOME:** time on an empty workspace counts in your total (like an empty desktop on KDE), instead of not at all.
+- **Live view:** the key help at the bottom stays for 30 seconds (**?** shows it again), fits on two lines instead of
+  running under the clock, and lists the new keys. Bold text always has its own colour, so it isn't drawn blue in
+  Konsole.
+- **Fixed** after trying everything the "wrong" way: a crash when opening the new menu with nothing hidden yet; the
+  colour box in the live view now handles Esc, Backspace and non-English letters; `petaltime updates maybe`,
+  `petaltime update --whatever`, an empty colour and `petaltime live` without a terminal say what's wrong instead of
+  doing something else; `petaltime dashboard` says where the dashboard is when there's no desktop to open it on;
+  `grey`, `petal`, `violet` and a few more colour names work; and the tracker no longer waits forever for a request that
+  stops halfway.
+
 ## 3.6.0
 
 - **Parts of the system are no longer listed as apps.** Things like "Pipewire" (the sound system) and "Add Bluetooth

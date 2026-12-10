@@ -66,7 +66,7 @@ class ExtensionTests(unittest.TestCase):
 
     def test_chromium_files(self):
         files = webext.chromium_files()
-        self.assertEqual(set(files), {"manifest.json", "background.js", "icon.png"})
+        self.assertEqual(set(files), {"manifest.json", "background.js", "meet.js", "icon.png"})
         self.assertEqual(json.loads(files["manifest.json"])["version"], core.VERSION)
 
     def test_firefox(self):
@@ -869,6 +869,27 @@ class ReportTests(unittest.TestCase):
                 self.assertEqual([x.strip() for x in lines[i - 2: i]], ["", ""])
                 self.assertTrue(lines[i - 3].strip())
 
+    def test_a_long_day_leaves_no_gap_beside_it(self):
+        """Commands by date: each day goes into the shortest column, so the short days fill the space
+        next to a long one instead of starting a new row below it."""
+        noon = dt.datetime(2026, 12, 6, 12, 0)
+        sizes = [9, 1, 1, 1, 1, 1]
+        d = self.sample("week")
+        d["commands"] = {"count": 14, "total": 14, "sort": "recent", "top": [
+            {"cmd": f"day{day}-{i}", "seconds": 5, "runs": 1, "failed": 0, "exit_codes": [],
+             "last": (noon - dt.timedelta(days=day, minutes=i)).timestamp()}
+            for day, n in enumerate(sizes) for i in range(n)]}
+        picks = []
+        lines = ["".join(t for t, _ in line) for line in cli.report(d, True, 130, sort_button=True, picks=picks)]
+        dates = [f"{noon - dt.timedelta(days=i):%a %d %b}" for i in range(len(sizes))]
+        rows = {date: next(n for n, line in enumerate(lines) if date in line) for date in dates}
+        self.assertEqual(rows[dates[0]], rows[dates[1]])            # two columns side by side
+        long_day_ends = rows[dates[0]] + 2 + 9
+        self.assertLess(rows[dates[2]], long_day_ends, rows)         # the next short days fill the space beside it
+        self.assertLess(rows[dates[3]], long_day_ends, rows)
+        for p in picks:                                              # (and copy mode still finds each command)
+            self.assertIn(p["cmd"], lines[p["line"]][p["x"]: p["x"] + p["width"]])
+
     def test_single_day_has_its_date_on_the_left(self):
         d = self.sample("week")
         d["commands"] = {"count": 1, "total": 480, "sort": "recent", "top": [
@@ -911,6 +932,128 @@ class ReportTests(unittest.TestCase):
         self.assertIn("4h40m", narrow)
 
 
+class AppChoiceTests(unittest.TestCase):
+    """The dashboard's Apps ⚙ menu, the live view's "a" and `petaltime apps`: the checks, then apps.conf."""
+    def setUp(self):
+        self.path = os.path.join(TMP, "apps-choice.conf")
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write("# my notes\n[hidden]\n# hidden apps\nsteam*\n\n[names]\nfoo = Foo\n")
+        self.rules = core.AppRules(self.path)
+        self.known = {"discord": "Discord", "com.discordapp.discord": "Discord", "telegram": "Telegram",
+                      "steam": "Steam", "spectacle": "Spectacle", "zen": "Zen Browser", "zen browser": "Zen Browser"}
+
+    def change(self, action, text):
+        result = core.change_app_rules(self.rules, action, text, self.known)
+        self.rules.mtime = None
+        self.rules.refresh()
+        return result
+
+    def read(self):
+        with open(self.path, encoding="utf-8") as f:
+            return f.read()
+
+    def test_names_people_type(self):
+        for text, ok in [("Discord", True), ("日本語アプリ", True), ("", False), ("   ", False), (None, False), (42, False),
+                         (["Discord"], False), ("x" * 121, False), ("a#b", False), ("disc*", False), ("-spectacle", False),
+                         ("[x]", False), ("Disc​ord", False), ("Disc\x00ord", False), ("Disc\nord", True)]:
+            name, why = core.clean_app_name(text)
+            self.assertEqual((name is not None, why is None), (ok, ok), repr(text))
+        self.assertEqual(core.clean_app_name("  Visual   Studio\tCode \n")[0], "Visual Studio Code")
+
+    def test_stop_counting_and_count_again(self):
+        r = self.change("hide", "  discord ")
+        self.assertTrue(r["ok"], r)
+        self.assertIn("“Discord”", r["message"])                    # written the way reports show it
+        text = self.read()
+        self.assertTrue(text.startswith("# my notes\n[hidden]\n# hidden apps\nsteam*\nDiscord\n\n[names]\nfoo = Foo\n"), text)
+        self.assertTrue(self.rules.is_hidden("discord"))
+        self.assertFalse(self.change("hide", "DISCORD")["ok"])      # already left out
+        self.assertTrue(self.change("count", "Discord")["ok"])
+        self.assertEqual(core.app_rule_lines(self.path), (["steam*"], []))
+        self.assertFalse(self.rules.is_hidden("discord"))
+        self.assertFalse(self.change("count", "discord")["ok"])     # already counted
+
+    def test_what_cant_be_changed_here_says_why(self):
+        r = self.change("hide", "Discrod")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["suggestions"], ["Discord"])
+        r = self.change("hide", "steam")                             # left out by "steam*"
+        self.assertFalse(r["ok"])
+        self.assertIn("steam*", r["message"])
+        self.assertFalse(self.change("count", "Steam")["ok"])        # the pattern stays as it is
+        self.assertIn("steam*", self.read())
+        self.assertFalse(self.change("delete", "Discord")["ok"])
+        self.assertFalse(self.change("hide", 42)["ok"])
+        before = self.read()
+        for bad in ("", "a#b", "x*", "-x", "[hidden]"):
+            self.assertFalse(self.change("hide", bad)["ok"], bad)
+        self.assertEqual(self.read(), before)                       # nothing written for any of them
+
+    def test_parts_of_the_system(self):
+        self.assertFalse(self.change("hide", "spectacle")["ok"])    # never counted anyway
+        r = self.change("count", "Spectacle")
+        self.assertTrue(r["ok"], r)
+        self.assertIn("-Spectacle", self.read())
+        self.assertFalse(self.rules.is_system("spectacle"))
+        self.assertEqual(core.app_rule_lines(self.path), (["steam*"], ["Spectacle"]))
+        self.assertTrue(self.change("hide", "spectacle")["ok"])     # back to a part of the system
+        self.assertEqual(core.app_rule_lines(self.path), (["steam*"], []))
+        self.assertTrue(self.rules.is_system("spectacle"))
+
+    def test_apps_conf_without_the_section_or_in_another_encoding(self):
+        with open(self.path, "w", encoding="utf-8", newline="") as f:
+            f.write("[names]\r\nfoo = Foo")                           # (Windows line ends, no last one)
+        self.assertTrue(self.change("hide", "telegram")["ok"])
+        with open(self.path, encoding="utf-8", newline="") as f:
+            self.assertEqual(f.read(), "[names]\r\nfoo = Foo\r\n\r\n[hidden]\r\nTelegram\r\n")
+        with open(self.path, "wb") as f:
+            f.write("[hidden]\n# café — old Notepad\n".encode("cp1252"))
+        r = self.change("hide", "discord")
+        self.assertFalse(r["ok"])
+        self.assertIn("UTF-8", r["message"])
+        os.remove(self.path)                                         # (no apps.conf yet: starts from the default)
+        self.assertTrue(self.change("hide", "discord")["ok"])
+        self.assertIn("\nDiscord\n", self.read())
+
+    def test_tracker_applies_it_at_once_and_reports_leave_it_out(self):
+        t = core.Tracker(FakePlatform(), store.CONFIG_PATH)
+        with t.db:
+            t.db.execute("DELETE FROM intervals")
+            t.db.execute("INSERT INTO intervals(kind, name, start, end) VALUES ('focus', 'Kate', ?, ?)",
+                         (time.time() - 900, time.time() - 300))
+            t.db.execute("INSERT INTO intervals(kind, name, start, end) VALUES ('web', 'youtube.com', ?, ?)",
+                         (time.time() - 900, time.time() - 600))
+        t.set_window(["kate"], 0, False, ["kate"])
+        before = t.summary("today")
+        self.assertIn("Kate", [a["name"] for a in before["apps"]])
+        self.addCleanup(lambda: core.edit_hidden_section(store.CONFIG_PATH, remove=["Kate", "youtube.com"]))
+        r = t.change_apps("hide", "kate")
+        self.assertTrue(r["ok"], r)
+        self.assertIsNone(t.focus)                                   # the focused window stops counting now
+        after = t.summary("today")
+        self.assertNotIn("Kate", [a["name"] for a in after["apps"]])
+        self.assertLess(after["total"], before["total"] - 290)       # its earlier time is gone from the total too
+        self.assertGreater(after["total"], 290)                      # (YouTube's 5 minutes, at the same time, stay)
+        self.assertTrue(t.change_apps("hide", "youtube.com")["ok"])  # websites as well
+        self.assertEqual(t.summary("today")["sites"], [])
+        t.set_web(["youtube.com", 42, None, {"x": 1}, "example.org"], "firefox")
+        self.assertEqual(t.web["firefox"][0], {"example.org"})
+        self.assertIn("Kate", t.app_rules()["hidden"])
+
+    def test_commands_both_ways(self):
+        db = store.connect()
+        with db:
+            db.execute("DELETE FROM commands")
+        now = time.time()
+        cmds = [("short", 2, 0, now - 50), ("long", 600, 0, now - 4000), ("middle", 30, 0, now - 10)]
+        top = lambda **kw: [c["cmd"] for c in store.summarize(db, "today", extra_commands=cmds, **kw)["commands"]["top"]]
+        self.assertEqual(top(sort="time"), ["long", "middle", "short"])
+        self.assertEqual(top(sort="time", order="asc"), ["short", "middle", "long"])
+        self.assertEqual(top(sort="recent", order="asc"), ["long", "short", "middle"])
+        self.assertEqual(top(sort="banana", order="sideways"), ["long", "middle", "short"])   # (the usual)
+        self.assertEqual(store.order_label("time", "asc"), "shortest first")
+
+
 class ServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -930,6 +1073,17 @@ class ServerTests(unittest.TestCase):
                 return resp.status, resp.read()
         except urllib.error.HTTPError as e:
             return e.code, e.read()
+
+    def test_apps_endpoint_with_odd_requests(self):
+        post = lambda body: self.req("/api/apps", "POST", {"X-Screentime": "1"}, body)
+        for body in (b"nope", b"[]", b"null", b'"hide"', b"{}", b'{"action": "hide"}'):
+            self.assertEqual(post(body)[0], 400, body)
+        code, out = post(b'{"action": "hide", "app": 42}')
+        self.assertEqual((code, json.loads(out)["ok"]), (200, False))
+        self.assertEqual(self.req("/api/apps", "POST", {}, b"{}")[0], 403)     # (not from a web page)
+        self.assertEqual(self.req("/api/summary?order=sideways")[0], 400)
+        self.assertIn("hidden", json.loads(self.req("/api/apps")[1]))
+        self.assertEqual(self.req("/api/theme", "POST", {"X-Screentime": "1"}, b"nope"), (400, b'{"error": "bad body"}'))
 
     def test_page_arrives_in_the_chosen_colours(self):
         before = store.load_theme()

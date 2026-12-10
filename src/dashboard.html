@@ -77,6 +77,30 @@
   .rank .track { grid-column: 1 / -1; height: 6px; background: var(--grid); border-radius: 3px; overflow: hidden; }
   .rank .track i { display: block; height: 100%; background: var(--bar); border-radius: 3px; }
   .empty { color: var(--ink-2); padding: 8px 0; }
+  .cardhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .cardhead h2 { margin: 0; }
+  .gear { display: grid; place-items: center; width: 36px; height: 36px; margin: -6px -6px -6px 0; padding: 0; border-radius: 999px;
+          border: 1px solid transparent; background: none; color: var(--ink-2); cursor: pointer; transition: background .15s, color .15s; }
+  .gear:hover, .gear:focus-visible { background: var(--bar-soft); color: var(--ink); }
+  .gear svg { transition: rotate .4s cubic-bezier(.2,.7,.3,1); }
+  .gear:hover svg { rotate: 45deg; }
+  /* The "which apps count" menu */
+  .appform { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 6px; }
+  .appform input { flex: 1 1 13em; min-width: 0; font: inherit; font-size: 15px; color: var(--ink); padding: 9px 14px; border-radius: 999px;
+                   border: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 70%, transparent); }
+  .appform input:focus { outline: 2px solid var(--bar); outline-offset: 1px; }
+  .appform button { flex: none; }
+  .apps-menu .tabs button { font-size: 14px; }
+  .apps-menu .said { min-height: 1.5em; margin: 6px 0 14px; font-size: 15px; }
+  .apps-menu .said.ok { color: var(--ink); }
+  .apps-menu .said button { margin: 4px 6px 0 0; }
+  .apps-menu h3 { font-size: 15px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; margin: 14px 0 8px; }
+  .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips li { display: flex; align-items: center; gap: 4px; padding: 3px 4px 3px 14px; border-radius: 999px; border: 1px solid var(--border);
+              max-width: 100%; }
+  .chips li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chips li button { flex: none; padding: 2px 10px; font-size: 13px; }
+  .apps-menu .note { color: var(--ink-2); font-size: 14px; }
   .cmds { margin-top: var(--gap); }
   .cmdhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; }
   .cmdhead h2 { margin: 0; }
@@ -84,11 +108,15 @@
   .copybtn { border: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 50%, transparent); color: var(--ink-2);
              font: inherit; font-size: 14px; padding: 7px 16px; border-radius: 999px; cursor: pointer; transition: background .15s, color .15s; }
   .copybtn:hover, .copybtn[aria-pressed="true"] { background: var(--bar-soft); color: var(--ink); }
+  .copybtn:disabled { opacity: .55; cursor: default; }
+  #cmdOrder { min-width: 12.5em; text-align: left; }
   .cmdhead .tabs button { font-size: 14px; padding: 3px 12px; }
   .cmds table { width: 100%; border-collapse: collapse; }
   .cmds td { padding: 6px 0; border-top: 1px solid var(--grid); vertical-align: top; }
   .cmds tr:first-child td { border-top: 0; }
-  .days { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 44px 48px; align-items: start; }
+  /* Commands by day: columns of days, each day placed in the shortest column (packDays). */
+  .days { display: flex; gap: 48px; align-items: flex-start; }
+  .days > div { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 44px; }
   .days section { min-width: 0; }
   .days h3 { margin: 0 0 8px; padding-bottom: 8px; text-align: center; font-size: 17px; font-weight: 650;
              color: var(--bar); border-bottom: 2px solid var(--outline); }
@@ -166,10 +194,8 @@
 
   /* Copying a command: one frame glides to the chosen line; its huge shadow dims everything else. */
   .picker { position: absolute; left: 0; top: 0; z-index: 40; will-change: transform; pointer-events: none; border-radius: 12px; opacity: 0;
-            box-shadow: 0 0 0 2px var(--bar), 0 0 0 200vmax rgba(0,0,0,.42);
-            transition: opacity .12s ease, transform .05s ease-out; }
+            box-shadow: 0 0 0 2px var(--bar), 0 0 0 200vmax rgba(0,0,0,.42); transition: opacity .15s ease; }
   .picker.on { opacity: 1; }
-  .picker.jump { transition: opacity .12s ease; }
   .picker span { position: absolute; right: 10px; bottom: 6px; padding: 2px 12px; border-radius: 999px; font-size: 14px;
                  background: var(--ink); color: var(--surface); opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; }
   .picker.done span { opacity: 1; transform: none; }
@@ -235,19 +261,32 @@
   </section>
 
   <div class="grid2">
-    <section class="card"><h2>Apps</h2><ul class="rank" id="apps"></ul></section>
+    <section class="card"><div class="cardhead"><h2>Apps</h2><button class="gear" id="appsBtn" title="Choose which apps count" aria-label="Choose which apps count" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M19.45 10.49 L22.41 10.64 L22.41 13.36 L19.45 13.51 L18.33 16.20 L20.32 18.40 L18.40 20.32 L16.20 18.33 L13.51 19.45 L13.36 22.41 L10.64 22.41 L10.49 19.45 L7.80 18.33 L5.60 20.32 L3.68 18.40 L5.67 16.20 L4.55 13.51 L1.59 13.36 L1.59 10.64 L4.55 10.49 L5.67 7.80 L3.68 5.60 L5.60 3.68 L7.80 5.67 L10.49 4.55 L10.64 1.59 L13.36 1.59 L13.51 4.55 L16.20 5.67 L18.40 3.68 L20.32 5.60 L18.33 7.80Z"/><circle cx="12" cy="12" r="3.4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button></div><ul class="rank" id="apps"></ul></section>
     <section class="card"><h2>Websites with sound</h2><div class="notice" id="extNotice" hidden><span></span><button class="copybtn"></button></div><ul class="rank" id="sites"></ul></section>
   </div>
 
   <section class="card cmds" id="cmdsCard"><div class="cmdhead"><h2>Top commands</h2>
     <div class="cmdtools"><button class="copybtn" id="copyBtn" aria-pressed="false" title="Choose a command to copy (click, or arrow keys and Enter)">Copy a command</button>
-    <div class="tabs" id="cmdSort" role="group" aria-label="Sort commands">
-      <button data-s="time">Longest</button><button data-s="recent">Latest</button><button data-s="runs">Most run</button>
-    </div></div></div><div id="cmds"></div></section>
+    <div class="tabs" id="cmdSort" role="group" aria-label="Sort commands by">
+      <button data-s="time">Duration</button><button data-s="recent">Date</button><button data-s="runs">Times run</button>
+    </div><button class="copybtn" id="cmdOrder" title="Turn the order round"></button></div></div><div id="cmds"></div></section>
   <footer><span>Counts focused apps (until 5 min without input), anything playing sound, Zoom meetings, and always-on apps from your apps.conf while you're here. Overlaps are counted once in the total. Apps and sites used under 15 s aren't listed. Keeps this month and last month. Refreshes every minute.</span>
     <button class="reset" id="reset">Reset</button></footer>
 </main>
 <dialog class="ext" id="ext" aria-label="Browser extension"></dialog>
+<dialog class="ext apps-menu" id="appsMenu" aria-label="Which apps count">
+  <h2>Which apps count</h2>
+  <div class="tabs" role="group" aria-label="What to do"><button data-a="hide" aria-pressed="true">Stop counting an app</button><button data-a="count" aria-pressed="false">Count an app again</button></div>
+  <form class="appform" id="appForm" novalidate><input id="appName" list="appList" maxlength="120" autocomplete="off" spellcheck="false" aria-label="App name"><button class="copybtn add" type="submit" id="appGo"></button></form>
+  <datalist id="appList"></datalist>
+  <div class="said" id="appSaid" role="status"></div>
+  <h3>Not counted</h3><ul class="chips" id="appHidden"></ul>
+  <div id="appShownBox"><h3>Parts of the system you count</h3><ul class="chips" id="appShown"></ul></div>
+  <p class="note">Parts of the system (panels, launchers, lock screens, the sound system…) are never counted as apps.
+    <a href="https://github.com/fugaiii/petaltime/blob/main/src/system-apps.conf" target="_blank" rel="noopener">See the list</a>.
+    Everything here is saved in apps.conf.</p>
+  <div class="row"><button class="copybtn" data-close>Done</button></div>
+</dialog>
 <div class="tip" id="tip"></div>
 <div class="picker" id="picker" hidden><span role="status"></span></div>
 
@@ -379,7 +418,23 @@ function drawCmds(c) {
   }
   $("cmds").innerHTML = `<div class="days${days.size === 1 ? " one" : ""}">` +
     [...days].map(([day, items]) => `<section><h3>${esc(day)}</h3>${table(items)}</section>`).join("") + "</div>";
+  packDays(true);
 }
+
+// Days side by side, as many columns as fit (each at least 400 px wide). Each day goes into the column
+// that's shortest so far, so one long day doesn't leave a big empty space next to it.
+function packDays(fresh) {
+  const box = document.querySelector("#cmds .days");
+  if (!box) return;
+  const days = fresh ? [...box.querySelectorAll("section")] : box._days || [];
+  const n = Math.max(1, Math.min(days.length, Math.floor((box.clientWidth + 48) / (400 + 48))));
+  if (!fresh && box.children.length === n) return;
+  box._days = days;
+  const cols = Array.from({ length: n }, () => document.createElement("div"));
+  box.replaceChildren(...cols);
+  for (const day of days) cols.reduce((a, b) => b.offsetHeight < a.offsetHeight ? b : a).append(day);
+}
+new ResizeObserver(() => packDays(false)).observe($("cmds"));
 
 const LABEL = { today: "today", yesterday: "yesterday", week: "this week", "last-week": "last week",
                 month: "this month", "last-month": "last month" };
@@ -393,9 +448,16 @@ $("reset").addEventListener("click", async () => {
   load();
 });
 
-let cmdSort = "time";   // order of the commands, remembered by this browser
-try { cmdSort = localStorage.getItem("cmdSort") || "time"; } catch (e) {}
+let cmdSort = "time", cmdOrder = "desc";   // how the commands are ordered, remembered by this browser
+try { cmdSort = localStorage.getItem("cmdSort") || "time"; cmdOrder = localStorage.getItem("cmdOrder") || "desc"; } catch (e) {}
 if (!["time", "recent", "runs"].includes(cmdSort)) cmdSort = "time";
+if (!["desc", "asc"].includes(cmdOrder)) cmdOrder = "desc";
+const ORDER = { time: ["Longest first", "Shortest first"], recent: ["Newest first", "Oldest first"], runs: ["Most first", "Fewest first"] };
+function drawOrder() {
+  const down = cmdOrder === "desc";
+  $("cmdOrder").textContent = (down ? "↓ " : "↑ ") + ORDER[cmdSort][down ? 0 : 1];
+  $("cmdOrder").title = "Turn the order round: " + ORDER[cmdSort][down ? 1 : 0].toLowerCase();
+}
 
 // ---- browser extension: which one, and how to add it
 const ext = $("ext"), HELP = "https://github.com/fugaiii/petaltime#add-the-browser-extension";
@@ -491,12 +553,13 @@ let loadTicket = 0;
 async function load() {
   document.querySelectorAll(".tabs button[data-r]").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === range));
   document.querySelectorAll("#cmdSort button").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === cmdSort));
+  drawOrder();
   $("reset").hidden = !canReset();
   $("reset").textContent = "Reset " + LABEL[range];
   let d;
   const asked = range, ticket = ++loadTicket;
   try {
-    d = await (await fetch("/api/summary?range=" + asked + "&sort=" + cmdSort)).json();
+    d = await (await fetch("/api/summary?range=" + asked + "&sort=" + cmdSort + "&order=" + cmdOrder)).json();
     if (ticket !== loadTicket || picked) return;   // a newer tab was clicked, or a command is being copied
   } catch (e) {
     $("sub").textContent = "Can't reach the petaltime daemon — is it running?";
@@ -541,17 +604,23 @@ async function load() {
   drawNotice(d.extension);
   if (d.ask_browser && !ext.open && !extDone) { extAsked = true; openExt(); }   // (Windows, the first time)
   drawChart(d);
-  drawRank($("apps"), d.apps, "Nothing tracked yet.");
+  drawRank($("apps"), d.apps, d.desktop === false ? "No desktop on this computer, so only terminal commands are counted." : "Nothing tracked yet.");
   drawRank($("sites"), d.sites, "No websites with sound yet.");
   drawCmds(d.commands);
   revealNew();
 }
 
 document.querySelectorAll("#cmdSort button").forEach(b => b.addEventListener("click", () => {
+  if (cmdSort === b.dataset.s) return;
   cmdSort = b.dataset.s;
   try { localStorage.setItem("cmdSort", cmdSort); } catch (e) {}
   load();
 }));
+$("cmdOrder").addEventListener("click", () => {
+  cmdOrder = cmdOrder === "desc" ? "asc" : "desc";
+  try { localStorage.setItem("cmdOrder", cmdOrder); } catch (e) {}
+  load();
+});
 document.querySelectorAll(".tabs button[data-r]").forEach(b => b.addEventListener("click", () => {
   range = b.dataset.r; history.replaceState(null, "", "#r=" + range); load();
 }));
@@ -612,9 +681,11 @@ function glideTo(y, quick) {
   if (calm.matches) { scrollTo({ top: goal, behavior: "instant" }); goal = null; return; }
   if (start) { place = scrollY; speed = lastFrame = 0; requestAnimationFrame(glide); }
 }
+const openMenu = () => ext.open ? ext : appsMenu.open ? appsMenu : null;
 addEventListener("wheel", e => {
-  if (ext.open) {   // the page behind the menu stands still (in a tiny window, the menu itself scrolls)
-    if (!e.ctrlKey && e.cancelable && ext.scrollHeight <= ext.clientHeight) e.preventDefault();
+  const menu = openMenu();
+  if (menu) {   // the page behind the menu stands still (in a tiny window, the menu itself scrolls)
+    if (!e.ctrlKey && e.cancelable && menu.scrollHeight <= menu.clientHeight) e.preventDefault();
     return;
   }
   const lines = e.deltaMode === 1, pages = e.deltaMode === 2;
@@ -646,7 +717,7 @@ function light() {
 }
 function queueLight() { if (!lightQueued) { lightQueued = true; requestAnimationFrame(light); } }
 addEventListener("pointermove", e => {
-  if (e.pointerType !== "mouse" || ext.open) return;
+  if (e.pointerType !== "mouse" || openMenu()) return;
   mouse = [e.clientX, e.clientY]; document.body.classList.add("lit"); queueLight();
 }, { passive: true });
 addEventListener("scroll", queueLight, { passive: true });
@@ -656,12 +727,40 @@ document.documentElement.addEventListener("pointerleave", () => document.body.cl
 let picked = null, pickerTimer = 0;
 const picker = $("picker");
 const cmdRows = () => [...$("cmds").querySelectorAll("tr")];
+// The frame glides to the chosen line on a soft spring (like the page's scrolling): it starts quickly,
+// slows down as it arrives, and a new choice on the way carries on from its current speed instead of
+// jumping. Position, width and height all glide.
+const box = { now: null, goal: null, speed: [0, 0, 0, 0], last: 0, running: false };
 function frame(jump) {
   const r = picked.getBoundingClientRect();
-  picker.classList.toggle("jump", !!jump);
-  Object.assign(picker.style, { transform: `translate(${Math.round(r.left + scrollX - 10)}px, ${Math.round(r.top + scrollY - 1)}px)`,
-                                width: Math.round(r.width + 20) + "px", height: Math.round(r.height + 2) + "px" });
-  if (jump) picker.offsetWidth;   // (apply the position before anything moves)
+  box.goal = [r.left + scrollX - 10, r.top + scrollY - 1, r.width + 20, r.height + 2];
+  if (jump || !box.now || calm.matches) {
+    box.now = box.goal.slice(); box.speed = [0, 0, 0, 0];
+    placeFrame();
+    return;
+  }
+  if (!box.running) { box.running = true; box.last = 0; requestAnimationFrame(springFrame); }
+}
+function placeFrame() {   // whole device pixels, and only what changed (a repaint of the dimmed page is costly)
+  const px = v => Math.round(v * devicePixelRatio) / devicePixelRatio + "px";
+  const [x, y, w, h] = box.now.map(px), move = `translate(${x}, ${y})`;
+  if (box.move !== move) picker.style.transform = box.move = move;
+  if (box.w !== w) picker.style.width = box.w = w;
+  if (box.h !== h) picker.style.height = box.h = h;
+}
+function springFrame(t) {
+  const dt = box.last ? Math.min(t - box.last, 40) / 1000 : 1 / 60, k = 30;   // k: how quickly it follows
+  box.last = t;
+  let still = true;
+  for (let i = 0; i < 4; i++) {   // a critically damped spring for each of x, y, width, height
+    const off = box.now[i] - box.goal[i], push = (box.speed[i] + k * off) * dt, fade = Math.exp(-k * dt);
+    box.now[i] = box.goal[i] + (off + push) * fade;
+    box.speed[i] = (box.speed[i] - k * push) * fade;
+    if (Math.abs(box.now[i] - box.goal[i]) > .3 || Math.abs(box.speed[i]) > 8) still = false;
+  }
+  if (still) box.now = box.goal.slice();
+  placeFrame();
+  if (still || !picked) box.running = false; else requestAnimationFrame(springFrame);
 }
 function pick(row, follow) {
   if (!row || row === picked) return;
@@ -682,7 +781,6 @@ function startCopy() {
   picker.hidden = false;
   picker.classList.remove("done");
   frame(true);
-  picker.classList.remove("jump");
   picker.classList.add("on");
   document.body.classList.add("copying");
   $("copyBtn").setAttribute("aria-pressed", true);
@@ -737,6 +835,88 @@ document.addEventListener("keydown", e => {
   else if (e.key === "Escape") stopCopy();
 }, true);
 addEventListener("resize", () => { if (picked) frame(true); });
+
+// ---- which apps count: stop counting an app, or count it again (saved in apps.conf by the tracker)
+const appsMenu = $("appsMenu");
+let appAction = "hide", appData = { hidden: [], shown: [], known: [] }, appBusy = false;
+function drawAppsMenu() {
+  appsMenu.querySelectorAll("[data-a]").forEach(b => b.setAttribute("aria-pressed", b.dataset.a === appAction));
+  $("appGo").textContent = appAction === "hide" ? "Stop counting" : "Count again";
+  $("appName").placeholder = appAction === "hide" ? "App name, like Discord" : "An app you left out";
+  const left = new Set(appData.hidden.map(n => n.toLowerCase()));
+  const names = appAction === "hide" ? appData.known.filter(n => !left.has(n.toLowerCase())) : appData.hidden;
+  $("appList").replaceChildren(...names.slice(0, 1000).map(n => Object.assign(document.createElement("option"), { value: n })));
+  const chips = (list, label, action) => list.length ? list.map(n =>
+    `<li><span title="${esc(n)}">${esc(n)}</span><button class="copybtn" data-do="${action}" data-app="${esc(n)}">${label}</button></li>`).join("")
+    : `<li class="empty" style="border:0;padding-left:0">Nothing yet.</li>`;
+  $("appHidden").innerHTML = chips(appData.hidden, "Count again", "count");
+  $("appShown").innerHTML = chips(appData.shown, "Stop", "hide");
+  $("appShownBox").hidden = !appData.shown.length;
+}
+function sayApps(text, ok, suggestions = []) {
+  const said = $("appSaid");
+  said.className = "said " + (ok ? "ok" : "fail");
+  said.textContent = (ok ? "✓ " : "") + text;
+  if (suggestions.length) {
+    said.append(document.createElement("br"), "Did you mean: ");
+    for (const name of suggestions) {
+      const b = Object.assign(document.createElement("button"), { className: "copybtn", type: "button", textContent: name });
+      b.addEventListener("click", () => { $("appName").value = name; $("appName").focus(); });
+      said.append(b);
+    }
+  }
+}
+async function openApps() {
+  sayApps("", true);
+  $("appName").value = "";
+  if (!appsMenu.open) appsMenu.showModal();
+  document.body.classList.add("menu");
+  document.body.classList.remove("lit");
+  try {
+    const r = await fetch("/api/apps");
+    if (!r.ok) throw new Error();
+    appData = await r.json();
+  } catch (e) {
+    sayApps("Can't reach the Petaltime tracker. Is it running?", false);
+  }
+  drawAppsMenu();
+  $("appName").focus();
+}
+async function changeApp(action, name) {
+  if (appBusy) return;      // (a double click sends it once)
+  if (!name.trim()) { sayApps("Type the name of an app first.", false); $("appName").focus(); return; }
+  appBusy = true; $("appGo").disabled = true;
+  try {
+    const r = await fetch("/api/apps", { method: "POST", headers: { "X-Screentime": "1", "Content-Type": "application/json" },
+                                         body: JSON.stringify({ action, app: name }) });
+    let answer;
+    try { answer = await r.json(); } catch (e) { throw new Error("The tracker gave an answer this page doesn't understand."); }
+    if (answer.hidden) appData = { hidden: answer.hidden, shown: answer.shown, known: answer.known };
+    sayApps(answer.message || answer.error || "Something went wrong.", !!answer.ok, answer.suggestions || []);
+    if (answer.ok) { $("appName").value = ""; load(); }
+  } catch (e) {
+    sayApps(e.message && !/fetch|network/i.test(e.message) ? e.message : "Can't reach the Petaltime tracker. Is it running?", false);
+  } finally {
+    appBusy = false; $("appGo").disabled = false;
+    drawAppsMenu();
+  }
+}
+$("appsBtn").addEventListener("click", openApps);
+$("appForm").addEventListener("submit", e => { e.preventDefault(); changeApp(appAction, $("appName").value); });
+appsMenu.addEventListener("click", e => {
+  if (e.target === appsMenu) {   // a click next to the menu closes it
+    const r = appsMenu.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) appsMenu.close();
+    return;
+  }
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  if ("close" in btn.dataset) appsMenu.close();
+  else if (btn.dataset.a && btn.dataset.a !== appAction) {
+    appAction = btn.dataset.a; sayApps("", true); drawAppsMenu(); $("appName").focus();
+  } else if (btn.dataset.do) changeApp(btn.dataset.do, btn.dataset.app);
+});
+appsMenu.addEventListener("close", () => { document.body.classList.remove("menu"); });
 
 load();
 setInterval(load, 60000);

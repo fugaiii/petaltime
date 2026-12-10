@@ -3,6 +3,7 @@
 
 Each platform (petaltimed.py for Linux, petaltime_windows.py for Windows) supplies a
 `Platform` object that knows how to name apps and which apps are playing sound."""
+import difflib
 import fnmatch
 import json
 import os
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -20,7 +22,7 @@ from urllib.parse import parse_qs, urlparse
 import store
 import webext
 
-VERSION = "3.6.0"
+VERSION = "3.7.0"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 LATEST_URL = "https://github.com/fugaiii/petaltime/releases/latest"   # always the newest release
 PORT = 7777
@@ -413,20 +415,24 @@ class AppRules:
             f"{len(self.listen)} listened to, {len(self.system)} system parts ({len(self.shown)} counted anyway)")
 
     def is_hidden(self, *ids):
-        """Hidden by the person: never counts, not even in the total."""
+        """Hidden by the person: never counts, not even in the total. Matches ids and the names
+        shown in reports ("Zen Browser"), so people can write either."""
         return self.hidden.matches(*ids)
 
-    def is_system(self, *ids):
-        """A part of the system, not an app (system-apps.conf), unless they've asked to count it."""
-        if any(i and str(i).lower() in self.shown for i in ids):
+    def _shown(self, ids):
+        return any(i and str(i).lower() in self.shown for i in ids)
+
+    def is_system(self, *ids, name=None):
+        """A part of the system, not an app (system-apps.conf), unless they've asked to count it
+        ("-name" in [hidden], by id or by the name shown in reports)."""
+        if self._shown((*ids, name)):
             return False
         return self.system.matches(*ids)
 
     def ignores_sound(self, *ids):
         """Sound that doesn't count: from hidden apps, from system parts, and from programs that
         only pass other apps' sound along (an equalizer: the sound is the music player's)."""
-        return self.is_hidden(*ids) or self.is_system(*ids) or (
-            self.sound_only.matches(*ids) and not any(i and str(i).lower() in self.shown for i in ids))
+        return self.is_hidden(*ids) or self.is_system(*ids) or (self.sound_only.matches(*ids) and not self._shown(ids))
 
     def is_listen(self, *ids):
         """Whether this app's sound counts even while you're away (music, video, calls)."""
@@ -437,6 +443,142 @@ class AppRules:
             if i and str(i).lower() in self.names:
                 return self.names[str(i).lower()]
         return None
+
+
+# ---------------------------------------------------------------- changing which apps count
+# (the dashboard's Apps ⚙ menu and the live view's "a" menu)
+APP_NAME_MAX = 120
+
+
+def clean_app_name(text):
+    """What someone typed as an app's name: (name, None), or (None, why it can't be used)."""
+    if not isinstance(text, str):
+        return None, "Type the name of an app."
+    name = " ".join(text.split())          # (pasted line breaks and tabs become spaces)
+    if not name:
+        return None, "Type the name of an app first."
+    if len(name) > APP_NAME_MAX:
+        return None, f"That's too long for an app's name (at most {APP_NAME_MAX} characters)."
+    if any(unicodedata.category(c).startswith("C") for c in name):
+        return None, "That name has invisible characters in it. Type it again."
+    if "#" in name:
+        return None, "An app's name can't have # in it."
+    if "*" in name or "?" in name:
+        return None, "Type one app's name, without * or ?. (Patterns can go into apps.conf itself.)"
+    if name[0] in "-[" or name.endswith("]") or name.startswith("="):
+        return None, "An app's name can't start with " + repr(name[0]) + "."
+    return name, None
+
+
+def _rule_text(line):
+    return line.split("#", 1)[0].strip()
+
+
+def edit_hidden_section(path, add=(), remove=()):
+    """Adds lines to apps.conf's [hidden] section and takes lines out of it (case doesn't matter).
+    Keeps everything else as it is. Raises OSError or ValueError (a file that isn't UTF-8)."""
+    remove = {r.lower() for r in remove}
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            lines = f.read().splitlines(keepends=True)
+    except FileNotFoundError:
+        with open(resource("apps.default.conf"), encoding="utf-8", newline="") as f:
+            lines = f.read().splitlines(keepends=True)
+    nl = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+    start = next((n for n, line in enumerate(lines) if line.strip().lower() == "[hidden]"), None)
+    if start is None:                                   # (someone deleted the section)
+        if lines and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] += nl
+        lines += [nl, "[hidden]" + nl]
+        start = len(lines) - 1
+    end = next((n for n in range(start + 1, len(lines)) if lines[n].strip().startswith("[")), len(lines))
+    section = [line for line in lines[start + 1:end] if _rule_text(line).lower() not in remove]
+    last = max((n for n, line in enumerate(section) if line.strip()), default=-1)   # (before the blank lines)
+    if section and last >= 0 and not section[last].endswith(("\n", "\r")):
+        section[last] += nl
+    section[last + 1:last + 1] = [a + nl for a in add]
+    if end < len(lines) and (not section or section[-1].strip()):
+        section.append(nl)                              # (a blank line before the next section)
+    text = "".join(lines[:start + 1] + section + lines[end:])
+    tmp = path + ".new"
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def app_rule_lines(path):
+    """The person's own [hidden] lines: (left out, counted after all ("-name"))."""
+    hidden, shown, section = [], [], None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                text = _rule_text(line)
+                if text.startswith("[") and text.endswith("]"):
+                    section = text[1:-1].strip().lower()
+                elif text and section == "hidden":
+                    (shown.append(text[1:].strip()) if text.startswith("-") else hidden.append(text))
+    except OSError:
+        pass
+    return hidden, shown
+
+
+def change_app_rules(rules, action, text, known):
+    """Checks what someone typed, then changes apps.conf. known: {lower case: name} of the apps and
+    websites Petaltime knows. Returns {"ok": bool, "message": str, "suggestions": [...]}."""
+    def no(message, suggestions=()):
+        return {"ok": False, "message": message, "suggestions": list(suggestions)}
+    if action not in ("hide", "count"):
+        return no("Choose whether to stop counting an app or to count it again.")
+    name, why = clean_app_name(text)
+    if why:
+        return no(why)
+    rules.refresh()
+    low = name.lower()
+    hidden, shown = app_rule_lines(rules.path)
+    mine = [h for h in hidden if h.lower() == low]                     # its own line(s)
+    patterns = [h for h in hidden if ("*" in h or "?" in h) and IdSet([h]).matches(low)]
+    system = rules.system.matches(low)
+    counted_anyway = [x for x in shown if x.lower() == low]
+    nice = known.get(low, name)
+    typed = name if len(name) <= 40 else name[:39] + "…"      # (for messages)
+    try:
+        if action == "hide":
+            if mine or patterns:
+                return no(f"“{nice}” already isn't counted" +
+                          (f" (the line “{patterns[0]}” in apps.conf leaves it out)." if patterns and not mine else "."))
+            if system and not counted_anyway:
+                return no(f"“{nice}” already isn't counted: it's a part of the system, not an app.")
+            if low not in known and not system:
+                return no(f"Petaltime doesn't know an app called “{typed}”. Check the spelling, or choose one "
+                          "from the list.", [known[k] for k in difflib.get_close_matches(low, list(known), 3, 0.6)])
+            if counted_anyway:              # (it's a part of the system again: not listed)
+                edit_hidden_section(rules.path, remove=["-" + x for x in counted_anyway])
+            else:
+                edit_hidden_section(rules.path, add=[nice])
+            message = f"Petaltime doesn't count “{nice}” anymore. Its time so far is left out too."
+        else:
+            if patterns and not mine:
+                return no(f"“{nice}” is left out by the line “{patterns[0]}” in apps.conf, which can match other "
+                          "apps too. Change that line there.")
+            if mine:
+                edit_hidden_section(rules.path, remove=mine)
+                message = f"Petaltime counts “{nice}” again, its earlier time too."
+            elif system and not counted_anyway:
+                edit_hidden_section(rules.path, add=["-" + nice])
+                message = f"“{nice}” counts as an app now (it's usually left out as a part of the system)."
+            elif low in known or counted_anyway:
+                return no(f"“{nice}” is already counted.")
+            else:
+                close = difflib.get_close_matches(low, list(known), 3, 0.6)
+                return no(f"Petaltime doesn't know an app called “{typed}”, and it isn't left out. Check the spelling.",
+                          [known[k] for k in close])
+    except ValueError:
+        return no("apps.conf isn't saved as UTF-8 text, so Petaltime can't change it. Open it, save it as UTF-8, "
+                  "and try again.")
+    except OSError as e:
+        return no(f"Couldn't save apps.conf: {e.strerror or e}.")
+    return {"ok": True, "message": message, "suggestions": []}
 
 
 # ---------------------------------------------------------------- Steam games
@@ -555,6 +697,14 @@ class Platform:
     def describe(self):
         return {}
 
+    def installed_apps(self):
+        """The apps installed here, for checking names people type: {id or name: the name shown in reports}."""
+        return {}
+
+    def has_desktop(self):
+        """False on a computer without a desktop (a server): then only terminal commands are counted."""
+        return True
+
     asks_on_dashboard = False    # whether the dashboard asks for the browser the first time (Linux asks in a terminal)
 
     def find_extension(self):
@@ -610,12 +760,13 @@ class Tracker:
             self._last_window = state
             ids = [i for i in ids if i]
             self.focus, self.focus_system = None, False
-            if not ids or self.rules.is_hidden(*ids):
+            name = self.name(ids, pid) if ids else None
+            if not ids or self.rules.is_hidden(*ids, name):
                 pass
-            elif self.rules.is_system(*ids):
+            elif self.rules.is_system(*ids, name=name):
                 self.focus_system = True
             else:
-                self.focus = self.name(ids, pid)
+                self.focus = name
             self.zoom_meeting = bool(zoom)
             self.open_windows = set(state[3])
             self.tick()
@@ -649,7 +800,8 @@ class Tracker:
     def set_web(self, sites, family="firefox"):
         family = family if family in BROWSERS else "firefox"
         with self.lock:
-            self.web[family] = ({str(s)[:253] for s in sites[:50] if s}, time.time())
+            self.web[family] = ({str(s)[:253] for s in sites[:50]
+                                 if s and isinstance(s, str) and not self.rules.is_hidden(s)}, time.time())
 
     def web_alive(self, now):
         return {f for f, (_, seen) in self.web.items() if now - seen < WEB_FRESH}
@@ -712,6 +864,8 @@ class Tracker:
                     self.last_loud[key] = now
                 if now - self.last_loud.get(key, 0) < AUDIO_HOLD:
                     name, family = self.name(ids, pid) or "Unknown", browser_family(*ids)
+                    if rules.is_hidden(name):      # (hidden by the name shown in reports)
+                        continue
                     listen = family is not None or rules.is_listen(*ids)   # (browsers: videos)
                     if not listen:
                         self.quiet_apps.add(name)
@@ -904,20 +1058,66 @@ class Tracker:
                 self.open[k] = [None, now, now, k]
             return deleted
 
-    def summary(self, rng, sort="time"):
+    def summary(self, rng, sort="time", order="desc"):
         """Report without writing to disk: unsaved intervals and commands come from memory
         (live views refresh every second, so they must not cause a write each time)."""
         with self.lock:
+            self.rules.refresh()
             extra = [(k[0], k[1], a, b) for _, a, b, k in self.closed + list(self.open.values())]
             cmds = [(cmd, dur, ex, st) for st, dur, ex, _cwd, cmd in self.read_cmd_log(self.platform.cmd_log)]
-            out = store.summarize(self.db, rng, extra_intervals=extra, extra_commands=cmds, sort=sort)
+            out = store.summarize(self.db, rng, extra_intervals=extra, extra_commands=cmds, sort=sort, order=order,
+                                  hidden=self.rules.is_hidden)
         out["commands_supported"] = self.platform.commands_supported
         out["theme"] = store.load_theme()
         out["update"] = self.update
         out["extension"] = self.extension_state()
         out["ask_browser"] = (self.platform.asks_on_dashboard and out["extension"] != "ok"
                               and store.browser_choice() is None)
+        out["desktop"] = self.platform.has_desktop()
         return out
+
+    # --- which apps count (the dashboard's Apps menu, the live view's "a")
+    def known_apps(self):
+        """Every app and website Petaltime knows of: installed, open, or in the history.
+        {lower case: as it's written}"""
+        known = {}
+        try:
+            installed = self.platform.installed_apps()
+        except Exception as e:      # (a broken shortcut file mustn't break the menu)
+            log("looking for installed apps failed:", repr(e))
+            installed = {}
+        for key, name in installed.items():      # ids and names -> the name shown in reports
+            known.setdefault(str(key).lower(), str(name))
+        with self.lock:
+            for (name,) in self.db.execute("SELECT DISTINCT name FROM intervals WHERE kind != 'system'"):
+                known[name.lower()] = name       # (the names shown in reports win)
+            for i in self.open_windows:
+                known.setdefault(i.lower(), self.name([i]) or i)
+        return known
+
+    def app_rules(self):
+        """For the Apps menu: what the person left out, what they count after all, and suggestions."""
+        with self.lock:
+            self.rules.refresh()
+            hidden, shown = app_rule_lines(self.rules.path)
+        return {"hidden": hidden, "shown": shown, "known": sorted(set(self.known_apps().values()), key=str.lower)}
+
+    def change_apps(self, action, text):
+        """action "hide" (stop counting it) or "count" (count it again). Returns {"ok", "message", ...}."""
+        result = change_app_rules(self.rules, action, text, self.known_apps())
+        if result["ok"]:
+            self.reapply_rules()
+        return {**result, **self.app_rules()}
+
+    def reapply_rules(self):
+        """apps.conf changed: count (or stop counting) the focused window right away."""
+        with self.lock:
+            self.rules.mtime = None
+            self.rules.refresh()
+            state, self._last_window = self._last_window, None
+            if state:
+                self.set_window(list(state[0]), state[1], state[2], state[3])
+            self.tick()
 
     def status(self):
         now, extension = time.time(), self.extension_state()
@@ -949,6 +1149,8 @@ def make_handler(tracker):
     allowed_hosts = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 10    # (seconds: a client that stops halfway through doesn't keep a thread forever)
+
         def log_message(self, fmt, *a):
             if os.environ.get("PETALTIME_DEBUG") or os.environ.get("SCREENTIME_DEBUG"):
                 log(self.command, self.path, "Host=" + str(self.headers.get("Host")),
@@ -1007,11 +1209,16 @@ def make_handler(tracker):
             elif url.path == "/api/summary":
                 query = parse_qs(url.query)
                 rng, sort = query.get("range", ["today"])[0], query.get("sort", ["time"])[0]
+                order = query.get("order", ["desc"])[0]
                 if rng not in store.RANGES:
                     return self._send(400, {"error": "bad range"})
                 if sort not in store.COMMAND_SORTS:
                     return self._send(400, {"error": "bad sort"})
-                self._send(200, tracker.summary(rng, sort))
+                if order not in store.COMMAND_ORDERS:
+                    return self._send(400, {"error": "bad order"})
+                self._send(200, tracker.summary(rng, sort, order))
+            elif url.path == "/api/apps":
+                self._send(200, tracker.app_rules())
             else:
                 self._send(404, {"error": "not found"})
 
@@ -1040,7 +1247,11 @@ def make_handler(tracker):
                 length = max(0, min(int(self.headers.get("Content-Length") or 0), 65536))
             except ValueError:
                 return self._send(400, {"error": "bad length"})
-            body = self.rfile.read(length)
+            try:
+                body = self.rfile.read(length)
+            except OSError:      # (it stopped sending: give up on it)
+                self.close_connection = True
+                return
             url = urlparse(self.path)
             if url.path == "/api/web":
                 try:
@@ -1059,8 +1270,12 @@ def make_handler(tracker):
             elif url.path == "/api/theme":
                 try:
                     data = json.loads(body)
+                    assert isinstance(data, dict)
+                except (ValueError, AssertionError):
+                    return self._send(400, {"error": "bad body"})
+                try:
                     theme = store.save_theme(data.get("primary"), data.get("secondary") or None)
-                except (ValueError, AttributeError) as e:
+                except ValueError as e:      # ("not a colour: ...")
                     return self._send(400, {"error": str(e)})
                 self._send(200, theme)
             elif url.path == "/api/browser":
@@ -1078,6 +1293,13 @@ def make_handler(tracker):
                     return self._send(500, {"error": str(e)})
                 store.save_setting("browser", webext.also(choice))
                 self._send(200, {"paths": paths})
+            elif url.path == "/api/apps":
+                try:
+                    data = json.loads(body)
+                    action, text = data["action"], data["app"]
+                except (ValueError, KeyError, TypeError):
+                    return self._send(400, {"error": "bad body"})
+                self._send(200, tracker.change_apps(action, text))   # ("ok": false says why, for people)
             elif url.path == "/api/flush":
                 tracker.flush()
                 self._send(200, {"ok": True})

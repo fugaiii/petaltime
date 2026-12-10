@@ -101,7 +101,7 @@ def chromium_files():
     """{file name: contents} of the extension for Chrome-type browsers (the Makefile does the same for releases)."""
     import core
     out = {}
-    for name in ("manifest.chromium.json", "background.js", "icon.png"):
+    for name in ("manifest.chromium.json", "background.js", "meet.js", "icon.png"):
         with open(os.path.join(source_dir(), name), "rb") as f:
             out[name] = f.read()
     manifest = json.loads(out.pop("manifest.chromium.json"))

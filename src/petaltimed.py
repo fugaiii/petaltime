@@ -136,6 +136,13 @@ class Names:
             pass
         return out
 
+    def everything(self):
+        """{id, program or name: the app's name} for every installed app."""
+        self._maybe_rebuild()
+        out = {name: name for name in self.idx.values()}
+        out.update(self.idx)
+        return out
+
     SETTINGS_WINDOWS = ("kcmshell5", "kcmshell6", "systemsettings5")
 
     def lookup(self, *candidates):
@@ -177,6 +184,15 @@ def steam_app_of(pid):
 
 def has(cmd):
     return shutil.which(cmd) is not None
+
+
+def desktop_installed():
+    """Whether this computer has a desktop to log in to (servers don't)."""
+    for folder in ("/usr/share/xsessions", "/usr/share/wayland-sessions", "/usr/local/share/xsessions",
+                   "/usr/local/share/wayland-sessions"):
+        if glob.glob(os.path.join(folder, "*.desktop")):
+            return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
 def run_json(cmd, timeout=3):
@@ -295,6 +311,13 @@ class LinuxPlatform(core.Platform):
 
     def app_name(self, ids, pid=None):
         return self.names.lookup(steam_app_of(pid), *ids)
+
+    def installed_apps(self):
+        return self.names.everything()
+
+    def has_desktop(self):
+        """A desktop was found, or this computer has one installed (it may still be starting)."""
+        return self.focus_backend not in ("none", "") or desktop_installed()
 
     def read_audio(self, skip=None):
         # Streams that are hidden or already logged by the browser extension aren't listened to.
@@ -745,6 +768,12 @@ def add_signal(sig, handler):
 UPDATED_MARKER = os.path.join(store.DATA_DIR, ".updated-from")
 
 
+class LogNotifier:
+    """Without a desktop there's nowhere to show a notification: it goes to the log instead."""
+    def send(self, summary, body, actions=()):
+        log(summary + ":", body)
+
+
 class Notifier:
     """Desktop notifications (org.freedesktop.Notifications: KDE, GNOME, Xfce, Sway with mako/dunst...)."""
     PATH = "/org/freedesktop/Notifications"
@@ -988,7 +1017,13 @@ def main():
     if core.port_in_use():
         sys.exit(f"petaltimed: port {core.PORT} is already in use (is petaltimed already running?)")
     DBusGMainLoop(set_as_default=True)
-    bus = dbus.SessionBus()
+    try:
+        bus = dbus.SessionBus()
+    except dbus.DBusException as e:
+        # A computer without a desktop (a server, or a login over SSH without dbus-user-session):
+        # no windows, no sound, no notifications. Terminal commands are still counted.
+        bus = None
+        log("no session bus, so no desktop to watch: only terminal commands are counted", f"({e})")
     try:
         system_bus = dbus.SystemBus()
     except dbus.DBusException:
@@ -996,26 +1031,31 @@ def main():
 
     platform = LinuxPlatform()
     tracker = core.Tracker(platform, store.CONFIG_PATH)
-    for attempt in range(5):   # (right after a restart, the bus may still be letting go of the old name)
-        try:
-            bus_name = dbus.service.BusName(BUS_NAME, bus, do_not_queue=True)  # noqa: F841
-            break
-        except dbus.NameExistsException:
-            if attempt == 4:
-                sys.exit("petaltimed: already running")
-            time.sleep(1)
-    service = Service(bus, tracker)
-    watch_lock(bus, system_bus, tracker)
-
-    session = Session(bus, tracker, platform, service)
-    if session.choose():
-        GLib.timeout_add_seconds(10, session.choose)   # (returns False once a desktop is found)
+    if bus is not None:
+        for attempt in range(5):   # (right after a restart, the bus may still be letting go of the old name)
+            try:
+                bus_name = dbus.service.BusName(BUS_NAME, bus, do_not_queue=True)  # noqa: F841
+                break
+            except dbus.NameExistsException:
+                if attempt == 4:
+                    sys.exit("petaltimed: already running")
+                time.sleep(1)
+        service = Service(bus, tracker)
+        watch_lock(bus, system_bus, tracker)
+        session = Session(bus, tracker, platform, service)
+        if session.choose():
+            GLib.timeout_add_seconds(10, session.choose)   # (returns False once a desktop is found)
+        notifier = Notifier(bus)
+    else:
+        session, notifier = None, LogNotifier()
+        platform.focus_backend = platform.idle_backend = "none"
 
     core.start_server(tracker)
-    tracker.start_audio()
-    notifier = Notifier(bus)
+    if bus is not None:
+        tracker.start_audio()
     setup_updates(tracker, notifier)
-    GLib.timeout_add_seconds(POLL, core.safe(session.poll))
+    if session:
+        GLib.timeout_add_seconds(POLL, core.safe(session.poll))
     GLib.timeout_add_seconds(core.TICK, core.safe(tracker.tick))
     GLib.timeout_add_seconds(core.FLUSH, core.safe(tracker.flush))
 

@@ -22,6 +22,7 @@ Everything that didn't fit in the [README](../README.md). Looking for one comman
 | **...unless you've left** | If you lock the screen or don't touch the keyboard and mouse for **15 minutes**, sound from games and other apps stops counting, and the time since you last touched anything is taken off. So a game left in its lobby while you make food doesn't count. Music, videos and calls (Spotify, VLC, Discord, Zoom, browsers...) keep counting; you can [add more](#settings-appsconf). |
 | **Websites with sound** | With the [browser extension](../README.md#add-the-browser-extension), sound from your browser is listed **by website** (youtube.com, music.apple.com, ...) instead of just "Firefox". |
 | **Zoom meetings** | The whole meeting, even if you just listen and never touch the keyboard. |
+| **Google Meet calls** | With the [browser extension](../README.md#add-the-browser-extension): from the first sound of the call until you leave it, quiet moments included (everyone listening, or working together in silence). The waiting room before a call doesn't count, even though it has the same address. Leaving is noticed when the call stops using your microphone and camera, or the tab goes to another page or closes. |
 | **"Always" apps** | Apps you choose (a desktop pet, a timer...) count whenever they're open and you're at the computer. See [Settings](#settings-appsconf). |
 | **Terminal commands** *(Linux)* | How long each command in bash, zsh or fish takes, grouped by command, with exit codes when they fail. |
 
@@ -47,6 +48,12 @@ Data is kept for **this month and last month**; anything older is deleted automa
 | **Linux: Sway, Hyprland, niri** | Everything. |
 | **Linux: Xfce, Cinnamon, MATE, LXQt, Budgie, i3, Openbox...** (X11) | Everything. |
 | Other Wayland compositors | Sound, websites and commands are counted; the focused app isn't (there's no standard way to see it). |
+| **Linux without a desktop** (a server, e.g. Debian with no desktop installed) | Terminal commands only: there are no windows or sound to count. The installer notices and skips everything desktop-only. To see the dashboard from your own computer: `ssh -L 7777:127.0.0.1:7777 you@server`, then open http://127.0.0.1:7777 there. |
+| **WSL** (Linux inside Windows) | Only what happens inside WSL: its terminal commands (and Linux apps with windows). For your Windows apps, use the Windows version; the installer says so first. |
+| macOS, Android, ChromeOS, BSD | Not supported. The installer stops with a short explanation (on ChromeOS, its Linux part works like any Linux without a desktop). |
+
+Windows 7 and 8 aren't supported (the Windows app needs Windows 10 or newer). On Linux, Petaltime needs Python 3.9 or
+newer (Debian 11, Ubuntu 22.04, Fedora 34 and newer have it); the installer says so if the system's is too old.
 
 How well tested: KDE Plasma 6 (Wayland) is used every day. Windows, X11 (Openbox) and Sway are tested automatically
 on every change, and the installer is tested on Debian, Ubuntu, Fedora, Arch and openSUSE. GNOME, Plasma 5, Hyprland
@@ -164,6 +171,11 @@ Downloads folder, or download it from the [Releases page](https://github.com/fug
   (installed with a package: `/usr/lib/petaltime/dist/chromium`). In the file picker, press **Ctrl+H** to show hidden
   folders like `.local`, or **Ctrl+L** and paste the path.
 
+Petaltime updates the files in that folder, but Chrome-type browsers only read them again when you click the
+**reload** arrow on the extension in `chrome://extensions` (or restart the browser). Do that once after updating to
+3.7.0, so Google Meet calls are counted through their quiet moments; Meet tabs that were already open count that way
+after you reload them.
+
 ## Using it
 
 ### The dashboard (Linux and Windows)
@@ -171,6 +183,10 @@ Downloads folder, or download it from the [Releases page](https://github.com/fug
 Open **http://127.0.0.1:7777** in any browser. Tabs: **Today, Yesterday, This week, Last week, This month, Last month**
 (the tab bar stays at the top while you scroll; the round button next to it changes the [colours](#colours), and the **Petaltime** button on the left opens Petaltime on GitHub).
 It shows your total, a chart by hour or day, apps, websites with sound, and (on Linux) your top terminal commands.
+The **⚙** button on the Apps box chooses [which apps count](#choosing-which-apps-count).
+Commands can be sorted by **Duration**, **Date** or **Times run**; the button next to those turns the order round
+(shortest, oldest or fewest first). When several days are shown, each day's commands get a box, and the boxes are
+packed into columns so a long day doesn't leave empty space next to it.
 The **Reset** button at the bottom deletes the tracked time for today, this week or this month.
 
 ### The terminal (Linux)
@@ -207,6 +223,22 @@ The choice is shared: change it on the dashboard and the terminal follows within
 Ready-made colours: pink, red, orange, yellow, green, teal, cyan, blue, purple, lavender, gray.
 They're saved in `theme.json` next to `apps.conf`. In terminals that show only 256 colours, the nearest one is used.
 
+## Choosing which apps count
+
+Don't want an app counted (a game launcher left open, a chat you only keep in the background)? Or want one back?
+
+| Where | How |
+|---|---|
+| Dashboard | Click **⚙** on the **Apps** box. Choose **Stop counting an app** or **Count an app again**, type its name (suggestions appear as you type) and press Enter. The lists below show what you left out, with a button to count each one again. |
+| Live view (Linux) | Press **a**. Pick with ↑/↓ and Enter (or click); Tab completes the name you're typing, Esc cancels. |
+| Command (Linux) | `petaltime apps` lists them; `petaltime apps hide Discord`, `petaltime apps count Discord`. |
+
+Petaltime checks the name first: it has to be an app installed on this computer, one already in your history, or a
+website. A typo gets a "did you mean" suggestion instead of a change. An app that's left out doesn't count at all,
+**its earlier time included** (count it again and that time comes back). Websites work the same (`youtube.com`).
+Parts of the system (panels, launchers, the sound system...) are never counted as apps anyway; "count an app again"
+on one of them lists it as an app after all. Everything is saved in the `[hidden]` section of `apps.conf`, below.
+
 ## Settings (`apps.conf`)
 
 | System | File |
@@ -218,8 +250,9 @@ Open it in any text editor. Changes apply within a few seconds; no restart neede
 
 ```ini
 [hidden]
-# Never count these at all, even when focused or playing sound. * matches anything.
+# Never count these at all, even when focused or playing sound: ids, or names as reports show them. * matches anything.
 discord
+Zen Browser
 spotify.exe
 my-game-launcher*
 # "-name" lists one of the built-in system parts as an app after all.
@@ -256,6 +289,10 @@ Windows: open http://127.0.0.1:7777/api/status and look at `open_windows` (e.g. 
   (If you add the Firefox extension, your browser also checks for new versions of it, as it does for every extension.)
 - It records **which app** and **which website** (just the name, like `youtube.com`, never the full address or page title),
   and **when**. On Linux it also records the terminal commands you run (not their output).
+- **Google Meet:** the extension sees only whether a Meet tab's address has a meeting code and whether the call is still
+  going (in Firefox: whether the tab uses the microphone or camera; in Chrome-type browsers a small script on
+  meet.google.com checks whether the call's live sound and video are still playing). Nothing about the call itself
+  (who's in it, what's said or shown) is read, and only "meet.google.com" is reported.
 - **Looking for its own extension:** to tell you when it's missing, Petaltime checks your browsers' profile folders for its
   own browser extension, and nothing else. Nothing from there is saved or sent.
 - **Your data:** Linux `~/.local/share/petaltime/petaltime.db`, Windows `%LOCALAPPDATA%\petaltime\petaltime.db`.

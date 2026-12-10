@@ -4,6 +4,7 @@
   petaltime                  live full-screen view (clickable tabs, updates every second)
   petaltime today            print a report (also: yesterday, week, last-week, month, last-month)
   petaltime status           what is being tracked right now, and how
+  petaltime apps             which apps don't count (petaltime apps hide NAME / count NAME)
   petaltime color [C1 [C2]]  show or change the colours (terminal and dashboard)
   petaltime dashboard        open the web dashboard (http://127.0.0.1:7777)
   petaltime reset RANGE      delete tracked time for today, week or month
@@ -16,6 +17,7 @@
 
 Data is kept for this month and last month; anything older is deleted automatically."""
 import datetime as dt
+import getpass
 import json
 import os
 import shutil
@@ -29,7 +31,8 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import store  # noqa: E402
 import webext  # noqa: E402
 
-API = "http://127.0.0.1:7777"
+PORT = 7777
+API = f"http://127.0.0.1:{PORT}"
 ALIASES = {"lastweek": "last-week", "last_week": "last-week", "lastmonth": "last-month", "last_month": "last-month"}
 TIME_W = 10          # width of the "Time spent" column
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -61,16 +64,29 @@ def ansi_styles(theme=None):
 _db = None
 
 
-def fetch(rng, sort="time"):
+def fetch(rng, sort="time", order="desc"):
     """Live numbers from the daemon (includes the last unsaved minute); saved data if it's down."""
     global _db
     try:
-        with urllib.request.urlopen(f"{API}/api/summary?range={rng}&sort={sort}", timeout=2) as r:
+        with urllib.request.urlopen(f"{API}/api/summary?range={rng}&sort={sort}&order={order}", timeout=2) as r:
             return json.load(r), True
     except Exception:
         if _db is None:   # (the live view asks every second: keep one connection)
             _db = store.connect()
-        return store.summarize(_db, rng, sort=sort), False
+        return store.summarize(_db, rng, sort=sort, order=order, hidden=local_rules().is_hidden), False
+
+
+_rules = None
+
+
+def local_rules():
+    """apps.conf, read here when the tracker isn't running (it's reread when it changes)."""
+    global _rules
+    import core
+    if _rules is None:
+        _rules = core.AppRules(store.CONFIG_PATH)
+    _rules.refresh()
+    return _rules
 
 
 # ---------------------------------------------------------------- text helpers
@@ -214,9 +230,10 @@ def stat_lines(stats, cells):
 
 
 def days_grid(top, lay, picks, first_line):
-    """Latest commands, one block per day with the date centred above it. As many days next to each
-    other as fit the window; in a narrow one they're stacked, two empty lines apart. A single day
-    has its date on the left, right above its commands. Fills `picks` (see report)."""
+    """Commands by date, one block per day with the date centred above it. As many columns as fit the
+    window; each day goes into the column that's shortest so far, so a long day doesn't leave big
+    gaps next to it (and in a narrow window they're simply stacked), two empty lines apart. A single
+    day has its date on the left, right above its commands. Fills `picks` (see report)."""
     days = {}
     for x in top:
         days.setdefault(dt.date.fromtimestamp(x["last"]), []).append(x)
@@ -224,25 +241,28 @@ def days_grid(top, lay, picks, first_line):
     usable, gap = lay.cols - 4, len(DAY_GAP)      # (2 cells free on both sides)
     n = max(1, min(len(days), (usable + gap) // (DAY_W + gap)))
     cells = (usable - gap * (n - 1)) // n
-    lines = []
-    for i in range(0, len(days), n):
-        if len(days) == 1:
-            blocks = [[[(clip(f"{days[0][0]:%a %d %b}", cells), "bold")]] + day_lines(days[0][1], cells)]
-        else:
-            blocks = [[[(f"{day:%a %d %b}".center(cells), "bold")], [(" " * cells, None)]] + day_lines(items, cells)
-                      for day, items in days[i: i + n]]
-        lines += [[], []] if i else [[]]
-        for j, (_, items) in enumerate(days[i: i + n]):
-            top_line = first_line + len(lines) + len(blocks[j]) - len(items)
-            picks += [{"line": top_line + k, "x": 2 + j * (cells + gap), "width": cells, "cmd": x["cmd"]}
-                      for k, x in enumerate(items)]
-        for row in range(max(map(len, blocks))):
-            line = [("  ", None)]
-            for j, block in enumerate(blocks):
-                if j:
-                    line.append((DAY_GAP, "dim"))
-                line += block[row] if row < len(block) else [(" " * cells, None)]
-            lines.append(line)
+    if len(days) == 1:
+        block = [[(clip(f"{days[0][0]:%a %d %b}", cells), "bold")]] + day_lines(days[0][1], cells)
+        picks += [{"line": first_line + 2 + k, "x": 2, "width": cells, "cmd": x["cmd"]} for k, x in enumerate(days[0][1])]
+        return [[]] + [[("  ", None)] + row for row in block]
+    columns = [[] for _ in range(n)]              # rows of each column
+    for day, items in days:
+        j = min(range(n), key=lambda c: len(columns[c]))   # (the shortest; the leftmost of equals)
+        col = columns[j]
+        if col:
+            col += [[(" " * cells, None)]] * 2
+        head = len(col) + 2
+        picks += [{"line": first_line + 1 + head + k, "x": 2 + j * (cells + gap), "width": cells, "cmd": x["cmd"]}
+                  for k, x in enumerate(items)]
+        col += [[(f"{day:%a %d %b}".center(cells), "bold")], [(" " * cells, None)]] + day_lines(items, cells)
+    lines = [[]]
+    for row in range(max(map(len, columns))):
+        line = [("  ", None)]
+        for j, col in enumerate(columns):
+            if j:
+                line.append((DAY_GAP, "dim"))
+            line += col[row] if row < len(col) else [(" " * cells, None)]
+        lines.append(line)
     return lines
 
 
@@ -301,21 +321,30 @@ def report(d, live=True, cols=None, sort_button=False, picks=None):
             lines.append(header)
         if daily:
             lines += ranked("By day", [{"name": b["label"], "seconds": b["seconds"]} for b in days_so_far], lay)
-    lines += ranked("Apps", d["apps"], lay)
+    apps = ranked("Apps", d["apps"], lay)
+    if not d["apps"] and d.get("desktop") is False:   # (a server: no apps, no windows)
+        apps[2:] = [[("  no desktop on this computer, so only terminal commands are counted", "dim")]]
+    lines += apps
     sites = ranked("Websites with sound", d["sites"], lay)
     if d.get("extension", "ok") != "ok":
         sites[2:] = extension_notice(d["extension"], lay, sort_button) + (sites[2:] if d["sites"] else [])
     lines += sites
 
     lines += [[], [("Top commands", "head")]]
-    sort = c.get("sort", "time")
+    sort = c.get("sort", "time") if c.get("sort") in store.COMMAND_SORTS else "time"
+    order = c.get("order", "desc")
     if sort_button:
-        lines.append([("  sort (s): ", "sort")] + [
-            (f" {label} ", "sort_on" if key == sort else "sort") for key, (label, _) in store.COMMAND_SORTS.items()])
+        line = [("  sort (s): ", "sort")] + [
+            (f" {v[0]} ", "sort_on" if key == sort else "sort") for key, v in store.COMMAND_SORTS.items()]
+        more = [(" ", None), (f" {'↑' if order == 'asc' else '↓'} {store.order_label(sort, order)} (o) ", "order")]
         if c["top"]:
-            lines[-1] += [(" ", None), (" copy (y) ", "copy")]
-    elif sort != "time":
-        lines[-1].append((f"  {store.COMMAND_SORTS[sort][0]} first", "dim"))
+            more += [(" ", None), (" copy (y) ", "copy")]
+        if width("".join(t for t, _ in line + more)) < lay.cols:
+            lines.append(line + more)
+        else:                    # (narrow window: the order and copy buttons go on a line of their own)
+            lines += [line, [("          ", None)] + more]
+    elif sort != "time" or order != "desc":
+        lines[-1].append((f"  by {store.COMMAND_SORTS[sort][0].lower()}, {store.order_label(sort, order)}", "dim"))
     if not c["top"]:
         lines.append([("  nothing yet", "dim")])
     if sort == "recent" and daily and c["top"]:
@@ -414,6 +443,76 @@ def status():
     print(f"  database             {st.get('database')}")
 
 
+# ---------------------------------------------------------------- which apps count
+def app_rules():
+    """{"hidden", "shown", "known"}: from the tracker, or worked out here when it isn't running."""
+    try:
+        with urllib.request.urlopen(f"{API}/api/apps", timeout=3) as r:
+            return json.load(r)
+    except Exception:
+        import core
+        hidden, shown = core.app_rule_lines(store.CONFIG_PATH)
+        return {"hidden": hidden, "shown": shown, "known": sorted(set(local_known().values()), key=str.lower)}
+
+
+def change_apps(action, text):
+    """action "hide" or "count". {"ok", "message", "suggestions", ...}"""
+    body = json.dumps({"action": action, "app": text}).encode()
+    req = urllib.request.Request(f"{API}/api/apps", data=body, method="POST",
+                                 headers={"X-Screentime": "1", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            return json.load(e)
+        except ValueError:
+            return {"ok": False, "message": f"the tracker said no ({e.code})", "suggestions": []}
+    except OSError:   # the tracker isn't running: change the file here
+        import core
+        return core.change_app_rules(local_rules(), action, text, local_known())
+
+
+def local_known():
+    """Apps Petaltime knows, without the tracker: installed ones and the ones in the history."""
+    known = {}
+    try:
+        import petaltimed
+        known = {str(k).lower(): str(v) for k, v in petaltimed.Names().everything().items()}
+    except (ImportError, SystemExit, OSError):
+        pass
+    try:
+        db = store.connect()
+        for (name,) in db.execute("SELECT DISTINCT name FROM intervals WHERE kind != 'system'"):
+            known[name.lower()] = name
+    except Exception:
+        pass
+    return known
+
+
+def apps(args):
+    """petaltime apps [hide|count NAME...]"""
+    if args and args[0].lower() in ("hide", "exclude", "remove", "count", "include", "add"):
+        action = "hide" if args[0].lower() in ("hide", "exclude", "remove") else "count"
+        if len(args) < 2:
+            sys.exit(f"petaltime: which app? For example: petaltime apps {args[0].lower()} Discord")
+        result = change_apps(action, " ".join(args[1:]))
+        print(result["message"])
+        if result.get("suggestions"):
+            print("Did you mean: " + ", ".join(result["suggestions"]) + "?")
+        sys.exit(0 if result["ok"] else 1)
+    if args:
+        sys.exit(f"petaltime: unknown option '{args[0]}' (use: petaltime apps hide NAME, or petaltime apps count NAME)")
+    data = app_rules()
+    print("Not counted (you left them out):  " + (", ".join(data["hidden"]) or "none"))
+    if data["shown"]:
+        print("Parts of the system you count:     " + ", ".join(data["shown"]))
+    print("Parts of the system (panels, launchers, the sound system...) are never counted as apps.")
+    print("  petaltime apps hide NAME     stop counting an app (its time so far is left out too)")
+    print("  petaltime apps count NAME    count it again")
+    print("  In the live view, press a.")
+
+
 def get_theme():
     try:
         with urllib.request.urlopen(f"{API}/api/theme", timeout=2) as r:
@@ -431,7 +530,11 @@ def set_theme(primary, secondary=None):
         with urllib.request.urlopen(req, timeout=3) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
-        raise ValueError(json.load(e).get("error", "invalid colour"))
+        try:
+            why = json.load(e).get("error")
+        except (ValueError, AttributeError):
+            why = None
+        raise ValueError(why or "the tracker didn't take that colour") from None
     except OSError:
         return store.save_theme(primary, secondary)
 
@@ -446,6 +549,10 @@ def color(args):
     """petaltime color [COLOUR [COLOUR2] | reset]"""
     if args and args[0].lower() in ("reset", "default"):
         args = ["pink"]
+    if len(args) > 2:
+        sys.exit("petaltime: at most two colours: the main one and the accent (for example: petaltime color pink purple)")
+    if any(not a.strip() for a in args):
+        sys.exit("petaltime: type a colour: a name (see `petaltime color`) or a hex code like #87afff.")
     if args:
         try:
             theme = set_theme(args[0], args[1] if len(args) > 1 else None)
@@ -584,6 +691,8 @@ def update(args):
     """git pull + ./install.sh. --auto: started from the notification (no terminal)."""
     import core
     auto = "--auto" in args
+    if any(a != "--auto" for a in args):
+        sys.exit(f"petaltime: unknown option '{next(a for a in args if a != '--auto')}' (just run: petaltime update)")
     out = None
     if auto:
         os.makedirs(store.DATA_DIR, exist_ok=True)
@@ -667,9 +776,21 @@ def needs_setup():
         return True
 
 
+def dashboard():
+    """Opens the dashboard in the browser, or says where it is when there's no browser to open."""
+    if (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")) and shutil.which("xdg-open"):
+        os.execvp("xdg-open", ["xdg-open", API])
+    print(f"The dashboard is at {API}")
+    if os.environ.get("SSH_CONNECTION"):
+        host = os.environ["SSH_CONNECTION"].split()[2]
+        print(f"From your own computer: ssh -L {PORT}:127.0.0.1:{PORT} {getpass.getuser()}@{host}   then open {API} there")
+
+
 def updates_setting(args):
     import core
-    if args and args[0].lower() in ("on", "off"):
+    if args and args[0].lower() not in ("on", "off"):
+        sys.exit(f"petaltime: use 'petaltime updates on' or 'petaltime updates off' (not '{args[0]}')")
+    if args:
         store.save_setting("check_updates", args[0].lower() == "on")
     on = core.updates_enabled()
     print(f"Checking for new versions is {'on' if on else 'off'}.")
@@ -685,6 +806,8 @@ def main():
         if sys.stdout.isatty() and sys.stdin.isatty():
             import petaltime_live
             return petaltime_live.main()
+        if len(sys.argv) > 1:
+            sys.exit("petaltime: the live view needs a terminal (try: petaltime today)")
     arg = (sys.argv[1] if len(sys.argv) > 1 else "today").lower()
     arg = ALIASES.get(arg, arg)
     if arg in ("-h", "--help", "help"):
@@ -702,6 +825,8 @@ def main():
         setup(["--yes"], first=True)
     if arg == "status":
         return status()
+    if arg in ("apps", "app"):
+        return apps(sys.argv[2:])
     if arg in ("color", "colour", "colors", "colours", "theme"):
         return color(sys.argv[2:])
     if arg == "reset":
@@ -711,10 +836,10 @@ def main():
     if arg in ("updates", "update-check"):
         return updates_setting(sys.argv[2:])
     if arg in ("dashboard", "web", "open"):
-        os.execvp("xdg-open", ["xdg-open", API])
+        return dashboard()
     if arg not in store.RANGES:
         sys.exit(f"petaltime: unknown option '{arg}' (try: petaltime --help)")
-    d, live = fetch(arg, store.command_sort())
+    d, live = fetch(arg, store.command_sort(), store.command_order())
     print_report(report(d, live), d.get("theme"))
 
 

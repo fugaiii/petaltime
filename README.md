@@ -47,10 +47,11 @@ Even running day and night, that's around 0.01% of what a typical 1 TB SSD is bu
 
 - **The app you're using**, until you've been away for 5 minutes or lock the screen.
 - **Apps playing sound**, even in the background: music, videos, games, calls.
-- **Websites playing sound**, by name (youtube.com), with the [browser extension](#add-the-browser-extension).
+- **Websites playing sound**, by name (youtube.com), with the [browser extension](#add-the-browser-extension). Google Meet calls count until you leave, quiet moments too.
 - **Terminal commands** (Linux: bash, zsh, fish). Start one with a space to keep it out.
 
-It keeps this month and last month, and deletes anything older. [The exact rules](docs/guide.md#what-it-counts)
+You choose which apps count (the ⚙ on the dashboard's Apps box, or **a** in the terminal). It keeps this month and last
+month, and deletes anything older. [The exact rules](docs/guide.md#what-it-counts)
 
 ## Install
 

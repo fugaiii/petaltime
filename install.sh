@@ -38,10 +38,37 @@ step() { echo; echo "${P}==>${N} ${B}$*${N}"; }
 ok()   { echo "  ${G}✓${N} $*"; }
 warn() { echo "  ${Y}!${N} $*"; }
 die()  { echo "  ${R}✗${N} $*" >&2; exit 1; }
-ask()  { [[ $YES == 1 ]] && return 0; local r; read -r -p "  $1 [Y/n] " r </dev/tty || return 1; [[ -z $r || $r == [yY]* ]]; }
+ask()  {   # (no terminal to ask on: that's a no)
+    [[ $YES == 1 ]] && return 0; local r; ( : </dev/tty ) 2>/dev/null || return 1
+    read -r -p "  $1 [Y/n] " r </dev/tty || return 1; [[ -z $r || $r == [yY]* ]]
+}
 
-[[ $(uname -s) == Linux ]] || die "This installer is for Linux. On Windows, download petaltime.exe from the Releases page."
-[[ $EUID == 0 && $DEPS_ONLY == 0 ]] && die "Run this as your normal user, not root (it will ask for sudo when needed)."
+# ------------------------------------------------------------------ can Petaltime run here?
+# (Plain bash 3 until the system is known: macOS still ships it.)
+RELEASES="https://github.com/fugaiii/petaltime/releases"
+case "$(uname -s)" in
+    Linux) ;;
+    Darwin) die "Petaltime runs on Linux and Windows, not on macOS (there's no Mac version yet). macOS has its own Screen Time in System Settings." ;;
+    MINGW*|MSYS*|CYGWIN*) die "This is the Linux installer, and this is Windows ($(uname -s)). For Windows, download petaltime.exe from $RELEASES" ;;
+    *) die "Petaltime runs on Linux and Windows, and this is $(uname -s), so it can't run here." ;;
+esac
+if [[ -n ${TERMUX_VERSION:-} || ${PREFIX:-} == *com.termux* ]]; then
+    die "Petaltime can't run on Android: Android doesn't let apps see which app is open. Android has its own screen time: Settings → Digital Wellbeing."
+fi
+IS_WSL=0
+if [[ -n ${WSL_DISTRO_NAME:-} ]] || grep -qsi microsoft /proc/sys/kernel/osrelease; then IS_WSL=1; fi
+
+# A computer without a desktop (a server): there are no windows or sound to count, only terminal commands.
+HAS_DESKTOP=1
+if [[ -z ${DISPLAY:-} && -z ${WAYLAND_DISPLAY:-} ]] && ! ls /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop \
+        /usr/local/share/xsessions/*.desktop /usr/local/share/wayland-sessions/*.desktop >/dev/null 2>&1; then
+    HAS_DESKTOP=0
+fi
+[[ $DEPS_ONLY == 1 ]] && HAS_DESKTOP=1   # (CI / containers: install everything)
+
+if [[ $EUID == 0 && $DEPS_ONLY == 0 && $HAS_DESKTOP == 1 ]]; then
+    die "Run this as your normal user, not root (it will ask for sudo when needed). Petaltime counts the time of the person who installs it."
+fi
 if [[ -n $PACKAGED ]]; then
     [[ $DEPS_ONLY == 1 ]] && die "Petaltime was installed as a package, so its package manager already installed what it needs."
     SKIP_DEPS=1
@@ -53,13 +80,30 @@ if command -v flock >/dev/null; then
 fi
 
 # ------------------------------------------------------------------ what are we running on?
+if [[ $IS_WSL == 1 && $DEPS_ONLY == 0 ]]; then
+    step "This is Linux inside Windows (WSL)"
+    echo "  From here, Petaltime can't see your Windows apps. For those, use petaltime.exe on Windows:"
+    echo "  $RELEASES"
+    echo "  Installed here, it counts the commands you run in this Linux terminal (and Linux apps with windows)."
+    ask "Install it here anyway?" || { echo "  Nothing was installed."; exit 0; }
+fi
+if [[ -e /dev/.cros_milestone && $DEPS_ONLY == 0 ]]; then
+    warn "ChromeOS: Petaltime only sees the Linux apps and terminal here, not Chrome or Android apps."
+fi
+if [[ $HAS_DESKTOP == 0 ]]; then
+    step "No desktop on this computer (a server?)"
+    echo "  Petaltime will count the commands you run in the terminal; there are no windows or sound to count here."
+    echo "  The dashboard can be opened from your own computer through SSH (see the end)."
+    [[ $EUID == 0 ]] && warn "You're root: Petaltime will count root's commands. Run it as another user to count theirs."
+fi
+
 DESKTOP="${XDG_CURRENT_DESKTOP:-${XDG_SESSION_DESKTOP:-}}"
 SESSION="${XDG_SESSION_TYPE:-}"
 [[ -z $SESSION && -n ${WAYLAND_DISPLAY:-} ]] && SESSION=wayland
 [[ -z $SESSION && -n ${DISPLAY:-} ]] && SESSION=x11
 IS_GNOME=0; [[ ${DESKTOP,,} == *gnome* || ${DESKTOP,,} == *unity* ]] && IS_GNOME=1
 # The Wayland idle helper is needed on Wayland, except on GNOME (which has its own idle monitor).
-NEED_IDLE_HELPER=0; [[ $SESSION != x11 && $IS_GNOME == 0 ]] && NEED_IDLE_HELPER=1
+NEED_IDLE_HELPER=0; [[ $SESSION != x11 && $IS_GNOME == 0 && $HAS_DESKTOP == 1 ]] && NEED_IDLE_HELPER=1
 [[ $DEPS_ONLY == 1 ]] && NEED_IDLE_HELPER=1   # (CI / containers: install everything)
 
 PM=""
@@ -96,7 +140,7 @@ if [[ $SKIP_DEPS == 0 ]]; then
     if pgrep -x pipewire >/dev/null 2>&1 || [[ $DEPS_ONLY == 1 ]]; then
         need "pw-dump (PipeWire tools)" 'command -v pw-dump' pw-dump
     fi
-    need "parec (sound level check)"   'command -v parec' parec
+    [[ $HAS_DESKTOP == 1 ]] && need "parec (sound level check)"   'command -v parec' parec
     if [[ $NEED_IDLE_HELPER == 1 ]]; then
         need "C compiler"              'command -v cc || command -v gcc' cc
         need "make"                    'command -v make' make
@@ -110,8 +154,19 @@ if [[ $SKIP_DEPS == 0 ]]; then
     [[ $DEPS_ONLY == 1 ]] && need "zip (make packs the extensions with it)" 'command -v zip' zip
 
     if (( ${#missing[@]} )); then
+        if [[ -e /run/ostree-booted ]] && command -v rpm-ostree >/dev/null; then
+            # Fedora Silverblue / Kinoite, Bazzite...: packages are layered onto the system image.
+            PM=dnf; pkgs=(); for m in "${missing[@]}"; do pkgs+=("$(pkg_for "$m")"); done
+            echo
+            echo "  This system's programs are part of its image. Add the missing ones with:"
+            echo "    ${B}rpm-ostree install $(printf '%s\n' "${pkgs[@]}" | sort -u | tr '\n' ' ')${N}"
+            die "then restart the computer and run ./install.sh again."
+        fi
+        if [[ -f /etc/NIXOS ]]; then
+            die "On NixOS, add the missing items above to your configuration (python3 with the dbus-python and pygobject3 modules, plus pipewire and pulseaudio's tools), then run ./install.sh --skip-deps."
+        fi
         if [[ -z $PM ]]; then
-            die "Couldn't find a package manager I know (apt, dnf, zypper, pacman, xbps, apk). Install the missing items above yourself, then run ./install.sh again."
+            die "Couldn't find a package manager I know (apt, dnf, zypper, pacman, xbps, apk). Install the missing items above yourself, then run ./install.sh again (or ./install.sh --skip-deps)."
         fi
         pkgs=(); for m in "${missing[@]}"; do pkgs+=("$(pkg_for "$m")"); done
         mapfile -t pkgs < <(printf '%s\n' "${pkgs[@]}" | sort -u)
@@ -136,6 +191,10 @@ if [[ $SKIP_DEPS == 0 ]]; then
     fi
 fi
 [[ $DEPS_ONLY == 1 ]] && { ok "dependencies installed"; exit 0; }
+# (The package for "python3" can be too old on an old system, even when it's installed.)
+if ! python3 -c 'import sys; assert sys.version_info >= (3, 9)' >/dev/null 2>&1; then
+    die "Petaltime needs Python 3.9 or newer, and this system has $(python3 -V 2>&1 || echo "no python3"). Update the system (for example to Debian 11, Ubuntu 22.04 or Fedora 34 or newer), then run ./install.sh again."
+fi
 
 # ------------------------------------------------------------------ 2. build
 cd "$DIR"
@@ -245,7 +304,7 @@ else
 fi
 
 # ------------------------------------------------------------------ 4. GNOME extension
-if [[ $IS_GNOME == 1 ]] || command -v gnome-shell >/dev/null; then
+if [[ $HAS_DESKTOP == 1 ]] && { [[ $IS_GNOME == 1 ]] || command -v gnome-shell >/dev/null; }; then
     step "GNOME Shell extension (lets petaltime see the focused window)"
     UUID="screentime@fugaiii.github.io"
     EXT="$XDATA/gnome-shell/extensions/$UUID"
@@ -338,7 +397,9 @@ fi
 # ------------------------------------------------------------------ 7. browser extension
 # Only the one for their browser. A choice is remembered, so updates don't ask again.
 browser() { "$PY" "$DIR/src/petaltime_cli.py" browser "$@"; }
-if [[ -n $BROWSER ]]; then
+if [[ $HAS_DESKTOP == 0 ]]; then
+    :   # (no browser on a server)
+elif [[ -n $BROWSER ]]; then
     step "Browser extension"
     browser "$BROWSER"
 elif grep -qs '"browser"' "$CONF_DIR/settings.json"; then
@@ -359,6 +420,15 @@ fi
 echo "$VERSION" > "$CONF_DIR/.setup-version"   # (a package install sets itself up again when this changes)
 
 step "Done!"
+if [[ $HAS_DESKTOP == 0 ]]; then
+    cat <<EOF
+  ${B}petaltime${N}             live view in the terminal
+  ${B}petaltime status${N}      check what's being tracked
+  The web dashboard, from your own computer:
+    ${B}ssh -L 7777:127.0.0.1:7777 $(id -un)@$(hostname)${N}   then open http://127.0.0.1:7777 there
+EOF
+    exit 0
+fi
 cat <<EOF
   ${B}petaltime${N}             live view in the terminal
   ${B}petaltime status${N}      check what's being tracked

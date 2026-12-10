@@ -23,6 +23,8 @@ jobs:
       - name: JavaScript syntax
         run: |
           node --check extension/background.js
+          node --check extension/meet.js
+          node tests/extension_test.mjs
           node --check linux/kwin-script.js
           node --check linux/gnome-extension-legacy/extension.js
           node --check --input-type=module < linux/gnome-extension/extension.js

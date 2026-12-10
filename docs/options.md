@@ -13,7 +13,10 @@ Everything you can type, press or set, in one place. Explanations are in the [gu
 | `petaltime color MAIN` | Set the main colour; the accent becomes a darker shade of it |
 | `petaltime color MAIN ACCENT` | Set both colours |
 | `petaltime color reset` | Back to pink (`default` works too) |
-| `petaltime dashboard` | Open the web dashboard |
+| `petaltime apps` | Which apps you left out (see [choosing which apps count](guide.md#choosing-which-apps-count)) |
+| `petaltime apps hide NAME` | Stop counting an app or website, its earlier time too (`exclude` works too) |
+| `petaltime apps count NAME` | Count it again (`include` works too) |
+| `petaltime dashboard` | Open the web dashboard (without a desktop, e.g. over SSH, it says how to reach it) |
 | `petaltime reset today` · `week` · `month` | Delete tracked time and commands for that period (asks first) |
 | `petaltime browser` | Choose your browser and get the extension for it. Or say it right away: `petaltime browser firefox` · `chromium` · `both` · `none` |
 | `petaltime update` | Update to the newest version (keeps your data and settings). Installed with a package, it shows the command for your package manager instead, and copies it to the clipboard |
@@ -23,8 +26,8 @@ Everything you can type, press or set, in one place. Explanations are in the [gu
 | `petaltime --version` | Show the version |
 | `petaltime --help` | Show the command list |
 
-Colours can be a name (`pink` `red` `orange` `yellow` `green` `teal` `cyan` `blue` `purple` `lavender` `gray`)
-or a hex code: `#87afff`, `87afff` or the short `#8af`.
+Colours can be a name (`pink` `red` `orange` `yellow` `green` `teal` `cyan` `blue` `purple` `lavender` `gray`;
+also `grey`, `petal`, `rose`, `violet`, `aqua` and `mint`) or a hex code: `#87afff`, `87afff` or the short `#8af`.
 
 ## Live view keys
 
@@ -34,12 +37,14 @@ or a hex code: `#87afff`, `87afff` or the short `#8af`.
 | **→** **Tab** **l** / **←** **Shift+Tab** **h** | Next / previous tab |
 | **↓** **j** / **↑** **k**, mouse wheel | Scroll |
 | **PgDn** / **PgUp** | Scroll a page |
-| **s**, or click the sort line under "Top commands" | Sort the commands: longest, latest or most run. "Latest" shows each day as its own block (side by side when the window is wide enough) and counts each day separately. Remembered, and used by `petaltime today` and the other reports too |
+| **s**, or click the sort line under "Top commands" | Sort the commands by **Duration** (total time), **Date** (when it last ran) or **Times run**. "Date" shows each day as its own block, packed into as many columns as fit, and counts each day separately. Remembered, and used by `petaltime today` and the other reports too |
+| **o**, or click the **↓/↑** button after the sort line | Turn the order round: shortest, oldest or fewest first (and back). Remembered too |
 | **y**, or click **copy (y)** under "Top commands" | Copy a command: **↑/↓** choose one, **←/→** switch between columns, **Enter** or a click copies it, **Esc** cancels. The numbers pause meanwhile. (Outside KDE this needs `wl-clipboard`, `xclip` or `xsel`) |
 | **c** | Open the colour picker |
+| **a** | Choose which apps count: stop counting one, or count it again. **↑/↓** and **Enter** (or a click) choose; while typing a name, **Tab** completes it (again: the next match), **Ctrl+U** clears, **Esc** cancels |
 | **e**, or click the button under "Websites with sound" | Get the browser extension: **←/→** and **Enter** (or a click) choose your browser, then it shows the steps. **y** copies the path, **←** goes back, **Esc** closes |
 | **u** | Copy the update command, when there's a new version (then quit, paste it and press Enter) |
-| **?** | Show the key help |
+| **?** | Show the key help at the bottom again (it shows for 30 seconds after starting; every key works whether it's showing or not) |
 | **q** or **Esc** | Quit |
 
 **In the colour picker:** **↑/↓** (or **j/k**) to move · **Enter**, **Space** or a click to choose · **a** to switch between the main
@@ -53,7 +58,8 @@ code · **Esc**, **c** or **q** to close.
 | Address | http://127.0.0.1:7777 |
 | Open straight on a tab | add `#r=` and the tab: `#r=today`, `yesterday`, `week`, `last-week`, `month`, `last-month` (e.g. http://127.0.0.1:7777/#r=week) |
 | Colours | the round button at the top right |
-| Sort the commands (Linux) | the **Longest / Latest / Most run** switch next to "Top commands": total time, when it last ran, or how many times it ran. **Latest** shows each day as its own block (side by side when the window is wide enough) and counts each day separately. Your browser remembers it |
+| Which apps count | the **⚙** button on the **Apps** box (see [choosing which apps count](guide.md#choosing-which-apps-count)) |
+| Sort the commands (Linux) | the **Duration / Date / Times run** switch next to "Top commands": total time, when it last ran, or how many times it ran. **Date** shows each day as its own box, packed into columns, and counts each day separately. The button after it turns the order round (**↓ Longest first** ⇄ **↑ Shortest first**, and so on). Your browser remembers both |
 | Copy a command (Linux) | **Copy a command** next to "Top commands", then click one. Or choose with the **arrow keys** and press **Enter**. **Esc**, or a click anywhere else, cancels |
 | Browser extension | when no browser has it, "Websites with sound" says so: click **Get the extension**, choose your browser and follow the steps. On Windows this menu also opens by itself the first time, and from the tray icon → **Get the browser extension** |
 | Less movement | the fades and smooth scrolling are off when your system is set to reduce animations |

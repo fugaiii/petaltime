@@ -150,11 +150,18 @@ def clean_text(text):
 
 
 # Ways to sort the commands list: key -> (label, sort key). The first one is the default.
+# How commands can be ordered: (button label, sort key, what comes first going down, ... going up).
 COMMAND_SORTS = {
-    "time": ("longest", lambda g: (-g["seconds"], -g["last"])),
-    "recent": ("latest", lambda g: -g["last"]),
-    "runs": ("most run", lambda g: (-g["runs"], -g["last"])),
+    "time": ("Duration", lambda g: (g["seconds"], g["last"]), "longest first", "shortest first"),
+    "recent": ("Date", lambda g: g["last"], "newest first", "oldest first"),
+    "runs": ("Times run", lambda g: (g["runs"], g["last"]), "most first", "fewest first"),
 }
+COMMAND_ORDERS = ("desc", "asc")   # desc: biggest / newest first (the usual), asc: the other way round
+
+
+def order_label(sort, order):
+    """"longest first", "oldest first"..."""
+    return COMMAND_SORTS[sort][2 if order != "asc" else 3]
 
 
 def command_sort():
@@ -163,9 +170,19 @@ def command_sort():
     return value if isinstance(value, str) and value in COMMAND_SORTS else "time"
 
 
-def summarize(db, name, top_commands=None, extra_intervals=(), extra_commands=(), sort="time"):
+def command_order():
+    """Which way round, as last chosen in the terminal: "desc" or "asc"."""
+    value = load_settings().get("command_order")
+    return value if value in COMMAND_ORDERS else "desc"
+
+
+def summarize(db, name, top_commands=None, extra_intervals=(), extra_commands=(), sort="time", order="desc",
+              hidden=None):
     """extra_intervals / extra_commands: data the daemon holds in memory and hasn't written yet,
-    so live views stay current without writing to disk every second."""
+    so live views stay current without writing to disk every second.
+    hidden(name): apps and websites the person left out; their time doesn't count at all, earlier time too."""
+    sort = sort if sort in COMMAND_SORTS else "time"
+    order = order if order in COMMAND_ORDERS else "desc"
     start, end, now = range_bounds(name)
     s, e = start.timestamp(), min(end, now).timestamp()
     rows = db.execute(
@@ -174,7 +191,13 @@ def summarize(db, name, top_commands=None, extra_intervals=(), extra_commands=()
     ).fetchall()
 
     everything, per = [], {}
+    skip = {}
     for kind, nm, a, b in list(rows) + list(extra_intervals):
+        if hidden and kind != "system":
+            if nm not in skip:
+                skip[nm] = bool(hidden(nm))
+            if skip[nm]:
+                continue
         if b > a:
             everything.append((a, b))
         a, b = max(a, s), min(b, e)
@@ -219,7 +242,7 @@ def summarize(db, name, top_commands=None, extra_intervals=(), extra_commands=()
         if ex:
             g["failed"] += 1
             g["exit_codes"].add(ex)
-    ordered = sorted(groups.values(), key=COMMAND_SORTS[sort][1])
+    ordered = sorted(groups.values(), key=COMMAND_SORTS[sort][1], reverse=order == "desc")
     top = ordered[:top_commands]
     if sort == "recent" and top:   # never stop in the middle of a day
         last_day = dt.date.fromtimestamp(top[-1]["last"])
@@ -238,7 +261,7 @@ def summarize(db, name, top_commands=None, extra_intervals=(), extra_commands=()
         "apps": ranked("apps", MIN_APP_SECONDS),
         "sites": ranked("sites", MIN_APP_SECONDS),
         "commands": {"count": len(crows), "total": round(sum(c[1] for c in crows)), "top": top,
-                     "sort": sort},
+                     "sort": sort, "order": order},
     }
 
 
@@ -326,6 +349,7 @@ PRESETS = {
     "green": "#87d787", "teal": "#5fd7af", "cyan": "#5fd7ff", "blue": "#87afff",
     "purple": "#af87ff", "lavender": "#d7afff", "gray": "#bcbcbc",
 }
+COLOR_ALIASES = {"grey": "gray", "petal": "pink", "rose": "pink", "violet": "purple", "aqua": "cyan", "mint": "teal"}
 DEFAULT_PRIMARY = PRESETS["pink"]
 _theme_cache = (None, None)
 
@@ -335,6 +359,7 @@ def parse_color(text):
     if not text:
         return None
     t = str(text).strip().lower()
+    t = COLOR_ALIASES.get(t, t)
     if t in PRESETS:
         return PRESETS[t]
     t = t.lstrip("#")

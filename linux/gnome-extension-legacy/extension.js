@@ -54,13 +54,14 @@ class PetaltimeExtension {
             if (/zoom/i.test(w.get_wm_class() ?? '') && /meeting/i.test(w.get_title() ?? '')) zoom = true;
         }
         const f = global.display.focus_window;
-        // Not apps: the desktop (e.g. desktop icons), docks, splash screens, notifications.
-        // Reported as "desktop-shell" (see system-apps.conf).
-        const shell = f && [Meta.WindowType.DESKTOP, Meta.WindowType.DOCK, Meta.WindowType.SPLASHSCREEN,
+        // Not apps: the desktop (e.g. desktop icons), docks, splash screens, notifications, and nothing
+        // focused at all (an empty workspace, the overview). Reported as "desktop-shell" (see system-apps.conf):
+        // in the total, since you're at the computer, but not listed as an app.
+        const shell = !f || [Meta.WindowType.DESKTOP, Meta.WindowType.DOCK, Meta.WindowType.SPLASHSCREEN,
             Meta.WindowType.NOTIFICATION].includes(f.get_window_type());
         Gio.DBus.session.call(BUS, PATH, BUS, 'Window',
             new GLib.Variant('(ssbsu)', [
-                shell ? 'desktop-shell' : f?.get_wm_class() ?? '', shell || !f ? '' : appId(f), zoom, [...open].join('\n'), f?.get_pid() > 0 ? f.get_pid() : 0,
+                shell ? 'desktop-shell' : f.get_wm_class() ?? '', shell ? '' : appId(f), zoom, [...open].join('\n'), !shell && f.get_pid() > 0 ? f.get_pid() : 0,
             ]),
             null, Gio.DBusCallFlags.NO_AUTO_START, 1000, null, null);
     }

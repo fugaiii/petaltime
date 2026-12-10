@@ -11,6 +11,7 @@ import store
 import webext
 
 TABS = list(store.RANGES)           # today, yesterday, week, last-week, month, last-month
+HINT_SECS = 30                      # how long the key help stays at the bottom (? shows it again)
 WHEEL_UP = getattr(curses, "BUTTON4_PRESSED", 0)
 WHEEL_DOWN = getattr(curses, "BUTTON5_PRESSED", 0x200000)
 
@@ -22,7 +23,7 @@ class Live:
         self.scroll = 0
         self.tab_spans = []          # (x_start, x_end, index) for mouse clicks
         self.lines, self.live, self.updated = [], True, ""
-        self.hint_until = time.monotonic() + 5   # the key help shows for 5 s (press ? to see it again)
+        self.hint_until = time.monotonic() + HINT_SECS   # the key help (press ? to see it again)
         self.theme = None
         self.update = None           # {"version", ...} when there's a newer version
         self.picker = None           # colour picker: {"sel": index, "target": "main"|"accent", "rows": [...]}
@@ -30,7 +31,9 @@ class Live:
         self.ext_span = None         # (y, x_start, x_end) of its button
         self.message = ("", 0.0)
         self.sort = store.command_sort()
-        self.sort_spans = []         # (y, x_start, x_end, sort) for mouse clicks
+        self.order = store.command_order()
+        self.sort_spans = []         # (y, x_start, x_end, sort) for mouse clicks ("order": the ↓/↑ button)
+        self.apps = None             # the "which apps count" menu: {"sel", "rows", "spans", ...}
         self.copy_span = None        # (y, x_start, x_end) of the copy button
         self.picks = []              # every command on the page: {"line", "x", "width", "cmd"}
         self.pick = None             # copy mode: index of the chosen command in self.picks
@@ -61,7 +64,7 @@ class Live:
         x, self.tab_spans = 1, []
         for i, key in enumerate(TABS):
             label = f" {store.TITLES[key]} "
-            attr = curses.A_REVERSE | curses.A_BOLD if i == self.tab else curses.A_DIM
+            attr = self.styles["sort_on"] if i == self.tab else curses.A_DIM
             start = x
             x = self.put(0, x, label, attr)
             self.tab_spans.append((start, x, i))
@@ -70,17 +73,21 @@ class Live:
 
         # Report body (the title line is skipped: the selected tab already says it)
         body = self.lines[1:]
-        room = max(1, h - 3)
+        foot = self.footer(w, len(body))
+        room = self.room = max(1, h - 2 - len(foot))
         self.scroll = max(0, min(self.scroll, max(0, len(body) - room)))
         self.sort_spans, self.copy_span, self.ext_span = [], None, None
-        by_label = {f" {label} ": key for key, (label, _) in store.COMMAND_SORTS.items()}
+        by_label = {f" {v[0]} ": key for key, v in store.COMMAND_SORTS.items()}
+        menu = self.ext or self.apps
         for row, line in enumerate(body[self.scroll: self.scroll + room]):
             x = 0
             for text, style in line:
                 start = x
-                x = self.put(row + 2, x, text, curses.A_DIM if self.ext else self.styles.get(style, 0))   # (dim behind the menu)
+                x = self.put(row + 2, x, text, curses.A_DIM if menu else self.styles.get(style, 0))   # (dim behind a menu)
                 if style in ("sort", "sort_on") and text in by_label:
                     self.sort_spans.append((row + 2, start, x, by_label[text]))
+                elif style == "order":
+                    self.sort_spans.append((row + 2, start, x, "order"))
                 elif style == "copy":
                     self.copy_span = (row + 2, start, x)
                 elif style == "ext":
@@ -95,23 +102,55 @@ class Live:
             self.draw_picker()
         if self.ext:
             self.draw_ext()
+        if self.apps:
+            self.draw_apps()
 
-        # Footer
-        more = "  ↓ more" if self.scroll + room < len(body) else ""
-        state = "" if self.live else "  daemon not running — saved data"
-        hint = " click a tab or press 1–6 · ←/→ switch · ↑/↓ or wheel scroll · s sort · y copy a command · c colours · q quit" \
-            if time.monotonic() < self.hint_until else ""
-        if time.monotonic() < self.message[1]:
-            hint = " " + self.message[0]
-        elif self.pick is not None:
-            hint = " copy a command: arrow keys choose · Enter or a click copies · Esc cancels"
-        elif not hint and self.update:
-            hint = (f" ✨ Petaltime {self.update['version']} is the newest version: run `{cli.update_command()}`"
-                    " (press u to copy it)")
-        foot = f"{hint}{more}{state}"
-        self.put(h - 1, 0, foot, curses.A_DIM)
+        # Footer: the key help, a message or a tip (two lines if it needs them), and the time on the right
+        for i, line in enumerate(foot):
+            self.put(h - len(foot) + i, 0, line, curses.A_DIM)
         self.put(h - 1, max(0, w - len(self.updated) - 2), self.updated, curses.A_DIM)
         scr.refresh()
+
+    KEY_HELP = ["1–6 tabs", "←/→ switch", "↑/↓ scroll", "s sort", "o reverse", "y copy a command",
+                "a which apps count", "c colours", "? help", "q quit"]
+
+    def footer(self, w, body_lines):
+        """The bottom line(s): at most two, never under the clock."""
+        state = "" if self.live else "daemon not running — saved data"
+        if time.monotonic() < self.message[1]:
+            text = self.message[0]
+        elif self.pick is not None:
+            text = "copy a command: arrow keys choose · Enter or a click copies · Esc cancels"
+        elif time.monotonic() < self.hint_until:
+            text = " · ".join(self.KEY_HELP)
+        elif self.update:
+            text = (f"✨ Petaltime {self.update['version']} is the newest version: run `{cli.update_command()}`"
+                    " (press u to copy it)")
+        else:
+            text = ""
+        room = max(1, self.scr.getmaxyx()[0] - 3)
+        if self.scroll + room < body_lines:
+            text += "  ↓ more"
+        if state:
+            text += ("  " if text else "") + state
+        last = max(4, w - len(self.updated) - 4)          # (the clock's corner)
+        if cli.width(text) + 1 <= last:
+            return [" " + text]
+        # Too long for one line: break it at a " · " (or a space), where the two lines come out about as long
+        # as each other; if it doesn't fit even then, the end is cut off.
+        sep = " · " if " · " in text else " "
+        parts = text.split(sep)
+        fits = [(abs(cli.width(sep.join(parts[:k])) - cli.width(sep.join(parts[k:]))), k) for k in range(1, len(parts))
+                if cli.width(sep.join(parts[:k])) + 1 <= w - 1 and cli.width(sep.join(parts[k:])) + 1 <= last]
+        if fits:
+            k = min(fits)[1]
+        else:              # (the most that fits on the first line)
+            k = 0
+            while k < len(parts) and cli.width(sep.join(parts[:k + 1])) + 1 <= w - 1:
+                k += 1
+            if not k:      # (one very long word)
+                return [" " + cli.clip(text, last - 1)]
+        return [" " + sep.join(parts[:k]), " " + cli.clip(sep.join(parts[k:]), last - 1)]
 
     # --- colours
     def apply_theme(self, theme):
@@ -242,22 +281,56 @@ class Live:
                         break
 
     def ask_hex(self):
-        h, w = self.scr.getmaxyx()
-        prompt = " colour (#rrggbb or name): "
-        self.put(h - 1, 0, " " * (w - 1))
-        self.put(h - 1, 0, prompt, self.styles["head"])
-        curses.echo()
+        return (self.ask_line(" colour (#rrggbb or a name, Esc cancels): ", list(store.PRESETS), 30) or "").strip()
+
+    def ask_line(self, prompt, suggestions=(), limit=120):
+        """A one-line text box on the bottom line. Enter: the text; Esc: None. Tab completes from
+        `suggestions` (again: the next match), Backspace deletes, Ctrl+U clears."""
+        text, matches, turn = "", [], 0
         curses.curs_set(1)
         self.scr.timeout(-1)
         try:
-            raw = self.scr.getstr(h - 1, len(prompt), 20).decode(errors="ignore")
-        except curses.error:
-            raw = ""
+            while True:
+                h, w = self.scr.getmaxyx()
+                self.put(h - 1, 0, " " * (w - 1))
+                x = self.put(h - 1, 0, cli.clip(prompt, max(10, w // 2)).rstrip() + " ", self.styles["head"])
+                room, shown = max(1, w - x - 2), text
+                while cli.width(shown) > room:          # (long text: keep its end, where you type, in view)
+                    shown = shown[1:]
+                end = self.put(h - 1, x, shown)
+                try:
+                    self.scr.move(h - 1, min(end, w - 2))
+                except curses.error:
+                    pass
+                self.scr.refresh()
+                try:
+                    ch = self.scr.get_wch()
+                except curses.error:
+                    continue
+                if ch in ("\n", "\r", curses.KEY_ENTER):
+                    return text
+                if ch == "\x1b":
+                    return None
+                if ch == "\t":
+                    if not matches:
+                        matches = [n for n in suggestions if n.lower().startswith(text.strip().lower())] or \
+                                  [n for n in suggestions if text.strip().lower() in n.lower()]
+                        turn = 0
+                    if matches:
+                        text, turn = matches[turn % len(matches)], turn + 1
+                    continue
+                matches = []
+                if ch in (curses.KEY_BACKSPACE, "\x7f", "\b", "\x08"):
+                    text = text[:-1]
+                elif ch == "\x15":                         # Ctrl+U
+                    text = ""
+                elif ch == curses.KEY_RESIZE:
+                    curses.update_lines_cols()
+                elif isinstance(ch, str) and ch.isprintable() and len(text) < limit:
+                    text += ch
         finally:
-            curses.noecho()
             curses.curs_set(0)
             self.scr.timeout(250)
-        return raw.strip()
 
     def choose(self, i):
         name, hex_ = self.picker["rows"][i]
@@ -302,9 +375,89 @@ class Live:
                     p["sel"] = i
                     self.choose(i)
 
+    # --- which apps count
+    def open_apps(self):
+        data = cli.app_rules()
+        rows = [("hide", "Stop counting an app…"), ("count", "Count an app again…")]
+        if data["hidden"]:
+            rows.append(("head", "Not counted (Enter counts it again):"))
+            rows += [("again", name) for name in data["hidden"]]
+        if data["shown"]:
+            rows.append(("head", "Parts of the system you count (Enter: stop):"))
+            rows += [("system", name) for name in data["shown"]]
+        sel = self.apps["sel"] if self.apps else 0
+        self.apps = {"sel": min(sel, len(rows) - 1), "rows": rows, "data": data, "spans": []}
+        if rows[self.apps["sel"]][0] == "head":
+            self.apps["sel"] += 1
+
+    def draw_apps(self):
+        h, w = self.scr.getmaxyx()
+        a = self.apps
+        rows = a["rows"]
+        bw = min(max(44, max(cli.width(t) for _, t in rows) + 8), w - 2)
+        fit = max(1, min(len(rows), h - 6))              # (a long list scrolls inside the box)
+        first = max(0, min(a["sel"] - fit // 2, len(rows) - fit))
+        bh = fit + 4
+        top, left = max(0, (h - bh) // 2), max(0, (w - bw) // 2)
+        self.box(top, left, bh, bw, " Which apps count ", self.styles["bold"])
+        a["spans"] = []
+        for i in range(first, first + fit):
+            kind, text = rows[i]
+            y = top + 1 + i - first
+            if kind == "head":
+                self.put(y, left + 2, cli.clip(text, bw - 4), curses.A_DIM)
+                continue
+            label = f"  {text}" if kind in ("again", "system") else text
+            self.put(y, left + 2, cli.clip(" " + label, bw - 4), curses.A_REVERSE if i == a["sel"] else 0)
+            a["spans"].append((y, i))
+        self.put(top + bh - 2, left + 2, cli.clip("Enter/click choose · ↑/↓ · Esc close", bw - 4), curses.A_DIM)
+
+    def apps_choose(self, i):
+        kind, text = self.apps["rows"][i]
+        if kind == "head":
+            return
+        if kind in ("hide", "count"):
+            what = "stop counting" if kind == "hide" else "count again"
+            names = self.apps["data"]["hidden"] if kind == "count" else self.apps["data"]["known"]
+            text = self.ask_line(f" {what} which app? (Tab completes, Esc cancels): ", names)
+            if text is None:
+                return
+        else:
+            kind = "count" if kind == "again" else "hide"
+        result = cli.change_apps(kind, text)
+        note = result["message"]
+        if result.get("suggestions"):
+            note += "  Did you mean: " + ", ".join(result["suggestions"]) + "?"
+        self.message = (("✓ " if result["ok"] else "✗ ") + note, time.monotonic() + 10)
+        self.open_apps()
+        self.refresh_data()
+
+    def apps_key(self, key):
+        a = self.apps
+        selectable = [i for i, (kind, _) in enumerate(a["rows"]) if kind != "head"]
+        if key in (27, ord("a"), ord("q")):
+            self.apps = None
+        elif key in (curses.KEY_DOWN, ord("j"), curses.KEY_UP, ord("k")):
+            step = 1 if key in (curses.KEY_DOWN, ord("j")) else -1
+            at = selectable.index(a["sel"]) if a["sel"] in selectable else 0
+            a["sel"] = selectable[(at + step) % len(selectable)]
+        elif key in (curses.KEY_ENTER, 10, 13, ord(" ")):
+            self.apps_choose(a["sel"])
+        elif key == curses.KEY_MOUSE:
+            try:
+                _, mx, my, _, bstate = curses.getmouse()
+            except curses.error:
+                return
+            if bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+                for y, i in a["spans"]:
+                    if y == my:
+                        a["sel"] = i
+                        self.apps_choose(i)
+                        break
+
     # --- data
     def refresh_data(self):
-        d, self.live = cli.fetch(TABS[self.tab], self.sort)
+        d, self.live = cli.fetch(TABS[self.tab], self.sort, self.order)
         self.apply_theme(d.get("theme") or store.load_theme())
         self.data = d
         self.layout()
@@ -320,7 +473,7 @@ class Live:
         if not self.picks:
             self.message = ("no commands to copy yet", time.monotonic() + 3)
             return
-        room = max(1, self.scr.getmaxyx()[0] - 3)
+        room = getattr(self, "room", max(1, self.scr.getmaxyx()[0] - 3))
         seen = [i for i, p in enumerate(self.picks) if 0 <= p["line"] - 1 - self.scroll < room]
         self.pick = seen[0] if seen else 0
         self.message = ("", 0.0)
@@ -328,7 +481,7 @@ class Live:
 
     def show_pick(self):
         """Scroll so the chosen command is on screen, with a little room around it."""
-        room = max(1, self.scr.getmaxyx()[0] - 3)
+        room = getattr(self, "room", max(1, self.scr.getmaxyx()[0] - 3))
         row, margin = self.picks[self.pick]["line"] - 1, min(3, (room - 1) // 2)
         self.scroll = max(row + margin - room + 1, min(self.scroll, row - margin))
 
@@ -394,14 +547,19 @@ class Live:
             self.refresh_data()
 
     def sort_by(self, sort):
-        """Change the order of the commands, and remember it."""
-        self.sort = sort
+        """Order the commands by duration, date or times run ("order": turn the order round), and remember it."""
+        if sort == "order":
+            self.order = "asc" if self.order == "desc" else "desc"
+        else:
+            self.sort = sort
         try:
-            store.save_setting("command_sort", sort)
+            store.save_setting("command_sort", self.sort)
+            store.save_setting("command_order", self.order)
         except OSError:
             pass
         self.refresh_data()
-        self.message = (f"commands: {store.COMMAND_SORTS[sort][0]} first", time.monotonic() + 3)
+        self.message = (f"commands by {store.COMMAND_SORTS[self.sort][0].lower()}, "
+                        f"{store.order_label(self.sort, self.order)}", time.monotonic() + 4)
 
     # --- main loop
     def run(self):
@@ -425,7 +583,8 @@ class Live:
             "sort": curses.A_DIM,
             "copy": curses.color_pair(1) | curses.A_BOLD,
             "ext": curses.color_pair(1) | curses.A_BOLD | curses.A_REVERSE,
-            "sort_on": curses.A_REVERSE | curses.A_BOLD,
+            "sort_on": curses.color_pair(4) | curses.A_REVERSE | curses.A_BOLD,   # (chosen tab / order)
+            "order": curses.color_pair(3) | curses.A_BOLD,
             "bar": 0,
             "bar2": curses.color_pair(2) if many else curses.A_DIM,
         }
@@ -440,12 +599,12 @@ class Live:
                 last = time.monotonic()
             self.draw()
             key = self.scr.getch()
-            if self.picker is not None or self.ext is not None:
+            if self.picker is not None or self.ext is not None or self.apps is not None:
                 if key == curses.KEY_RESIZE:
                     curses.update_lines_cols()
                     self.refresh_data()
                 elif key != -1:
-                    (self.ext_key if self.ext else self.picker_key)(key)
+                    (self.ext_key if self.ext else self.apps_key if self.apps else self.picker_key)(key)
                 continue
             if self.pick is not None:
                 if key != -1:
@@ -460,10 +619,17 @@ class Live:
             if key == ord("e"):
                 self.ext = {"sel": 0}
                 continue
+            if key == ord("a"):
+                self.open_apps()
+                continue
+            if key == ord("o"):
+                self.sort_by("order")
+                continue
             if key in (ord("q"), ord("Q"), 27):
                 return
             if key == ord("?"):
-                self.hint_until = time.monotonic() + 5
+                self.hint_until = time.monotonic() + HINT_SECS
+                self.message = ("", 0.0)
             if key == ord("u") and self.update:
                 import core
                 cmd = cli.update_command()
