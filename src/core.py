@@ -523,12 +523,23 @@ def app_rule_lines(path):
     return hidden, shown
 
 
+def system_names(rules, known):
+    """{lower case: name} of the parts of the system among the apps Petaltime knows (known: {lower case id
+    or name: name}): listed in system-apps.conf by that name, or every program behind the name is ("Emoji
+    Selector" is plasma-emojier; "Discover" isn't one, though its update notifier is)."""
+    ids = {}
+    for key, name in known.items():
+        if key != name.lower():
+            ids.setdefault(name, []).append(rules.system.matches(key))
+    return {name.lower(): name for name in set(known.values()) if name.lower() != "desktop-shell"
+            and (rules.system.matches(name.lower()) or (ids.get(name) and all(ids[name])))}
+
+
 def system_suggestions(rules, known, shown):
     """Parts of the system among the apps Petaltime knows that aren't counted: what "count an app" can
-    offer besides the apps someone left out. known: {lower case id or name: name}; shown: the "-name" lines."""
+    offer besides the apps someone left out. shown: the "-name" lines."""
     counted = {s.lower() for s in shown}
-    return sorted({name for key, name in known.items() if key != "desktop-shell" and rules.system.matches(key)
-                   and name.lower() not in counted}, key=str.lower)
+    return sorted((name for low, name in system_names(rules, known).items() if low not in counted), key=str.lower)
 
 
 def change_app_rules(rules, action, text, known):
@@ -546,7 +557,7 @@ def change_app_rules(rules, action, text, known):
     hidden, shown = app_rule_lines(rules.path)
     mine = [h for h in hidden if h.lower() == low]                     # its own line(s)
     patterns = [h for h in hidden if ("*" in h or "?" in h) and IdSet([h]).matches(low)]
-    system = rules.system.matches(low)
+    system = rules.system.matches(low) or low in system_names(rules, known)
     counted_anyway = [x for x in shown if x.lower() == low]
     nice = known.get(low, name)
     typed = name if len(name) <= 40 else name[:39] + "…"      # (for messages)

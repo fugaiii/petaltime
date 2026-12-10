@@ -990,9 +990,18 @@ class AppChoiceTests(unittest.TestCase):
         self.assertEqual(self.read(), before)                       # nothing written for any of them
 
     def test_parts_of_the_system(self):
-        known = {**self.known, "desktop-shell": "desktop-shell", "org.kde.plasmashell": "Plasma"}
-        # "Count an app" offers them (but not the desktop itself), next to the apps someone left out
-        self.assertEqual(core.system_suggestions(self.rules, known, []), ["Plasma", "Spectacle"])
+        known = {**self.known, "desktop-shell": "desktop-shell", "org.kde.plasmashell": "Plasma",
+                 "plasma-emojier": "Emoji Selector", "emoji selector": "Emoji Selector",       # (a part, by its id)
+                 "org.kde.discover": "Discover", "org.kde.discover.notifier": "Discover"}     # (an app store, and its notifier)
+        # "Count an app" offers them (but not the desktop itself, nor an app that shares a name with one)
+        self.assertEqual(core.system_suggestions(self.rules, known, []), ["Emoji Selector", "Plasma", "Spectacle"])
+        self.known = known
+        r = self.change("count", "emoji selector")                  # known by the name reports would show
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(core.app_rule_lines(self.path), (["steam*"], ["Emoji Selector"]))
+        self.assertFalse(self.rules.is_system("plasma-emojier", name="Emoji Selector"))
+        self.assertTrue(self.change("hide", "Emoji Selector")["ok"])
+        self.assertFalse(self.change("count", "Discover")["ok"])     # already counted (the app store)
         self.assertFalse(self.change("hide", "spectacle")["ok"])    # never counted anyway
         r = self.change("count", "Spectacle")
         self.assertTrue(r["ok"], r)
@@ -1000,7 +1009,7 @@ class AppChoiceTests(unittest.TestCase):
         self.assertIn("-Spectacle", self.read())
         self.assertFalse(self.rules.is_system("spectacle"))
         self.assertEqual(core.app_rule_lines(self.path), (["steam*"], ["Spectacle"]))
-        self.assertEqual(core.system_suggestions(self.rules, known, ["Spectacle"]), ["Plasma"])   # counted now
+        self.assertEqual(core.system_suggestions(self.rules, known, ["Spectacle"]), ["Emoji Selector", "Plasma"])
         r = self.change("hide", "spectacle")                        # back to a part of the system
         self.assertTrue(r["ok"], r)
         self.assertIn("part of the system again", r["message"])
