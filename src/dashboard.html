@@ -206,6 +206,7 @@
                  background: var(--ink); color: var(--surface); opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; }
   .picker.done span { opacity: 1; transform: none; }
   .copying #cmds tr { cursor: pointer; }
+  .copying :is(a, button, input, label):not(#copyBtn) { pointer-events: none; }   /* (no tabs or menus meanwhile) */
   .copying #cmds { user-select: none; -webkit-user-select: none; }
 
   /* A soft light follows the cursor, visible only on the cards and the top menu. */
@@ -592,7 +593,7 @@ if (new URLSearchParams(location.search).has("browser")) {   // (from the Window
   openExt();
 }
 
-let loadTicket = 0;
+let loadTicket = 0, loadMissed = false;
 async function load() {
   document.querySelectorAll(".tabs button[data-r]").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === range));
   document.querySelectorAll("#cmdSort button").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === cmdSort));
@@ -603,7 +604,8 @@ async function load() {
   const asked = range, ticket = ++loadTicket;
   try {
     d = await (await fetch("/api/summary?range=" + asked + "&sort=" + cmdSort + "&order=" + cmdOrder)).json();
-    if (ticket !== loadTicket || picked) return;   // a newer tab was clicked, or a command is being copied
+    if (ticket !== loadTicket) return;   // a newer tab was clicked
+    if (picked) { loadMissed = true; return; }   // a command is being copied: nothing moves until that's done
   } catch (e) {
     $("sub").textContent = "Can't reach the petaltime daemon — is it running?";
     return;
@@ -820,6 +822,7 @@ function startCopy() {
   if (!rows.length) return;
   clearTimeout(pickerTimer);
   revealAll();
+  $("colors").hidden = true; $("colorsBtn").setAttribute("aria-expanded", false);
   picked = rows.find(r => r.getBoundingClientRect().top > 110 && r.getBoundingClientRect().bottom < innerHeight) || rows[0];
   picker.hidden = false;
   picker.classList.remove("done");
@@ -838,6 +841,7 @@ function stopCopy() {
   picker.classList.remove("on");
   clearTimeout(pickerTimer);
   pickerTimer = setTimeout(() => { picker.hidden = true; picker.classList.remove("done"); }, 200);
+  if (loadMissed) { loadMissed = false; load(); }
 }
 let copyBusy = false;
 async function copyPicked() {
@@ -865,8 +869,10 @@ $("copyBtn").addEventListener("click", e => { e.stopPropagation(); picked ? stop
 $("cmds").addEventListener("pointermove", e => {
   if (picked && !copyBusy && (e.movementX || e.movementY)) pick(e.target.closest("tr"));   // (not when the page scrolls under a still mouse)
 });
-document.addEventListener("click", e => {
-  if (!picked || copyBusy || e.target === $("copyBtn")) return;
+document.addEventListener("click", e => {   // a click anywhere else only cancels: no switching tabs or opening menus
+  if (!picked || (e.target === $("copyBtn") && !copyBusy)) return;
+  e.preventDefault(); e.stopPropagation();
+  if (copyBusy) return;
   const row = e.target.closest("#cmds tr");
   if (row) { pick(row); copyPicked(); } else stopCopy();
 }, true);

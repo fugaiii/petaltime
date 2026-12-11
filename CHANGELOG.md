@@ -16,7 +16,8 @@ Every version, newest first. The part for each version is also shown at the top 
   (**o** in the live view) turns the order round: shortest, oldest or fewest first.
 - **No more big gaps between days of commands.** With a week or a month shown by date, each day goes into the shortest
   column, so short days fill the space next to a long one (on the dashboard and in the terminal).
-- **A smoother "copy a command" frame:** it glides to the next command instead of jumping.
+- **A smoother "copy a command" frame:** it glides to the next command instead of jumping. And while you choose a
+  command, the tabs and menus don't react: a click anywhere else only cancels.
 - **Google Meet calls count through their quiet moments** (with the browser extension): from the first sound of the
   call until you leave, even when everyone's quiet. The waiting room before a call doesn't count. Firefox updates the
   extension by itself; in Chrome-type browsers, click its reload arrow in `chrome://extensions` once.
