@@ -26,6 +26,21 @@ import petaltime_cli as cli  # noqa: E402
 import store  # noqa: E402
 import webext  # noqa: E402
 
+# Many tests record something "a while ago" and look for it under "today". Just after midnight that was
+# yesterday, so here "today" always reaches at least two hours back.
+real_bounds = store.range_bounds
+
+
+def test_bounds(name, now=None):
+    start, end, until = real_bounds(name, now)
+    if name == "today" and now is None:
+        start = min(start, until - dt.timedelta(hours=2))
+    return start, end, until
+
+
+test_bounds.__test__ = False
+store.range_bounds = test_bounds
+
 
 class FakePlatform(core.Platform):
     name = "test"
