@@ -10,7 +10,8 @@ Every version, newest first. The part for each version is also shown at the top 
   in your history, or a website; typos get a "did you mean"), then it applies at once. An app you don't count is left
   out completely, its earlier time included, and counting it brings that time back. Parts of the system (Spectacle,
   Klipper...) can be counted as apps the same way. `apps.conf` also takes the names reports show now (`Zen Browser`),
-  not only ids. Menus on the dashboard are frosted glass like the top bar now, and fade away when you close them.
+  not only ids. Menus on the dashboard are frosted glass like the top bar
+  now, over the dimmed page, and fade away when you close them.
 - **Sorting commands, renamed and both ways:** **Duration**, **Date** and **Times run**, and a button next to them
   (**o** in the live view) turns the order round: shortest, oldest or fewest first.
 - **No more big gaps between days of commands.** With a week or a month shown by date, each day goes into the shortest
