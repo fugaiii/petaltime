@@ -199,7 +199,7 @@
   .recapbar .menu { max-height: 21rem; overflow-y: auto; overscroll-behavior: contain; }
   .cards { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: .75rem; }
   .cards > section { position: relative; grid-column: span 6; min-width: 0; padding: 1.75rem 2rem; border-radius: 1.75rem; background: var(--tile); overflow: hidden; }
-  .cards h2 { margin-bottom: .25rem; } .cards .note { margin-bottom: 1.25rem; font-size: 1rem; line-height: 1.5rem; }
+  .cards h2 { margin-bottom: .25rem; } .cards h2:not(:has(+ .note)) { margin-bottom: 1.25rem; } .cards .note { margin-bottom: 1.25rem; font-size: 1rem; line-height: 1.5rem; }
   .cards > .w12 { grid-column: span 12; } .cards > .w7 { grid-column: span 7; } .cards > .w5 { grid-column: span 5; }
   .cards > .sum { padding: 2.25rem 2.5rem; background: var(--main); color: var(--on-main); }
   .sum .big { margin-top: 1rem; } .sum .big small { color: inherit; opacity: .8; }
@@ -234,7 +234,7 @@
   #shareMenu { width: min(56rem, calc(100vw - 1.5rem)); }
   .share { display: grid; grid-template-columns: minmax(0, 25rem) minmax(0, 1fr); gap: 2rem; align-items: center; }
   .share canvas { display: block; width: 100%; height: auto; border-radius: 1.25rem; }
-  .toggles { display: grid; gap: .75rem; margin-bottom: 1.25rem; } .toggles .switch { margin: 0; }
+  .toggles { display: grid; gap: .75rem; margin: 1.25rem 0; } .toggles .switch { margin: 0; }
 
   /* ---- menus: frosted glass over the page. Only what's right behind them is blurred: the rest of the page stays
      sharp, dimmed exactly like while copying a command (.picker). */
@@ -486,7 +486,6 @@
 <dialog class="ext" id="shareMenu" aria-label="Make a picture">
   <div class="share"><canvas id="shareCanvas" width="1080" height="1350" role="img" aria-label="Preview of the picture"></canvas>
     <div><h2>Make a picture</h2>
-      <p>Choose what's on it. It's made on your computer, and only goes where you send it.</p>
       <div class="toggles"><label class="switch"><input type="checkbox" data-on="kinds" checked> Kinds of apps</label><label class="switch"><input type="checkbox" data-on="apps" checked> Top apps</label>
         <label class="switch"><input type="checkbox" data-on="site"> Top website</label><label class="switch"><input type="checkbox" data-on="day" checked> Busiest day</label></div>
       <p class="said" id="shareSaid" role="status"></p>
@@ -1066,6 +1065,7 @@ async function loadRecap(smooth) {
   }
   if (ticket !== rcTicket) return;
   rcList = list.periods; rcKinds = list.kinds; rcStart = d ? d.start : "";
+  const old = rc && rc.total ? recapNow() : null;       // (before anything on the page moves)
   const span = $("rcWhen").firstChild, short = { 2: "2 months", 6: "6 months" }[list.keep], few = asked === "year" && short || asked === "half" && list.keep === "2" && short;
   span.textContent = d ? rcName(d) + (d.so_far ? " so far" : "") : "Nothing yet";
   $("rcNote").hidden = !few;
@@ -1073,9 +1073,8 @@ async function loadRecap(smooth) {
   if (d && !d.so_far) seenRecap({ period: d.period, start: d.start });
   const key = JSON.stringify(d);
   if (key === rcKey) return;   // (nothing changed since a minute ago)
-  const fresh = !rc || !smooth ? !rc : true;
   rcKey = key; rc = d;
-  drawRecap(fresh);
+  drawRecap(old, !old || smooth);
 }
 $("rcPeriod").addEventListener("click", e => {
   const p = e.target.closest("button")?.dataset.p;
@@ -1097,7 +1096,38 @@ $("rcWhen").addEventListener("keydown", e => {
 $("rcNote").querySelector("button").addEventListener("click", () => openSettings());
 
 const FLOWER = `<svg class="flower" viewBox="-108 -108 216 216" aria-hidden="true">${[0, 72, 144, 216, 288].map(a => `<path transform="rotate(${a})" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/>`).join("")}</svg>`;
-function drawRecap(fresh) {
+// What's on the cards now, so the next recap can move on from there instead of appearing out of nothing.
+function recapNow() {
+  const cards = new Map();
+  for (const card of $("rcCards").querySelectorAll("[data-card]")) {
+    const at = card.getBoundingClientRect();
+    cards.set(card.dataset.card, {
+      at, texts: [...card.querySelectorAll("h2, .note, .word, .sum p, :scope > p")].map(e => e.textContent),
+      bars: [...card.querySelectorAll(".dayhours")].map(row => [...row.children].map(i => i.getBoundingClientRect().height)),
+      rows: new Map([...card.querySelectorAll("[data-key]")].map(e => [e.dataset.key, e.getBoundingClientRect().top - at.top])) });
+  }
+  return cards.size ? { cards, total: $("rcCards").querySelector("#rcTotal")?._at } : null;
+}
+function moveRecap(old) {
+  const fadeIn = (el, ms = 260) => el.animate([{ opacity: 0 }, { opacity: 1 }], { ...GLIDE, duration: ms });
+  for (const card of $("rcCards").querySelectorAll("[data-card]")) {
+    const was = old.cards.get(card.dataset.card), at = card.getBoundingClientRect();
+    if (!was) { fadeIn(card); continue; }
+    const x = was.at.left - at.left, y = was.at.top - at.top;
+    if (Math.abs(x) >= 1 || Math.abs(y) >= 1) card.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], GLIDE);
+    card.querySelectorAll("h2, .note, .word, .sum p, :scope > p").forEach((e, i) => { if (e.textContent !== was.texts[i]) fadeIn(e); });
+    card.querySelectorAll(".dayhours").forEach((row, n) => [...row.children].forEach((bar, i) => {
+      const tall = bar.offsetHeight || 1, before = was.bars[n]?.[i];
+      if (before && Math.abs(before - tall) >= 1) bar.animate([{ transform: `scaleY(${before / tall})` }, { transform: "none" }], GLIDE);
+    }));
+    card.querySelectorAll("[data-key]").forEach(row => {
+      const from = was.rows.get(row.dataset.key), moved = from - (row.getBoundingClientRect().top - card.getBoundingClientRect().top);
+      if (from === undefined) fadeIn(row);
+      else if (Math.abs(moved) >= 1) row.animate([{ transform: `translateY(${moved}px)` }, { transform: "none" }], GLIDE);
+    });
+  }
+}
+function drawRecap(old, fresh = true) {   // old: what recapNow() said, or null the first time
   const box = $("rcCards"), r = rc;
   $("rcShare").disabled = !r || !r.total;
   if (!r || !r.total) { box.innerHTML = `<section class="w12"><h2>Nothing here yet</h2><p class="note">Your first recap appears once Petaltime has counted some time.</p></section>`; return; }
@@ -1105,38 +1135,41 @@ function drawRecap(fresh) {
   const long = hours >= 48 ? `That's ${Math.floor(hours / 24)} days${hours % 24 ? ` and ${hours % 24} ${hours % 24 === 1 ? "hour" : "hours"}` : ""} at the computer, on ${r.days} different ${r.days === 1 ? "day" : "days"}.`
     : `On ${r.days} ${r.days === 1 ? "day" : "days"}, so ${fmt(r.average)} a day.`;
   const than = r.before && r.before.total ? change(r.total, r.before.total) : "";
-  const list = (items, word) => `<ol class="tops">${items.slice(0, 5).map((i, n) => `<li><span class="n">${n + 1}</span><span class="nm" title="${esc(i.name)}">${esc(i.name)}</span><span class="v">${fmt(i.seconds)}</span>` +
+  const list = (items, word) => `<ol class="tops">${items.slice(0, 5).map((i, n) => `<li data-key="${esc(i.name)}"><span class="n">${n + 1}</span><span class="nm" title="${esc(i.name)}">${esc(i.name)}</span><span class="v">${fmt(i.seconds)}</span>` +
     (i.before === null ? "" : `<span class="d">${i.before ? change(i.seconds, i.before) : "wasn't used before"}</span>`) + `</li>`).join("")}</ol>`;
   const peak = r.hours.indexOf(Math.max(...r.hours)), most = Math.max(...r.hours, 1), facts = [];
   facts.push([fmt(r.average), "on an average day"], [String(r.apps.length), r.apps.length === 1 ? "app used" : "different apps"]);
   if (r.longest) facts.push([fmt(r.longest.seconds), `longest without a break, on ${onDay(r.longest.date)}`]);
-  if (r.latest) facts.push([new Date("2000-01-01T" + r.latest.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), `your latest night, on ${onDay(r.latest.date)}`]);
+  if (r.latest) facts.push([new Date("2000-01-01T" + r.latest.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), `latest night, on ${onDay(r.latest.date)}`]);
   if (r.new.length) facts.push([r.new.join(", "), r.new.length === 1 ? "new app" : "new apps"]);
   if (r.commands) {
-    facts.push([r.commands.often.cmd, `your favourite command, run ${r.commands.often.runs} ${r.commands.often.runs === 1 ? "time" : "times"}`, 1]);
-    facts.push([r.commands.longest.cmd, `your longest command, ${fmt(r.commands.longest.seconds)}`, 1]);
+    facts.push([r.commands.often.cmd, `most used command, run ${r.commands.often.runs} ${r.commands.often.runs === 1 ? "time" : "times"}`, 1]);
+    facts.push([r.commands.longest.cmd, `longest command, ${fmt(r.commands.longest.seconds)}`, 1]);
     facts.push([String(r.commands.count), `commands run${r.commands.failed ? `, ${r.commands.failed} failed` : ""}${r.commands.complete ? "" : " (only the last 2 months are kept)"}`]);
   }
   const was = r.before && r.kinds.some(k => k.before), other = r.kinds.find(k => k.key === "other").seconds, mostDay = Math.max(...r.weekdays, 1);
   const weekday = (i, how) => say(new Date(2024, 0, 1 + i), { weekday: how });      // (January 1, 2024 was a Monday)
-  box.innerHTML = `<section class="w12 sum">${FLOWER}<h2>${esc(rcName(r))}${r.so_far ? " so far" : ""}</h2><div class="big" id="rcTotal"></div>
+  box.innerHTML = `<section data-card="sum" class="w12 sum">${FLOWER}<h2>${esc(rcName(r))}${r.so_far ? " so far" : ""}</h2><div class="big" id="rcTotal"></div>
       <p>${long}${than ? ` ${than === "about the same" ? "About the same as" : than.replace(/^./, c => c.toUpperCase()) + " than"} ${whenBefore(r)}.` : ""}</p></section>
-    <section class="w7"><h2>${top && top.seconds ? "Mostly " + top.name.toLowerCase() : "What you did"}</h2><p class="note">The kinds of things you spent your time on${other > r.total * .05 ? `. ${fmt(other)} didn't fit any of them` : ""}</p><svg class="spider" viewBox="-290 -215 580 430" role="img"></svg>
+    <section data-card="kinds" class="w7"><h2>${top && top.seconds ? "Mostly " + top.name.toLowerCase() : "What you did"}</h2>${other > r.total * .05 ? `<p class="note">Other: ${fmt(other)}</p>` : ""}<svg class="spider" viewBox="-290 -215 580 430" role="img"></svg>
       <div class="legend">${was ? `<span>${esc(name)}</span><span class="was">${esc(r.period === "month" ? say(dayOf(r.before.start), { month: "long" }) : r.period === "year" ? r.before.start.slice(0, 4) : r.period === "week" ? "The week before" : "The half year before")}</span>` : ""}<button class="more" data-kinds>Something in the wrong place?</button></div></section>
-    <section class="w5"><h2>Your top apps</h2><p class="note">${r.before ? "Compared with " + whenBefore(r).replace(/^(in|by) /, m => m === "in " ? "" : "") : "Where most of your time went"}</p>${r.apps.length ? list(r.apps) : `<p class="note">No apps this time</p>`}</section>
-    <section class="w5"><h2>Your busiest day</h2><p class="note">${onDay(r.busiest.date)}</p><div class="word">${esc(say(dayOf(r.busiest.date), { weekday: "long" }))}</div><p class="note">${fmt(r.busiest.seconds)} at the computer${r.period === "week" ? "" : `. ${weekday(r.weekdays.indexOf(mostDay), "long")}s are usually the busiest`}</p>
+    <section data-card="apps" class="w5"><h2>Your top apps</h2>${r.before ? `<p class="note">Compared with ${whenBefore(r).replace(/^(in|by) /, "")}</p>` : ""}${r.apps.length ? list(r.apps) : `<p class="note">No apps this time</p>`}</section>
+    <section data-card="day" class="w5"><h2>Your busiest day</h2><p class="note">${onDay(r.busiest.date)}</p><div class="word">${esc(say(dayOf(r.busiest.date), { weekday: "long" }))}</div><p class="note">${fmt(r.busiest.seconds)} at the computer${r.period === "week" ? "" : `. ${weekday(r.weekdays.indexOf(mostDay), "long")}s are usually the busiest`}</p>
       <div class="dayhours week7" role="img" aria-label="${r.weekdays.map((d, i) => weekday(i, "long") + ": " + fmt(d)).join(", ")}">${r.weekdays.map(d => `<i class="${d === mostDay ? "top" : ""}" style="height:${d / mostDay * 100}%"></i>`).join("")}</div>
       <div class="hourline week7line">${r.weekdays.map((d, i) => `<span>${weekday(i, "short")}</span>`).join("")}</div></section>
-    <section class="w7"><h2>Busiest around ${clock(peak)}</h2><p class="note">When you're at the computer, hour by hour</p><div class="dayhours" role="img" aria-label="${r.hours.map((h, i) => clock(i) + ": " + fmt(h)).join(", ")}">${r.hours.map((h, i) => `<i class="${i === peak ? "top" : ""}" style="height:${h / most * 100}%"></i>`).join("")}</div>
+    <section data-card="hours" class="w7"><h2>Busiest around ${clock(peak)}</h2><div class="dayhours" role="img" aria-label="${r.hours.map((h, i) => clock(i) + ": " + fmt(h)).join(", ")}">${r.hours.map((h, i) => `<i class="${i === peak ? "top" : ""}" style="height:${h / most * 100}%"></i>`).join("")}</div>
       <div class="hourline">${[0, 6, 12, 18].map(h => `<span>${clock(h)}</span>`).join("")}</div></section>
-    ${r.sites.length ? `<section class="w5"><h2>Websites with sound</h2><p class="note">What you listened to and watched</p>${list(r.sites)}</section>` : ""}
-    ${facts.length ? `<section class="${r.sites.length ? "w7" : "w12"}"><h2>Little things</h2><div class="facts">${facts.map(([b, t, cmd]) => `<div><b${cmd ? ' class="cmd"' : ""}>${esc(b)}</b><span>${esc(t)}</span></div>`).join("")}</div></section>` : ""}`;
+    ${r.sites.length ? `<section data-card="sites" class="w5"><h2>Websites with sound</h2>${list(r.sites)}</section>` : ""}
+    ${facts.length ? `<section data-card="facts" class="${r.sites.length ? "w7" : "w12"}"><h2>Other stats</h2><div class="facts">${facts.map(([b, t, cmd]) => `<div class="fact" data-key="${esc(t.split(",")[0])}"><b${cmd ? ' class="cmd"' : ""}>${esc(b)}</b><span>${esc(t)}</span></div>`).join("")}</div></section>` : ""}`;
   const total = box.querySelector("#rcTotal");
   if (fresh && !calm.matches) {
-    gliding = true; total._at = 0; total._show = bigTime; roll(total, r.total, bigTime); gliding = false;
-    box.querySelectorAll("section").forEach(hideUntilSeen);
-    box.querySelectorAll(".dayhours i").forEach((i, n) => i.animate([{ transform: "scaleY(.02)" }, { transform: "none" }], { ...GLIDE, duration: 600, delay: n * 12, fill: "backwards" }));
-  } else total.innerHTML = bigTime(r.total);
+    gliding = true; total._at = old?.total || 0; total._show = bigTime; roll(total, r.total, bigTime); gliding = false;
+    if (old) moveRecap(old);
+    else {
+      box.querySelectorAll("section").forEach(hideUntilSeen);
+      box.querySelectorAll(".dayhours i").forEach((i, n) => i.animate([{ transform: "scaleY(.02)" }, { transform: "none" }], { ...GLIDE, duration: 600, delay: n % 24 * 12, fill: "backwards" }));
+    }
+  } else { total.innerHTML = bigTime(r.total); total._at = r.total; }
   spider(box.querySelector(".spider"), r, fresh);
 }
 $("rcCards").addEventListener("click", e => { if (e.target.closest("[data-kinds]")) openKinds(); });
@@ -1152,7 +1185,7 @@ function spiderData(r) {
 }
 let spiderAt = null, spiderRun = 0;
 function spider(svg, r, fresh) {
-  const { axes, now, was } = spiderData(r), n = axes.length, R = 145, keys = axes.map(k => k.key).join();
+  const { axes, now, was } = spiderData(r), n = axes.length, R = 145, keys = axes.map(k => k.key);
   const shape = far => far.map((f, i) => SIDE(i, n).map(v => (v * f * R).toFixed(1)).join()).join(" ");
   const near = svg.clientWidth > 0 && svg.clientWidth < 420, below = near ? 25 : 19;    // (bigger words when the web is drawn small)
   svg.classList.toggle("near", near);
@@ -1166,7 +1199,7 @@ function spider(svg, r, fresh) {
     }).join("");
   const body = svg.querySelector(".now"), dots = [...svg.querySelectorAll("circle")];
   const put = far => { body.setAttribute("points", shape(far)); dots.forEach((c, i) => { c.setAttribute("cx", SIDE(i, n)[0] * far[i] * R); c.setAttribute("cy", SIDE(i, n)[1] * far[i] * R); }); };
-  const from = spiderAt && spiderAt.keys === keys ? spiderAt.far : axes.map(() => .04), run = ++spiderRun, start = performance.now();
+  const from = axes.map((k, i) => !spiderAt ? .04 : spiderAt.keys.includes(k.key) ? spiderAt.far[spiderAt.keys.indexOf(k.key)] : spiderAt.far[i] ?? .04), run = ++spiderRun, start = performance.now();
   (function step(t) {   // (it grows, or moves over from the last one)
     const k = calm.matches || !fresh ? 1 : Math.min(1, Math.max(0, (t - start) / 700)), e = 1 - (1 - k) ** 3, far = now.map((v, i) => from[i] + (v - from[i]) * e);
     if (run !== spiderRun) return;
@@ -1337,7 +1370,11 @@ async function load(smooth) {
   const recaps = range === "recap", turned = $("recap").hidden === recaps;
   $("recap").hidden = !recaps; $("report").hidden = recaps;
   if (turned) { goal = null; scrollTo({ top: 0, behavior: "instant" }); spare.style.height = ""; }
-  if (recaps) { loadTicket++; return loadRecap(smooth || turned); }
+  if (recaps) {
+    loadTicket++;
+    if (turned && rc && !calm.matches) $("recap").animate([{ opacity: 0 }, { opacity: 1 }], GLIDE);
+    return loadRecap(smooth);
+  }
   if (turned && !calm.matches && last) $("report").animate([{ opacity: 0 }, { opacity: 1 }], GLIDE);
   $("sortBtn").firstChild.textContent = SORTS.find(s => s[0] === cmdSort + "-" + cmdOrder)[1];
   let d;

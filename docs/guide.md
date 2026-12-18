@@ -218,7 +218,7 @@ Every command you run in bash, zsh or fish is timed. Identical commands are grou
 ## Recaps
 
 The **Recaps** tab sums up a **week**, **month**, **half a year** or **year**: your total, what kinds of things you did,
-your top apps and websites, your busiest day and hours, and a few little things like your longest time without a break.
+your top apps and websites, your busiest day and hours, and other stats like your longest time without a break.
 Everything is compared with the period before. One that isn't over yet is compared with the same part of the last one, so
 the first week of December with the first week of November. When a month, half a year or year is over, the dashboard says
 once that its recap is ready.

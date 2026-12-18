@@ -6,7 +6,7 @@ Every version, newest first. The part for each version is also shown at the top 
 ## 4.2.0
 
 - **Recaps!** The new **Recaps** tab sums up a week, a month, half a year or a whole year: your total, your top apps and
-  websites, your busiest day and hours, and little things like your longest time without a break. Each is compared with
+  websites, your busiest day and hours, and other stats like your longest time without a break. Each is compared with
   the one before.
 - **What do you do all day?** A spider graph shows how much of your time was coding, games, music, videos, chatting,
   browsing, creating or work. Petaltime guesses what kind of app something is, and you can correct it.

@@ -646,11 +646,11 @@ def recap_lines(r, cols=None, keep=None):
         facts.append(("New apps" if len(r["new"]) > 1 else "New app", ", ".join(r["new"])))
     c = r["commands"]
     if c:
-        facts += [("Favourite command", f"{c['often']['cmd']}, run {c['often']['runs']} {'time' if c['often']['runs'] == 1 else 'times'}"),
+        facts += [("Most used command", f"{c['often']['cmd']}, run {c['often']['runs']} {'time' if c['often']['runs'] == 1 else 'times'}"),
                   ("Longest command", f"{c['longest']['cmd']}, {store.fmt(c['longest']['seconds'])}"),
                   ("Commands run", f"{c['count']}" + (f", {c['failed']} failed" if c["failed"] else "")
                    + ("" if c["complete"] else " (only the last 2 months are kept)"))]
-    lines += [[], [("Little things", "head")]]
+    lines += [[], [("Other stats", "head")]]
     label = max(len(name) for name, _ in facts)
     for name, text in facts:
         lines.append([(f"  {name:<{label}}   ", "dim"), (clip(text, max(10, lay.cols - label - 7)).rstrip(), None)])
