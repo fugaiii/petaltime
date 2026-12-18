@@ -10,7 +10,7 @@ Every version, newest first. The part for each version is also shown at the top 
   the one before.
 - **What do you do all day?** A spider graph shows how much of your time was coding, games, music, videos, chatting,
   browsing, creating or work. Petaltime guesses what kind of app something is, and you can correct it.
-- **A picture to share:** save a recap as an image, with only the things on it that you choose. It's made on your computer.
+- **A picture to share:** save a recap as an image, with only the things on it that you choose.
 - Want recaps of half a year or a year? Keep your history for longer in **Settings**: it's 2 months until you change it.
 - **Linux, the terminal can do it all too.** In the live view, **7** shows recaps, and **m** opens the settings: how long
   your time is kept, saving a copy, and deleting time (it always asks first). Today and yesterday are listed hour by hour.

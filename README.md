@@ -18,6 +18,11 @@ See the apps you actually use, the websites you listen to, and how long your ter
 <p align="center"><i>The web dashboard (Linux and Windows)</i></p>
 
 <p align="center">
+<img src="assets/screenshot-recap.png" width="880" alt="A recap of a month: the total, a spider graph of kinds of apps, top apps, the busiest day and hour">
+</p>
+<p align="center"><i>A recap of a month. There's one for every week, half a year and year too</i></p>
+
+<p align="center">
 <img src="assets/screenshot-terminal-week.png" width="880" alt="The live view in a terminal showing this week's screen time">
 </p>
 <p align="center"><i>The same in the terminal (Linux)</i></p>

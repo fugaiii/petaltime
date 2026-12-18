@@ -16,7 +16,8 @@ have() { compgen -G "$pkgs/$1" >/dev/null; }
 
 # Start page and keys
 cp "$here"/site/* "$here/../src/OFL-GoogleSans.txt" "$here/../assets/banner.png" "$site/"
-for picture in dashboard:screenshot-dashboard dashboard-light:screenshot-dashboard-light terminal:screenshot-terminal-week; do
+for picture in dashboard:screenshot-dashboard dashboard-light:screenshot-dashboard-light \
+    recap:screenshot-recap recap-light:screenshot-recap-light terminal:screenshot-terminal-week; do
     cp "$here/../assets/${picture#*:}.png" "$site/${picture%%:*}.png"
 done
 cp "${PUBLIC_GPG_KEY:-$here/keys/petaltime.asc}" "$site/petaltime.asc"

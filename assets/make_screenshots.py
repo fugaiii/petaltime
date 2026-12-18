@@ -6,6 +6,7 @@ The terminal pictures come from the real live view (src/petaltime_live.py), draw
 import curses
 import html
 import os
+import subprocess
 import sys
 import types
 
@@ -119,7 +120,28 @@ i {{ font-style: normal; display: block; flex: none; height: 20px; }}
 </style><body>{"".join(out)}"""
 
 
+def recap_pictures():
+    """The Recaps tab, dark and light. In a run of its own (--long), because it needs more than a year of history."""
+    from playwright.sync_api import sync_playwright
+    core.PORT = 47777
+    core.start_server(core.Tracker(demo.Demo(), store.CONFIG_PATH))
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        for look, name in ("dark", "screenshot-recap.png"), ("light", "screenshot-recap-light.png"):
+            page = browser.new_page(viewport={"width": DASHBOARD_WIDTH, "height": 1000}, color_scheme=look,
+                                    reduced_motion="reduce", locale="en-US")
+            page.goto("http://127.0.0.1:47777")
+            page.click("#recapSee")              # ("Your October recap is ready")
+            page.wait_for_timeout(1000)
+            page.mouse.move(0, 0)
+            page.screenshot(path=os.path.join(HERE, name), full_page=True)
+        browser.close()
+
+
 def main():
+    if "--long" in sys.argv:
+        return recap_pictures()
+    subprocess.run([sys.executable, os.path.abspath(__file__), "--long"], check=True)
     from playwright.sync_api import sync_playwright
     core.PORT = 47777
     core.start_server(core.Tracker(demo.Demo(), store.CONFIG_PATH))
@@ -129,6 +151,7 @@ def main():
             page = browser.new_page(viewport={"width": DASHBOARD_WIDTH, "height": 1000}, color_scheme=look,
                                     reduced_motion="reduce", locale="en-US")
             page.goto("http://127.0.0.1:47777")
+            page.click("#recapLater")            # (without the line about the new recap)
             page.get_by_role("button", name="This week").click()
             page.wait_for_timeout(1000)
             page.screenshot(path=os.path.join(HERE, name), full_page=True)
