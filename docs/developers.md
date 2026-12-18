@@ -31,7 +31,7 @@ assets/       icon, screenshots, and scripts that make them from demo data
 - The dashboard is one file, `src/dashboard.html`, with everything in it. Its font (Google Sans, the Latin and Cyrillic
   letters only) is at the end of the file; the licence is `src/OFL-GoogleSans.txt` and ships with every package.
 - Try the dashboard with made-up data: `python3 assets/demo.py`, then open http://127.0.0.1:47777. With `--long` there's
-  more than a year of it, for recaps.
+  more than a year of it, for recaps. `python3 assets/demo.py --long --live` opens the terminal's live view with it.
 - Build the Windows app (on Windows): `pip install -r windows\requirements.txt`, then `windows\build.ps1` → `dist\petaltime.exe`.
 - Debug logging of web requests: run the tracker with `PETALTIME_DEBUG=1`.
 - Build a package: `packaging/build.sh deb` (or `rpm`, `apk`) → `dist/packages/`. Needs [nfpm](https://nfpm.goreleaser.com).

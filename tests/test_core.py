@@ -1347,7 +1347,7 @@ class LiveViewTests(unittest.TestCase):
     def test_bars_stay_different_behind_a_menu(self):
         for colors in (256, 8):
             for key in "ame?":
-                scr, _ = self.run_live(key, colors=colors)
+                scr, _ = self.run_live(key, rows=29, colors=colors)      # (low enough to leave out the hours)
                 before, behind = self.bars(scr.seen[0][1]), self.bars(scr.seen[1][1])
                 self.assertNotEqual(before[0], before[1], (key, colors))
                 self.assertNotEqual(behind[0], behind[1], (key, colors))        # (they were both dimmed white)
@@ -1437,6 +1437,27 @@ class LiveViewTests(unittest.TestCase):
         for args in (["Krta", "work"], ["Krita"], ["Krita", "nonsense"]):
             with self.assertRaises(SystemExit):
                 cli.kinds(args)
+
+
+class HourChartTests(unittest.TestCase):
+    BUCKETS = [{"label": f"{h:02d}", "seconds": {9: 3600, 10: 1800, 11: 5}.get(h, 0), "future": h > 12} for h in range(24)]
+
+    def text(self, cols):
+        return ["".join(t for t, _ in line) for line in cli.hour_chart(self.BUCKETS, cli.Layout(cols))]
+
+    def test_bars_and_labels_line_up_and_fit(self):
+        for cols in (50, 60, 100, 236):
+            lines = self.text(cols)
+            self.assertLessEqual(max(map(cli.width, lines)), cols)
+            top, bottom, labels = lines[2], lines[6], lines[7]
+            at = labels.index("09")
+            self.assertEqual((top[at], bottom[at]), ("█", "█"), cols)                # (a full hour reaches the top)
+            cell = (labels.index("12") - at) // 3
+            self.assertEqual((top[at + cell], bottom[at + cell], bottom[at + 2 * cell], bottom[at + 3 * cell]), (" ", "█", "▁", " "), cols)
+            self.assertIn("1 h", top)
+
+    def test_nothing_tracked_means_no_chart(self):
+        self.assertEqual(cli.hour_chart([{"label": "00", "seconds": 0}] * 24, cli.Layout(100)), [])
 
 
 class HistoryTests(unittest.TestCase):

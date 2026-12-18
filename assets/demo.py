@@ -1,6 +1,6 @@
 """Serves the dashboard with made-up data on http://127.0.0.1:47777 (for README screenshots).
 Also prints a terminal report: python3 assets/demo.py [--print RANGE COLS]
-With --long there's more than a year of history, for recaps.
+With --long there's more than a year of history, for recaps. With --live it opens the terminal's live view.
 It always pretends to be the same Saturday evening, so screenshots only change when Petaltime does."""
 import atexit
 import datetime as dt
@@ -95,6 +95,16 @@ def main():
         cli.print_report(cli.report(store.summarize(db, rng), True, cols))
         return
     core.PORT = 47777
+    if "--live" in sys.argv:
+        import petaltime_cli
+        import petaltime_live
+        petaltime_cli.API = "http://127.0.0.1:47777"
+        try:
+            core.start_server(core.Tracker(Demo(), store.CONFIG_PATH))
+        except OSError:
+            pass            # (the demo is running already: use that one)
+        petaltime_live.main()
+        return
     server = core.start_server(core.Tracker(Demo(), store.CONFIG_PATH))
     print("demo dashboard on http://127.0.0.1:47777", flush=True)
     server.serve_forever()

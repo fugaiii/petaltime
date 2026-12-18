@@ -236,6 +236,27 @@ def stat_lines(stats, cells):
     return out
 
 
+def hour_chart(buckets, lay, rows=5):
+    """A day hour by hour: 24 upright bars with the hours under them."""
+    most = max((b["seconds"] for b in buckets), default=0)
+    if not most:
+        return []
+    top = min(3600, -(-most // 1200) * 1200)          # (20 m, 40 m or 1 h: halfway up is a round number too)
+    cell, edge = max(1, min(7, (lay.cols - 8) // 24)), 8     # (a bar and the gap after it; no gaps in a tiny window)
+    wide = max(1, cell - 1)
+    eighths = [min(rows * 8, max(1, round(b["seconds"] / top * rows * 8))) if b["seconds"] >= 1 else 0 for b in buckets]
+    lines = [[], [("By hour", "head")]]
+    for row in range(rows, 0, -1):
+        label = store.fmt(top).replace(" h 00 m", " h") if row == rows else store.fmt(top // 2) if row == (rows + 1) // 2 else ""
+        line = [(f"{label:>{edge - 2}}  ", "dim")]
+        for hour, n in enumerate(eighths):
+            full = max(0, min(8, n - (row - 1) * 8))
+            line += [(" ▁▂▃▄▅▆▇█"[full] * wide, "bar" if hour % 2 == 0 else "bar2"), (" " * (cell - wide), None)]
+        lines.append(line)
+    hours = "".join(f"{b['label']:<{cell * 3}}" for b in buckets[::3])
+    return lines + [[(" " * edge + hours.rstrip(), "dim")]]
+
+
 def days_grid(top, lay, picks, first_line):
     """Commands by date, one block per day with the date centred above it. As many columns as fit the
     window; each day goes into the column that's shortest so far, so a long day doesn't leave big
@@ -284,10 +305,11 @@ def extension_notice(state, lay, button):
     return [[(text.split(", ")[0], "bold")], [("    ", None)] + get]
 
 
-def report(d, live=True, cols=None, sort_button=False, picks=None):
+def report(d, live=True, cols=None, sort_button=False, picks=None, hours=True):
     """sort_button: the live view's clickable "sorted by" line under Top commands.
     picks: a list that gets {"line", "x", "width", "cmd"} for every command shown: where it is in the
-    report, and its full text (the live view copies commands with it)."""
+    report, and its full text (the live view copies commands with it).
+    hours: draw today or yesterday hour by hour (the live view leaves it out in a low window)."""
     picks = [] if picks is None else picks
     rng = d["range"]
     lay = Layout(cols or shutil.get_terminal_size((100, 30)).columns)
@@ -305,6 +327,8 @@ def report(d, live=True, cols=None, sort_button=False, picks=None):
     if daily:
         used = [b for b in days_so_far if b["seconds"] > 0]   # average over days you actually used
         stats.append(f"{store.fmt(d['total'] / max(1, len(used)))} a day")
+    elif d["apps"]:
+        stats.append(f"{len(d['apps'])} app{'' if len(d['apps']) == 1 else 's'} used")
     stats += [f"{store.fmt(c['total'])} spent in commands", f"{c['count']} command{'' if c['count'] == 1 else 's'} run"]
     left = f"  {clip('Name', lay.name)}  {'Time spent':>{TIME_W}}"
     header = [(left, "dim")]
@@ -317,7 +341,11 @@ def report(d, live=True, cols=None, sort_button=False, picks=None):
         lines += month_grid(d, lay)
         lines += [[], header]
     else:
-        # Column header, with the totals on the right.
+        # Column header, with the totals on the right. (Under the hours of a day, if those are shown.)
+        chart = [] if daily or not hours else hour_chart(d["buckets"], lay)
+        names = header
+        if chart:
+            left, header = "", []
         right = "  ·  ".join(stats)
         gap = lay.cols - 1 - width(left) - width(right)
         if gap >= 2:
@@ -325,7 +353,10 @@ def report(d, live=True, cols=None, sort_button=False, picks=None):
         else:  # narrow window: totals get their own line
             for text in stat_lines(stats, lay.cols - 3):
                 lines.append([(" " * max(0, lay.cols - 1 - width(text)), None), (text, "bold")])
-            lines.append(header)
+            if header:
+                lines.append(header)
+        if chart:
+            lines += chart + [[], names]
         if daily:
             lines += ranked("By day", [{"name": b["label"], "seconds": b["seconds"]} for b in days_so_far], lay)
     apps = ranked("Apps", d["apps"], lay)

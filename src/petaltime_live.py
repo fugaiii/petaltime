@@ -1,6 +1,7 @@
 """Full-screen live view for petaltime: clickable tabs, refreshes every second.
 Started by running `petaltime` with no arguments (or `petaltime live`)."""
 import curses
+import datetime as dt
 import locale
 import os
 import textwrap
@@ -162,6 +163,8 @@ class Live:
         above = []
         if self.update and self.pick is None and self.scr.getmaxyx()[0] >= 12:
             above = [" " + cli.clip(f"Petaltime {self.update['version']} is the newest version: press u to copy the command for it", w - 3).rstrip()]
+        elif self.ready_recap() and self.pick is None and TABS[self.tab] != "recap" and self.scr.getmaxyx()[0] >= 12:
+            above = [" " + cli.clip(f"Your {self.ready_name()} recap is ready: press 7 to see it", w - 3).rstrip()]
         room = max(1, self.scr.getmaxyx()[0] - 3 - len(above))
         if self.scroll + room < body_lines:
             text += "  ↓ more"
@@ -673,7 +676,10 @@ class Live:
             None, ("p", "Recaps: week, month, half a year or year"), ("b / n", "Recaps: earlier / later"),
             ("w", "Recaps: something has the wrong kind"),
             None, ("m", "settings: how long your time is kept, save a copy, delete time"), ("a", "which apps count"), ("c", "colours"),
-            ("? q Esc", "this list, quit")]
+            ("? q Esc", "this list, quit"), None]
+    COUNTED = ("How is time counted? The app you're using counts until 5 minutes pass without input. Anything playing sound counts "
+               "too, and so do Zoom meetings and the always-on apps in your apps.conf while you're here. If two things happen at "
+               "once, the total counts that time once. Apps and websites used for under 15 seconds aren't listed.")
 
     def draw_help(self):
         h, w = self.space, self.scr.getmaxyx()[1]
@@ -687,6 +693,7 @@ class Live:
             else:                        # (narrow: what it does goes under the keys)
                 rows += [(item[0], "")] + [("", "  " + part) for part in textwrap.wrap(item[1], w - 10)]
         cells = min(max(cli.width(a + b) for a, b in rows), w - 6)
+        rows += [("", part) for part in textwrap.wrap(self.COUNTED, cells)]
         fit = max(1, min(len(rows), h - 4))
         top_row = self.help["top"] = max(0, min(self.help["top"], len(rows) - fit))
         bw, bh = cells + 4, fit + 4
@@ -719,6 +726,16 @@ class Live:
         if self.start not in starts:
             self.start = starts[0] if starts else None
         self.recap = self.tried(cli.get_recap, self.period, self.start) if self.start else None
+
+    def ready_recap(self):
+        """The newest finished month, half year or year, until it's been looked at: {"period", "start"}"""
+        r = self.data.get("recap")
+        return r if r and store.load_settings().get("recap_seen") != f"{r['period']} {r['start']}" else None
+
+    def ready_name(self):
+        r = self.data["recap"]
+        day = dt.date.fromisoformat(r["start"])
+        return {"month": f"{day:%B}", "year": str(day.year)}.get(r["period"], "half-year")
 
     def recap_page(self, cols):
         """The buttons on top, then the recap."""
@@ -777,7 +794,8 @@ class Live:
         if TABS[self.tab] == "recap":
             self.lines = self.recap_page(cols)
         else:
-            self.lines = cli.report(self.data, self.live, cols=cols, sort_button=True, picks=self.picks)
+            self.lines = cli.report(self.data, self.live, cols=cols, sort_button=True, picks=self.picks,
+                                    hours=self.scr.getmaxyx()[0] >= 30)
 
     # --- copying a command (the numbers stand still meanwhile, so nothing moves under the cursor)
     def start_copy(self):
@@ -855,6 +873,13 @@ class Live:
     def select(self, i):
         if i != self.tab:
             self.tab, self.scroll = i % len(TABS), 0
+            ready = TABS[self.tab] == "recap" and self.ready_recap()
+            if ready:                    # (go straight to the one that was announced, and don't announce it again)
+                self.period, self.start, self.recap_at = ready["period"], ready["start"], 0.0
+                try:
+                    store.save_setting("recap_seen", f"{ready['period']} {ready['start']}")
+                except OSError:
+                    pass
             self.refresh_data()
 
     def sort_by(self, sort):
