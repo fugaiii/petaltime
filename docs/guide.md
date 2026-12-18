@@ -39,8 +39,8 @@ The full list, for every system and desktop, is [`src/system-apps.conf`](../src/
 ### How long it's kept
 
 Your time is kept for **2 months** (this month and last month), and anything older is deleted automatically. You can
-keep it for **6 months**, **1 year** or **forever** instead: in **Settings** on the dashboard, or with
-`petaltime history 1 year` on Linux. A year takes up roughly 15 MB. Choosing a shorter time asks first if that would
+keep it for **6 months**, **1 year** or **forever** instead: in **Settings** on the dashboard, or on Linux with
+`petaltime history 1 year` or **m** in the live view. A year takes up roughly 15 MB. Choosing a shorter time asks first if that would
 delete something. Terminal commands are always deleted after 2 months, because they can hold private things.
 
 Older months show up in [recaps](#recaps), and in [a copy of your history](#saving-a-copy-of-your-history).
@@ -201,8 +201,9 @@ tracked time for today, this week or this month.
 
 ### The terminal (Linux)
 
-`petaltime` opens the live view; `petaltime today`, `week`, `month` and so on print a report. `petal` is a shorter name for
-the same command. [All commands](options.md#petaltime-command-linux) · [All live view keys](options.md#live-view-keys)
+`petaltime` opens the live view; `petaltime today`, `week`, `month` and so on print a report, and `petaltime recap` looks back
+on a week, month, half a year or year. The most important keys are always at the bottom of the live view: **7** for recaps,
+**m** for the settings, **?** for all keys. `petal` is a shorter name for the same command. [All commands](options.md#petaltime-command-linux) · [All live view keys](options.md#live-view-keys)
 
 <p align="center">
 <img src="../assets/screenshot-terminal-month.png" width="880" alt="The live view in a terminal, showing the month as a calendar">
@@ -235,7 +236,7 @@ once that its recap is ready.
 
 ## Saving a copy of your history
 
-In **Settings** on the dashboard, or with `petaltime export` on Linux. The file has your time for every day Petaltime
+In **Settings** on the dashboard, or on Linux with `petaltime export` or **m** in the live view. The file has your time for every day Petaltime
 still has: the total, and each app and website. Apps you left out aren't in it, and terminal commands only if you ask.
 
 - **CSV** opens in LibreOffice, Excel and Google Sheets. One line per day and app, with the time in seconds.

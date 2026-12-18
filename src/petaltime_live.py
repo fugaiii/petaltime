@@ -7,13 +7,19 @@ import textwrap
 import time
 
 import petaltime_cli as cli
+import recap as recaps
 import store
 import webext
 
-TABS = list(store.RANGES)           # today, yesterday, week, last-week, month, last-month
-HINT_SECS = 30                      # how long the key help stays at the bottom (? shows it again)
+TABS = [*store.RANGES, "recap"]     # today, yesterday, week, last-week, month, last-month, and recaps
+TITLES = {**store.TITLES, "recap": "Recaps"}
+SHORT_TITLES = {"today": "Today", "yesterday": "Yest.", "week": "Week", "last-week": "Last wk", "month": "Month",
+                "last-month": "Last mo", "recap": "Recaps"}      # (narrow windows)
+PERIODS = {"week": "Week", "month": "Month", "half": "Half a year", "year": "Year"}
+RECAP_EVERY = 60                    # seconds between adding a recap up again (a year is a lot to add up)
 WHEEL_UP = getattr(curses, "BUTTON4_PRESSED", 0)
 WHEEL_DOWN = getattr(curses, "BUTTON5_PRESSED", 0x200000)
+CLICK = curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED | curses.BUTTON1_DOUBLE_CLICKED | curses.BUTTON1_TRIPLE_CLICKED
 
 
 class Live:
@@ -23,7 +29,6 @@ class Live:
         self.scroll = 0
         self.tab_spans = []          # (x_start, x_end, index) for mouse clicks
         self.lines, self.live, self.updated = [], True, ""
-        self.hint_until = time.monotonic() + HINT_SECS   # the key help (press ? to see it again)
         self.theme = None
         self.update = None           # {"version", ...} when there's a newer version
         self.picker = None           # colour picker: {"sel": index, "target": "main"|"accent", "rows": [...]}
@@ -33,7 +38,15 @@ class Live:
         self.sort = store.command_sort()
         self.order = store.command_order()
         self.sort_spans = []         # (y, x_start, x_end, sort) for mouse clicks ("order": the ↓/↑ button)
-        self.apps = None             # the "which apps count" menu: {"sel", "rows", "spans", ...}
+        self.menu = None             # a menu: {"title", "rows": [(kind, text, what it does)], "sel", "spans", "back"}
+        self.ask = None              # a yes/no question: {"title", "text", "yes", "sel": 0 (no) | 1, "act", "spans"}
+        self.help = None             # the list of keys: {"top": first line shown}
+        self.data = {}
+        self.extension = "ok"
+        self.with_commands = False   # export: terminal commands too
+        self.period, self.start = "month", None      # which recap
+        self.periods, self.keep = [], "2"
+        self.recap, self.recap_at = None, 0.0
         self.copy_span = None        # (y, x_start, x_end) of the copy button
         self.picks = []              # every command on the page: {"line", "x", "width", "cmd"}
         self.pick = None             # copy mode: index of the chosen command in self.picks
@@ -60,34 +73,39 @@ class Live:
         scr.erase()
         h, w = scr.getmaxyx()
 
-        # Tabs
-        x, self.tab_spans = 1, []
+        # Tabs (shorter names when they don't all fit)
+        behind = bool(self.ext or self.menu or self.ask or self.help)
+        styles = self.behind if behind else self.styles          # (the page is dimmed behind a menu)
+        names, gap = TITLES, 1
+        if sum(cli.width(TITLES[k]) + 3 for k in TABS) > w - 1:
+            names, gap = SHORT_TITLES, 0
+        x, self.tab_spans = 1 if gap else 0, []
         for i, key in enumerate(TABS):
-            label = f" {store.TITLES[key]} "
-            attr = self.styles["sort_on"] if i == self.tab else curses.A_DIM
             start = x
-            x = self.put(0, x, label, attr)
+            x = self.put(0, x, f" {names[key]} ", self.styles["sort_on"] if i == self.tab else curses.A_DIM)
             self.tab_spans.append((start, x, i))
-            x += 1
+            x += gap
         self.put(1, 0, "─" * (w - 1), curses.A_DIM)
 
         # Report body (the title line is skipped: the selected tab already says it)
         body = self.lines[1:]
         foot = self.footer(w, len(body))
         room = self.room = max(1, h - 2 - len(foot))
+        self.space = h - len(foot)                  # (menus stay above the keys)
         self.scroll = max(0, min(self.scroll, max(0, len(body) - room)))
         self.sort_spans, self.copy_span, self.ext_span = [], None, None
         by_label = {f" {v[0]} ": key for key, v in store.COMMAND_SORTS.items()}
-        menu = self.ext or self.apps
         for row, line in enumerate(body[self.scroll: self.scroll + room]):
             x = 0
             for text, style in line:
                 start = x
-                x = self.put(row + 2, x, text, curses.A_DIM if menu else self.styles.get(style, 0))   # (dim behind a menu)
+                x = self.put(row + 2, x, text, styles.get(style[0] if isinstance(style, tuple) else style, styles[None]))
                 if style in ("sort", "sort_on") and text in by_label:
                     self.sort_spans.append((row + 2, start, x, by_label[text]))
                 elif style == "order":
                     self.sort_spans.append((row + 2, start, x, "order"))
+                elif isinstance(style, tuple):             # (a button of the recaps: ("sort", "period:week")...)
+                    self.sort_spans.append((row + 2, start, x, style[1]))
                 elif style == "copy":
                     self.copy_span = (row + 2, start, x)
                 elif style == "ext":
@@ -102,8 +120,12 @@ class Live:
             self.draw_picker()
         if self.ext:
             self.draw_ext()
-        if self.apps:
-            self.draw_apps()
+        if self.menu:
+            self.draw_menu()
+        if self.help:
+            self.draw_help()
+        if self.ask:
+            self.draw_ask()
 
         # Footer: the key help, a message or a tip (two lines if it needs them), and the time on the right
         for i, line in enumerate(foot):
@@ -111,31 +133,43 @@ class Live:
         self.put(h - 1, max(0, w - len(self.updated) - 2), self.updated, curses.A_DIM)
         scr.refresh()
 
-    KEY_HELP = ["1–6 tabs", "←/→ switch", "↑/↓ scroll", "s sort", "o reverse", "y copy a command",
-                "a which apps count", "c colours", "? help", "q quit"]
+    KEY_HELP = ["1–7 tabs", "←/→ switch", "↑/↓ scroll", "s sort", "o reverse", "y copy a command",
+                "a which apps count", "c colours", "m settings menu", "? help", "q quit"]
+    KEY_HELP_SHORT = ["1–7 tabs", "↑/↓ scroll", "y copy", "m menu", "? all keys", "q quit"]
+    RECAP_HELP = ["1–7 tabs", "←/→ switch", "↑/↓ scroll", "p week/month/year", "b earlier", "n later", "w wrong kind",
+                  "c colours", "m settings menu", "? help", "q quit"]
+    RECAP_HELP_SHORT = ["1–7 tabs", "p period", "b earlier", "n later", "m menu", "? all keys", "q quit"]
+
+    KEY_HELP_TINY = ["1–7 tabs", "m menu", "? all keys", "q quit"]
+
+    def hints(self, w):
+        """The keys, always at the bottom. The most important ones when the window is too small for all of them."""
+        full, short = (self.RECAP_HELP, self.RECAP_HELP_SHORT) if TABS[self.tab] == "recap" else (self.KEY_HELP, self.KEY_HELP_SHORT)
+        text = " · ".join(full)
+        if self.scr.getmaxyx()[0] < 16:
+            return text if cli.width(text) < w - 12 else " · ".join(self.KEY_HELP_TINY)
+        return text if cli.width(text) < w * 2 - len(self.updated) - 24 else " · ".join(short)
 
     def footer(self, w, body_lines):
-        """The bottom line(s): at most two, never under the clock."""
+        """The bottom lines: the keys (or a message), never under the clock. A new version gets a line of its own."""
         state = "" if self.live else "daemon not running — saved data"
         if time.monotonic() < self.message[1]:
             text = self.message[0]
         elif self.pick is not None:
             text = "copy a command: arrow keys choose · Enter or a click copies · Esc cancels"
-        elif time.monotonic() < self.hint_until:
-            text = " · ".join(self.KEY_HELP)
-        elif self.update:
-            text = (f"✨ Petaltime {self.update['version']} is the newest version: run `{cli.update_command()}`"
-                    " (press u to copy it)")
         else:
-            text = ""
-        room = max(1, self.scr.getmaxyx()[0] - 3)
+            text = self.hints(w)
+        above = []
+        if self.update and self.pick is None and self.scr.getmaxyx()[0] >= 12:
+            above = [" " + cli.clip(f"Petaltime {self.update['version']} is the newest version: press u to copy the command for it", w - 3).rstrip()]
+        room = max(1, self.scr.getmaxyx()[0] - 3 - len(above))
         if self.scroll + room < body_lines:
             text += "  ↓ more"
         if state:
             text += ("  " if text else "") + state
         last = max(4, w - len(self.updated) - 4)          # (the clock's corner)
         if cli.width(text) + 1 <= last:
-            return [" " + text]
+            return above + [" " + text]
         # Too long for one line: break it at a " · " (or a space), where the two lines come out about as long
         # as each other; if it doesn't fit even then, the end is cut off.
         sep = " · " if " · " in text else " "
@@ -149,8 +183,8 @@ class Live:
             while k < len(parts) and cli.width(sep.join(parts[:k + 1])) + 1 <= w - 1:
                 k += 1
             if not k:      # (one very long word)
-                return [" " + cli.clip(text, last - 1)]
-        return [" " + sep.join(parts[:k]), " " + cli.clip(sep.join(parts[k:]), last - 1)]
+                return above + [" " + cli.clip(text, last - 1)]
+        return above + [" " + sep.join(parts[:k]), " " + cli.clip(sep.join(parts[k:]), last - 1)]
 
     # --- colours
     def apply_theme(self, theme):
@@ -161,6 +195,7 @@ class Live:
         if curses.COLORS >= 256:
             curses.init_pair(1, store.xterm256(theme["primary"]), -1)
             curses.init_pair(3, store.xterm256(theme["secondary"]), -1)
+            curses.init_pair(9, store.xterm256(store.darker(theme["primary"])), -1)     # (headings behind a menu)
 
     def picker_rows(self):
         rows = [(name, hex_) for name, hex_ in store.PRESETS.items()]
@@ -169,11 +204,11 @@ class Live:
         return rows + [("custom…", None)]
 
     def draw_picker(self):
-        h, w = self.scr.getmaxyx()
+        h, w = self.space, self.scr.getmaxyx()[1]
         p = self.picker
         rows = p["rows"] = self.picker_rows()
         bw, bh = 46, len(rows) + 5
-        top, left = max(2, (h - bh) // 2), max(0, (w - bw) // 2)
+        top, left = max(0, (h - bh) // 2), max(0, (w - bw) // 2)
         title = " Main colour " if p["target"] == "main" else " Accent colour "
         self.box(top, left, bh, bw, title, self.styles["bold"])
         current = self.theme["primary"] if p["target"] == "main" else self.theme["secondary"]
@@ -213,7 +248,7 @@ class Live:
 
     def draw_ext(self):
         """Two choices side by side; then the steps for the chosen one."""
-        h, w = self.scr.getmaxyx()
+        h, w = self.space, self.scr.getmaxyx()[1]
         e = self.ext
         e["spans"] = []
         if e.get("steps"):
@@ -227,7 +262,7 @@ class Live:
             self.box(top, left, bh, bw, " Add the extension ", self.styles["bold"])
             for i, text in enumerate(rows):
                 self.put(top + 1 + i, left + 2, text)
-            found = "✓ it's in your browser · " if self.data.get("extension") == "ok" else ""
+            found = "✓ it's in your browser · " if self.extension == "ok" else ""
             what = "address" if e["sel"] == 0 else "path"
             self.put(top + bh - 2, left + 2, cli.clip(f"{found}y copy the {what} · ← back · Esc close", cells), curses.A_DIM)
             return
@@ -274,7 +309,7 @@ class Live:
                 _, mx, my, _, bstate = curses.getmouse()
             except curses.error:
                 return
-            if bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+            if bstate & CLICK:
                 for y1, y2, x1, x2, i in e["spans"]:
                     if y1 <= my < y2 and x1 <= mx < x2:
                         self.choose_ext(i)
@@ -371,111 +406,383 @@ class Live:
             except curses.error:
                 return
             for y, i in p.get("spans", []):
-                if y == my and bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+                if y == my and bstate & CLICK:
                     p["sel"] = i
                     self.choose(i)
 
-    # --- which apps count
-    def open_apps(self):
-        data = cli.app_rules()
-        rows = [("hide", "Don't count an app…"), ("count", "Count an app…")]
-        if data["hidden"]:
-            rows.append(("head", "Not counted (Enter: count it):"))
-            rows += [("again", name) for name in data["hidden"]]
-        if data["shown"]:
-            rows.append(("head", "Parts of the system counted as apps (Enter: don't count):"))
-            rows += [("system", name) for name in data["shown"]]
-        sel = self.apps["sel"] if self.apps else 0
-        self.apps = {"sel": min(sel, len(rows) - 1), "rows": rows, "data": data, "spans": []}
-        if rows[self.apps["sel"]][0] == "head":
-            self.apps["sel"] += 1
+    # --- menus: a list of lines. (kind, text, act): "pick" lines can be chosen and call act(), "on"/"off" show a
+    # mark in front, "red" ones are dangerous; "head" and "note" are only text.
+    CHOICES = ("pick", "on", "off", "red")
 
-    def draw_apps(self):
-        h, w = self.scr.getmaxyx()
-        a = self.apps
-        rows = a["rows"]
-        bw = min(max(44, max(cli.width(t) for _, t in rows) + 8), w - 2)
-        fit = max(1, min(len(rows), h - 6))              # (a long list scrolls inside the box)
-        first = max(0, min(a["sel"] - fit // 2, len(rows) - fit))
-        bh = fit + 4
+    def open_menu(self, title, rows, sel=None, back=None, keys=()):
+        """sel: which line is chosen at first. back(): what Esc goes back to. keys: more keys that close it."""
+        can = [i for i, row in enumerate(rows) if row[0] in self.CHOICES]
+        sel = min((i for i in can if i >= (sel or 0)), default=can[-1] if can else 0)
+        self.menu = {"title": title, "rows": rows, "sel": sel, "spans": [], "box": (0, 0, 0, 0), "back": back, "keys": keys}
+
+    def draw_menu(self):
+        h, w = self.space, self.scr.getmaxyx()[1]
+        m = self.menu
+        cells = min(max([50] + [cli.width(text) + 4 for kind, text, _ in m["rows"] if kind != "note"]), w - 6)
+        rows = []                        # (long notes continue on the next line)
+        for i, (kind, text, _) in enumerate(m["rows"]):
+            parts = textwrap.wrap(text, cells) or [""] if kind in ("note", "head") else [text]
+            rows += [(i, kind, part) for part in parts]
+        at = next(n for n, row in enumerate(rows) if row[0] == m["sel"])
+        fit = max(1, min(len(rows), h - 4))              # (a long list scrolls inside the box)
+        first = max(0, min(at - fit // 2, len(rows) - fit))
+        bw, bh = cells + 4, fit + 4
         top, left = max(0, (h - bh) // 2), max(0, (w - bw) // 2)
-        self.box(top, left, bh, bw, " Which apps count ", self.styles["bold"])
-        a["spans"] = []
-        for i in range(first, first + fit):
-            kind, text = rows[i]
-            y = top + 1 + i - first
-            if kind == "head":
-                self.put(y, left + 2, cli.clip(text, bw - 4), curses.A_DIM)
+        self.box(top, left, bh, bw, f" {m['title']} ", self.styles["bold"])
+        m["spans"], m["box"] = [], (top, left, top + bh, left + bw)
+        for y, (i, kind, text) in enumerate(rows[first: first + fit], top + 1):
+            if kind not in self.CHOICES:
+                self.put(y, left + 2, cli.clip(text, cells), self.styles["strong"] if kind == "head" else curses.A_DIM)
                 continue
-            label = f"  {text}" if kind in ("again", "system") else text
-            self.put(y, left + 2, cli.clip(" " + label, bw - 4), curses.A_REVERSE if i == a["sel"] else 0)
-            a["spans"].append((y, i))
-        self.put(top + bh - 2, left + 2, cli.clip("Enter/click choose · ↑/↓ · Esc close", bw - 4), curses.A_DIM)
+            mark = {"on": "● ", "off": "○ "}.get(kind, "")
+            attr = self.styles["red"] if kind == "red" else 0
+            self.put(y, left + 2, cli.clip(" " + mark + text, cells), attr | curses.A_REVERSE if i == m["sel"] else attr)
+            m["spans"].append((y, left, left + bw, i))
+        more = "  ↑↓ more" if fit < len(rows) else ""
+        self.put(top + bh - 2, left + 2, cli.clip(f"Enter/click choose · ↑/↓ · Esc {'back' if m['back'] else 'close'}{more}", cells), curses.A_DIM)
 
-    def apps_choose(self, i):
-        kind, text = self.apps["rows"][i]
-        if kind == "head":
-            return
-        if kind in ("hide", "count"):
-            data = self.apps["data"]
-            if kind == "count":         # the apps that aren't counted: left out, or parts of the system
-                what, names = "Count", data["hidden"] + data.get("system", [])
+    def menu_key(self, key):
+        m = self.menu
+        can = [i for i, row in enumerate(m["rows"]) if row[0] in self.CHOICES]
+        press, my, mx = self.mouse() if key == curses.KEY_MOUSE else (None, 0, 0)
+        step = 1 if key in (curses.KEY_DOWN, ord("j")) or press == "down" else -1 if key in (curses.KEY_UP, ord("k")) or press == "up" else 0
+        if key in (27, ord("q")) or key in m["keys"]:
+            self.menu = None
+            if m["back"] and key != ord("q"):
+                m["back"]()
+        elif step and can:
+            m["sel"] = can[(can.index(m["sel"]) + step) % len(can)]
+        elif key in (curses.KEY_HOME, curses.KEY_END) and can:
+            m["sel"] = can[0 if key == curses.KEY_HOME else -1]
+        elif key in (curses.KEY_ENTER, 10, 13, ord(" ")) and can:
+            m["rows"][m["sel"]][2]()
+        elif press == "click":
+            top, left, bottom, right = m["box"]
+            if not (top <= my < bottom and left <= mx < right):      # (next to the menu: closes it, like on the dashboard)
+                self.menu = None
+            for y, x1, x2, i in m["spans"]:
+                if y == my and x1 <= mx < x2:
+                    m["sel"] = i
+                    m["rows"][i][2]()
+                    break
+
+    @staticmethod
+    def mouse():
+        """("click" | "up" | "down" | None, y, x)"""
+        try:
+            _, mx, my, _, state = curses.getmouse()
+        except curses.error:
+            return None, 0, 0
+        return ("up" if state & WHEEL_UP else "down" if state & WHEEL_DOWN else
+                "click" if state & CLICK else None), my, mx
+
+    def say(self, text, seconds=4):
+        self.message = (text, time.monotonic() + seconds)
+
+    def tried(self, act, *args):
+        """Do something that can go wrong, and say so when it does. Returns its answer (None: it didn't work)."""
+        try:
+            return act(*args)
+        except (cli.Problem, ValueError, OSError) as e:
+            self.say(f"✗ {e}", 10)
+
+    # --- a question before something is deleted. The safe answer is chosen at first.
+    def question(self, title, text, yes, act):
+        self.ask = {"title": title, "text": text, "yes": yes, "sel": 0, "act": act, "spans": []}
+
+    def draw_ask(self):
+        h, w = self.space, self.scr.getmaxyx()[1]
+        a = self.ask
+        cells = min(52, w - 6)
+        text = textwrap.wrap(a["text"], cells)
+        bw, bh = cells + 4, len(text) + 6
+        top, left = max(0, (h - bh) // 2), max(0, (w - bw) // 2)
+        self.box(top, left, bh, bw, "", self.styles["red"])
+        self.put(top, left + 2, f" ! {a['title']} ", self.styles["red"])
+        for i, line in enumerate(text):
+            self.put(top + 1 + i, left + 2, line)
+        y, x, a["spans"] = top + len(text) + 2, left + 2, []
+        for i, label in enumerate((" Keep it ", f" {a['yes']} ")):
+            attr = (self.styles["red"] if i else self.styles["strong"]) | (curses.A_REVERSE if i == a["sel"] else 0)
+            end = self.put(y, x, label, attr)
+            a["spans"].append((y, x, end, i))
+            x = end + 2
+        self.put(top + bh - 2, left + 2, cli.clip("←/→ choose · Enter or click · Esc keeps it", cells), curses.A_DIM)
+
+    def ask_key(self, key):
+        a, answer = self.ask, None
+        if key in (27, ord("q"), ord("n")):
+            answer = 0
+        elif key in (curses.KEY_LEFT, curses.KEY_RIGHT, ord("h"), ord("l"), ord("\t")):
+            a["sel"] = 1 - a["sel"]
+        elif key in (curses.KEY_ENTER, 10, 13):
+            answer = a["sel"]
+        elif key == curses.KEY_MOUSE:
+            press, my, mx = self.mouse()
+            answer = next((i for y, x1, x2, i in a["spans"] if press == "click" and y == my and x1 <= mx < x2), None)
+        if answer is not None:
+            self.ask = None
+            if answer:
+                a["act"]()
             else:
-                skip = {n.lower() for n in data["hidden"] + data.get("system", [])}
-                what, names = "Don't count", [n for n in data["known"] if n.lower() not in skip]
-            text = self.ask_line(f" {what} which app? (Tab completes, Esc cancels): ", names)
-            if text is None:
-                return
+                self.say("nothing deleted")
+
+    # --- settings: the same things as on the dashboard
+    def open_settings(self, sel=None):
+        info = self.tried(cli.history_info) or {"keep": "2", "since": None, "bytes": 0}
+        rows = [("head", "Keep my history for", None)]
+        rows += [("on" if key == info["keep"] else "off", label, lambda key=key: self.keep_history(key))
+                 for key, (label, _) in store.HISTORY.items()]
+        rows += [("note", " ".join(cli.history_lines(info)), None), ("note", "", None),
+                 ("head", "Save a copy of my history", None),
+                 ("pick", "For spreadsheets (CSV)", lambda: self.export("csv")),
+                 ("pick", "For programs (JSON)", lambda: self.export("json")),
+                 ("on" if self.with_commands else "off", "With terminal commands", self.toggle_commands), ("note", "", None),
+                 ("head", "More", None),
+                 ("pick", "Which apps count…", self.open_apps),
+                 ("pick", "Kinds of apps, for recaps…", self.open_kinds),
+                 ("pick", "Colours…", self.open_picker),
+                 ("pick", "Browser extension…", self.open_ext), ("note", "", None),
+                 ("head", "Delete tracked time (asks first)", None)]
+        rows += [("red", label[:1].upper() + label[1:] + "…", lambda rng=rng: self.delete_time(rng)) for rng, label in cli.RESETS.items()]
+        if sel is None:
+            sel = next(i for i, row in enumerate(rows) if row[0] == "on")
+        self.open_menu("Settings", rows, sel, keys=(ord("m"), ord(",")))
+
+    def again(self):
+        """Draw the settings again, with the same line chosen."""
+        self.open_settings(self.menu["sel"] if self.menu else None)
+
+    def keep_history(self, keep):
+        def change(sure):
+            out = self.tried(cli.set_history, keep, sure)
+            if out and out["ok"]:
+                self.say("✓ your screen time is kept " + ("forever" if keep == "forever" else f"for {store.HISTORY[keep][0]}"))
+                self.recap_at = 0.0
+                self.again()
+            return out
+        out = change(False)
+        if out and not out["ok"]:
+            days = f"{out['days']} {'day' if out['days'] == 1 else 'days'}"
+            self.question(f"Keep only {store.HISTORY[keep][0]}?", f"That deletes {days} of older time for good. You can't undo this.",
+                          "Delete for good", lambda: change(True))
+
+    def toggle_commands(self):
+        self.with_commands = not self.with_commands
+        self.again()
+
+    def export(self, form):
+        self.say("saving…")
+        self.draw()
+        data = self.tried(cli.export_data, form, self.with_commands)
+        if data is None:
+            return
+        try:                             # in the folder you're in; if that's not possible, in your home folder
+            path = cli.save_export(data, form)
+        except cli.Problem:
+            path = self.tried(lambda: cli.save_export(data, form, folder=os.path.expanduser("~")))
+        if path:
+            self.say(f"✓ saved in {path}", 20)
+
+    def delete_time(self, rng):
+        def act():
+            if self.tried(cli.delete_time, rng):
+                self.say(f"✓ deleted everything from {cli.RESETS[rng]}, counting starts again from now", 8)
+            self.recap_at = 0.0
+            self.refresh_data()
+            self.again()
+        self.question(f"Delete {cli.RESETS[rng]}'s time?",
+                      f"Everything Petaltime tracked {cli.RESETS[rng]} will be gone for good. You can't undo this.", "Delete for good", act)
+
+    def open_picker(self):
+        self.menu, self.picker = None, {"sel": 0, "target": "main"}
+
+    def open_ext(self):
+        self.menu, self.ext = None, {"sel": 0}
+
+    # --- which apps count
+    def open_apps(self, sel=None):
+        data = cli.app_rules()
+        rows = [("pick", "Don't count an app…", lambda: self.type_app("hide", data)),
+                ("pick", "Count an app…", lambda: self.type_app("count", data))]
+        if data["hidden"]:
+            rows.append(("head", "Not counted (Enter: count it)", None))
+            rows += [("pick", name, lambda name=name: self.change_app("count", name)) for name in data["hidden"]]
+        if data["shown"]:
+            rows.append(("head", "Parts of the system counted as apps (Enter: don't count)", None))
+            rows += [("pick", name, lambda name=name: self.change_app("hide", name)) for name in data["shown"]]
+        self.open_menu("Which apps count", rows, sel, keys=(ord("a"),))
+
+    def type_app(self, action, data):
+        if action == "count":         # the apps that aren't counted: left out, or parts of the system
+            what, names = "Count", data["hidden"] + data.get("system", [])
         else:
-            kind = "count" if kind == "again" else "hide"
-        result = cli.change_apps(kind, text)
+            skip = {n.lower() for n in data["hidden"] + data.get("system", [])}
+            what, names = "Don't count", [n for n in data["known"] if n.lower() not in skip]
+        text = self.ask_line(f" {what} which app? (Tab completes, Esc cancels): ", names)
+        if text is not None:
+            self.change_app(action, text)
+
+    def change_app(self, action, text):
+        result = cli.change_apps(action, text)
         note = result["message"]
         if result.get("suggestions"):
             note += "  Did you mean: " + ", ".join(result["suggestions"]) + "?"
-        self.message = (("✓ " if result["ok"] else "✗ ") + note, time.monotonic() + 10)
-        self.open_apps()
+        self.say(("✓ " if result["ok"] else "✗ ") + note, 10)
+        self.recap_at = 0.0
+        self.open_apps(self.menu["sel"] if self.menu else None)
         self.refresh_data()
 
-    def apps_key(self, key):
-        a = self.apps
-        selectable = [i for i, (kind, _) in enumerate(a["rows"]) if kind != "head"]
-        if key in (27, ord("a"), ord("q")):
-            self.apps = None
-        elif key in (curses.KEY_DOWN, ord("j"), curses.KEY_UP, ord("k")):
-            step = 1 if key in (curses.KEY_DOWN, ord("j")) else -1
-            at = selectable.index(a["sel"]) if a["sel"] in selectable else 0
-            a["sel"] = selectable[(at + step) % len(selectable)]
-        elif key in (curses.KEY_ENTER, 10, 13, ord(" ")):
-            self.apps_choose(a["sel"])
-        elif key == curses.KEY_MOUSE:
-            try:
-                _, mx, my, _, bstate = curses.getmouse()
-            except curses.error:
+    # --- what kind of app everything is (recaps group time by it)
+    def open_kinds(self, sel=None):
+        used = (self.recap["apps"] + self.recap["sites"] if TABS[self.tab] == "recap" and self.recap else None) or self.tried(cli.all_kinds) or []
+        used = sorted(used, key=lambda i: -i["seconds"])[:60]
+        if not used:
+            self.menu = None
+            self.say("nothing tracked yet")
+            return
+        room = max(cli.width(i["name"]) for i in used)
+        room = min(room, 34)
+        rows = [("note", "Petaltime guesses what everything is. Choose one that's wrong.", None)]
+        rows += [("pick", f"{cli.clip(i['name'], room)}  {recaps.KINDS[i['kind']]}", lambda n=n, i=i: self.open_kind(i, n + 1))
+                 for n, i in enumerate(used)]
+        self.open_menu("Kinds of apps", rows, sel, keys=(ord("w"),))
+
+    def open_kind(self, item, at):
+        def choose(kind):
+            saved = self.tried(cli.choose_kind, item["name"], kind)
+            self.recap_at = 0.0
+            self.refresh_data()
+            self.open_kinds(at)
+            if saved:
+                self.say(f"✓ {item['name']}: {recaps.KINDS[kind] if kind else 'Petaltime decides again'}")
+        rows = [("on" if key == item["kind"] else "off", label, lambda key=key: choose(key)) for key, label in recaps.KINDS.items()]
+        rows += [("note", "", None), ("pick", "Let Petaltime guess", lambda: choose(None))]
+        self.open_menu(item["name"][:40], rows, next((i for i, row in enumerate(rows) if row[0] == "on"), 0), back=lambda: self.open_kinds(at))
+
+    # --- all the keys
+    HELP = [("1–7, or click a tab", "go to that tab"), ("→ Tab l  /  ← Shift+Tab h", "next / previous tab"),
+            ("↑ ↓ j k, mouse wheel", "scroll"), ("PgUp PgDn", "scroll a page"),
+            None, ("s", "sort the commands: duration, date or times run"), ("o", "turn that order round"), ("y", "copy a command"),
+            ("e", "get the browser extension"), ("u", "copy the update command, when there's a new version"),
+            None, ("p", "Recaps: week, month, half a year or year"), ("b / n", "Recaps: earlier / later"),
+            ("w", "Recaps: something has the wrong kind"),
+            None, ("m", "settings: how long your time is kept, save a copy, delete time"), ("a", "which apps count"), ("c", "colours"),
+            ("? q Esc", "this list, quit")]
+
+    def draw_help(self):
+        h, w = self.space, self.scr.getmaxyx()[1]
+        wide = w >= 84
+        rows = []
+        for item in self.HELP:
+            if not item:
+                rows.append(("", ""))
+            elif wide:
+                rows.append((f"{item[0]:<28}", item[1]))
+            else:                        # (narrow: what it does goes under the keys)
+                rows += [(item[0], "")] + [("", "  " + part) for part in textwrap.wrap(item[1], w - 10)]
+        cells = min(max(cli.width(a + b) for a, b in rows), w - 6)
+        fit = max(1, min(len(rows), h - 4))
+        top_row = self.help["top"] = max(0, min(self.help["top"], len(rows) - fit))
+        bw, bh = cells + 4, fit + 4
+        top, left = max(0, (h - bh) // 2), max(0, (w - bw) // 2)
+        self.box(top, left, bh, bw, " All keys ", self.styles["bold"])
+        for y, (a, b) in enumerate(rows[top_row: top_row + fit], top + 1):
+            x = self.put(y, left + 2, " " * cells)
+            x = self.put(y, left + 2, a, self.styles["strong"])
+            self.put(y, x, cli.clip(b, max(1, cells - cli.width(a))) if cells > cli.width(a) else "")
+        self.put(top + bh - 2, left + 2, cli.clip("Esc close" + (" · ↑/↓ more" if fit < len(rows) else ""), cells), curses.A_DIM)
+
+    def help_key(self, key):
+        press = self.mouse()[0] if key == curses.KEY_MOUSE else None
+        if key in (curses.KEY_DOWN, ord("j")) or press == "down":
+            self.help["top"] += 1
+        elif key in (curses.KEY_UP, ord("k")) or press == "up":
+            self.help["top"] -= 1
+        elif key in (27, ord("?"), ord("q"), 10, 13, ord(" "), curses.KEY_ENTER) or press == "click":
+            self.help = None
+
+    # --- recaps
+    def load_recap(self):
+        """The chosen recap. Added up again at most once a minute, unless something changed."""
+        if self.recap and time.monotonic() - self.recap_at < RECAP_EVERY:
+            return
+        self.recap_at = time.monotonic()
+        got = self.tried(cli.get_periods, self.period)
+        self.periods, self.keep = got or ([], self.keep)
+        starts = [p["start"] for p in self.periods]
+        if self.start not in starts:
+            self.start = starts[0] if starts else None
+        self.recap = self.tried(cli.get_recap, self.period, self.start) if self.start else None
+
+    def recap_page(self, cols):
+        """The buttons on top, then the recap."""
+        at = next((i for i, p in enumerate(self.periods) if p["start"] == self.start), 0)
+        line = [("  period (p): ", "sort")]
+        for key, label in PERIODS.items():
+            line.append((f" {label} ", ("sort_on" if key == self.period else "sort", "period:" + key)))
+        moves = [("  ", None), (" ← earlier (b) ", ("order" if at + 1 < len(self.periods) else "sort", "earlier")),
+                 (" later (n) → ", ("order" if at else "sort", "later")), ("  ", None),
+                 (" wrong kind? (w) ", ("copy", "kinds"))]
+        lines = [[], line] if cli.width("".join(t for t, _ in line + moves)) >= cols else [[], line + moves]
+        if len(lines[1]) == len(line):
+            lines.append(moves)
+        body = cli.recap_lines(self.recap, cols, self.keep) if self.recap else [[("  nothing to look back on yet", "dim")]]
+        return lines + [[]] + [[("  ", None)] + body[0]] + body[1:]
+
+    def recap_do(self, what):
+        """"period:week", "period" (the next one), "earlier", "later" or "kinds" """
+        if what == "kinds":
+            self.open_kinds()
+            return
+        starts = [p["start"] for p in self.periods]
+        if what.startswith("period"):
+            names = list(PERIODS)
+            self.period = what.partition(":")[2] or names[(names.index(self.period) + 1) % len(names)]
+            self.start = None
+        else:
+            at = (starts.index(self.start) if self.start in starts else 0) + (1 if what == "earlier" else -1)
+            if not 0 <= at < len(starts):
+                self.say("that's the newest one" if at < 0 else "there's nothing from before that")
                 return
-            if bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
-                for y, i in a["spans"]:
-                    if y == my:
-                        a["sel"] = i
-                        self.apps_choose(i)
-                        break
+            self.start = starts[at]
+        self.recap_at, self.scroll = 0.0, 0
+        self.refresh_data()
 
     # --- data
     def refresh_data(self):
-        d, self.live = cli.fetch(TABS[self.tab], self.sort, self.order)
-        self.apply_theme(d.get("theme") or store.load_theme())
-        self.data = d
+        if TABS[self.tab] == "recap":
+            self.load_recap()
+            try:
+                theme, self.live = cli.ask_tracker("/api/theme"), True
+            except (OSError, cli.Problem):
+                theme, self.live = store.load_theme(), False
+            self.apply_theme(theme)
+        else:
+            d, self.live = cli.fetch(TABS[self.tab], self.sort, self.order)
+            self.apply_theme(d.get("theme") or store.load_theme())
+            self.data, self.extension = d, d.get("extension", "ok")
+            self.update = d.get("update")
         self.layout()
-        self.update = d.get("update")
         self.updated = time.strftime("%H:%M:%S")
 
     def layout(self):
         self.picks = []
-        self.lines = cli.report(self.data, self.live, cols=self.scr.getmaxyx()[1] - 1, sort_button=True, picks=self.picks)
+        cols = self.scr.getmaxyx()[1] - 1
+        if TABS[self.tab] == "recap":
+            self.lines = self.recap_page(cols)
+        else:
+            self.lines = cli.report(self.data, self.live, cols=cols, sort_button=True, picks=self.picks)
 
     # --- copying a command (the numbers stand still meanwhile, so nothing moves under the cursor)
     def start_copy(self):
         if not self.picks:
-            self.message = ("no commands to copy yet", time.monotonic() + 3)
+            self.message = ("commands are on the other tabs" if TABS[self.tab] == "recap" else "no commands to copy yet", time.monotonic() + 3)
             return
         room = getattr(self, "room", max(1, self.scr.getmaxyx()[0] - 3))
         seen = [i for i, p in enumerate(self.picks) if 0 <= p["line"] - 1 - self.scroll < room]
@@ -531,7 +838,7 @@ class Live:
                 self.scroll -= 3
             elif bstate & WHEEL_DOWN:
                 self.scroll += 3
-            elif bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+            elif bstate & CLICK:
                 if self.on_copy_button(mx, my):
                     self.pick = None
                     return
@@ -552,6 +859,8 @@ class Live:
 
     def sort_by(self, sort):
         """Order the commands by duration, date or times run ("order": turn the order round), and remember it."""
+        if TABS[self.tab] == "recap":
+            return
         if sort == "order":
             self.order = "asc" if self.order == "desc" else "desc"
         else:
@@ -578,7 +887,13 @@ class Live:
         # (White, or black if the terminal says its background is light.)
         light = os.environ.get("COLORFGBG", "").rpartition(";")[2] in ("7", "15")
         curses.init_pair(4, (16 if light else 231) if many else curses.COLOR_BLACK if light else curses.COLOR_WHITE, -1)
+        curses.init_pair(5, 203 if many else curses.COLOR_RED, -1)       # deleting
+        if many:                                                         # behind a menu: text, white bars, grey bars
+            for pair, (dark_bg, light_bg) in {6: (246, 243), 7: (248, 242), 8: (240, 250)}.items():
+                curses.init_pair(pair, light_bg if light else dark_bg, -1)
+        curses.init_pair(9, curses.COLOR_MAGENTA, -1)                    # (headings behind a menu, see apply_theme)
         self.styles = {
+            None: 0,
             "strong": curses.color_pair(4) | curses.A_BOLD,
             # Explicit color: Konsole's theme otherwise draws bold text blue.
             "bold": curses.color_pair(3) | curses.A_BOLD,
@@ -591,6 +906,16 @@ class Live:
             "order": curses.color_pair(3) | curses.A_BOLD,
             "bar": 0,
             "bar2": curses.color_pair(2) if many else curses.A_DIM,
+            "red": curses.color_pair(5) | curses.A_BOLD,
+        }
+        # The page behind a menu: everything a step darker, but nothing looks like something else. (Plain A_DIM for
+        # all of it made the white and the grey bars the same, and many terminals hardly dim anything.)
+        text = curses.color_pair(6) if many else curses.A_DIM
+        self.behind = {
+            None: text, "dim": curses.color_pair(8) if many else curses.A_DIM, "sort": curses.color_pair(8) if many else curses.A_DIM,
+            "bar": curses.color_pair(7) if many else 0, "bar2": curses.color_pair(8) if many else curses.A_DIM,
+            "sort_on": text | curses.A_REVERSE, "ext": text | curses.A_REVERSE,
+            **dict.fromkeys(("head", "bold", "strong", "order", "copy"), curses.color_pair(9) if many else curses.color_pair(1) | curses.A_DIM),
         }
         curses.mousemask(curses.ALL_MOUSE_EVENTS)
         curses.mouseinterval(0)
@@ -603,12 +928,13 @@ class Live:
                 last = time.monotonic()
             self.draw()
             key = self.scr.getch()
-            if self.picker is not None or self.ext is not None or self.apps is not None:
+            if self.ask or self.help or self.menu or self.picker is not None or self.ext is not None:
                 if key == curses.KEY_RESIZE:
                     curses.update_lines_cols()
                     self.refresh_data()
                 elif key != -1:
-                    (self.ext_key if self.ext else self.apps_key if self.apps else self.picker_key)(key)
+                    (self.ask_key if self.ask else self.help_key if self.help else self.menu_key if self.menu
+                     else self.ext_key if self.ext else self.picker_key)(key)
                 continue
             if self.pick is not None:
                 if key != -1:
@@ -618,10 +944,16 @@ class Live:
                 self.start_copy()
                 continue
             if key == ord("c"):
-                self.picker = {"sel": 0, "target": "main"}
+                self.open_picker()
                 continue
             if key == ord("e"):
-                self.ext = {"sel": 0}
+                self.open_ext()
+                continue
+            if key in (ord("m"), ord(",")):
+                self.open_settings()
+                continue
+            if TABS[self.tab] == "recap" and key in (ord("p"), ord("b"), ord("n"), ord("w")):
+                self.recap_do({"p": "period", "b": "earlier", "n": "later", "w": "kinds"}[chr(key)])
                 continue
             if key == ord("a"):
                 self.open_apps()
@@ -632,8 +964,8 @@ class Live:
             if key in (ord("q"), ord("Q"), 27):
                 return
             if key == ord("?"):
-                self.hint_until = time.monotonic() + HINT_SECS
-                self.message = ("", 0.0)
+                self.help = {"top": 0}
+                continue
             if key == ord("u") and self.update:
                 import core
                 cmd = cli.update_command()
@@ -666,20 +998,20 @@ class Live:
                     self.scroll -= 3
                 elif bstate & WHEEL_DOWN:
                     self.scroll += 3
-                elif my == 0 and bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+                elif my == 0 and bstate & CLICK:
                     for start, end, i in self.tab_spans:
                         if start <= mx < end:
                             self.select(i)
-                elif bstate & (curses.BUTTON1_PRESSED | curses.BUTTON1_CLICKED):
+                elif bstate & CLICK:
                     if self.on_copy_button(mx, my):
                         self.start_copy()
                         continue
                     if self.ext_span and self.ext_span[0] == my and self.ext_span[1] <= mx < self.ext_span[2]:
-                        self.ext = {"sel": 0}
+                        self.open_ext()
                         continue
                     for y, start, end, sort in self.sort_spans:
                         if y == my and start <= mx < end:
-                            self.sort_by(sort)
+                            (self.recap_do if TABS[self.tab] == "recap" else self.sort_by)(sort)
                             break
             elif key == curses.KEY_RESIZE:
                 curses.update_lines_cols()   # pick up the new window size, then re-lay out

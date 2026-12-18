@@ -8,6 +8,10 @@ Everything you can type, press or set, in one place. Explanations are in the [gu
 |---|---|
 | `petaltime` (or `petaltime live`) | Live full-screen view |
 | `petaltime today` · `yesterday` · `week` · `last-week` · `month` · `last-month` | Print a report (`lastweek`, `last_week` and so on also work) |
+| `petaltime recap` | This month in a few numbers: the total, what you did (coding, games, music...), your top apps and websites, your busiest day, and how it compares with the month before |
+| `petaltime recap week` · `half-year` · `year` | The same for another period. Add `last` for the one before, e.g. `petaltime recap year last` |
+| `petaltime kinds` | What kind of app everything is, for recaps |
+| `petaltime kinds Krita creating` | Correct one. Kinds: `coding` `games` `music` `videos` `chatting` `browsing` `creating` `work` `other`, or `guess` to let Petaltime decide again |
 | `petaltime status` | What's counted right now, and which methods Petaltime uses on your desktop |
 | `petaltime color` | Show the current colours and the ready-made ones (`colour` and `theme` work too) |
 | `petaltime color MAIN` | Set the main colour; the accent becomes a darker shade of it |
@@ -36,23 +40,29 @@ also `grey`, `petal`, `rose`, `violet`, `aqua` and `mint`) or a hex code: `#87af
 
 | Key | What it does |
 |---|---|
-| **1**–**6**, or click a tab | Today, Yesterday, This week, Last week, This month, Last month |
+| **1**–**7**, or click a tab | Today, Yesterday, This week, Last week, This month, Last month, Recaps |
 | **→** **Tab** **l** / **←** **Shift+Tab** **h** | Next / previous tab |
 | **↓** **j** / **↑** **k**, mouse wheel | Scroll |
 | **PgDn** / **PgUp** | Scroll a page |
 | **s**, or click the sort line under "Top commands" | Sort the commands by **Duration** (total time), **Date** (when it last ran) or **Times run**. "Date" shows each day as its own block, packed into as many columns as fit, and counts each day separately. Remembered, and used by `petaltime today` and the other reports too |
 | **o**, or click the **↓/↑** button after the sort line | Turn the order round: shortest, oldest or fewest first (and back). Remembered too |
 | **y**, or click **copy (y)** under "Top commands" | Copy a command: **↑/↓** choose one, **←/→** switch between columns, **Enter** or a click copies it, **Esc** cancels. The numbers pause meanwhile. (Outside KDE this needs `wl-clipboard`, `xclip` or `xsel`) |
+| **p** (in Recaps), or click a period | Week, month, half a year or year |
+| **b** / **n** (in Recaps), or click **earlier** / **later** | The recap before / after this one |
+| **w** (in Recaps), or click **wrong kind?** | Choose what kind of app something is, when Petaltime guessed wrong |
+| **m** or **,** | Settings: how long your time is kept, saving a copy of it (CSV or JSON, in the folder you started `petaltime` in), and deleting tracked time. Also leads to the colours, which apps count, kinds of apps and the browser extension. Deleting always asks first, with "Keep it" chosen |
 | **c** | Open the colour picker |
 | **a** | Choose which apps count: don't count one, or count one that isn't counted. **↑/↓** and **Enter** (or a click) choose; while typing a name, **Tab** completes it (again: the next match), **Ctrl+U** clears, **Esc** cancels |
 | **e**, or click the button under "Websites with sound" | Get the browser extension: **←/→** and **Enter** (or a click) choose your browser, then it shows the steps. **y** copies the path, **←** goes back, **Esc** closes |
 | **u** | Copy the update command, when there's a new version (then quit, paste it and press Enter) |
-| **?** | Show the key help at the bottom again (it shows for 30 seconds after starting; every key works whether it's showing or not) |
+| **?** | All keys, with what they do. (The most important ones are always at the bottom) |
 | **q** or **Esc** | Quit |
 
 **In the colour picker:** **↑/↓** (or **j/k**) to move · **Enter**, **Space** or a click to choose · **a** to switch between the main
 and accent colour · "automatic" (accent only) makes it a darker shade of the main colour · "custom…" lets you type a hex
 code · **Esc**, **c** or **q** to close.
+
+**In the other menus:** **↑/↓** to move · **Enter**, **Space** or a click to choose · **Esc**, or a click next to the menu, to close.
 
 ## Dashboard
 

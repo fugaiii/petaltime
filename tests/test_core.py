@@ -1251,6 +1251,194 @@ class RecapTests(unittest.TestCase):
         self.assertEqual((r["total"], r["apps"], r["busiest"], r["longest"], r["latest"], r["commands"], r["before"]), (0, [], None, None, None, None, None))
 
 
+try:
+    import curses
+
+    import petaltime_live as live
+except ImportError:        # (Windows has no curses, and no live view)
+    curses = live = None
+
+
+class FakeCurses:
+    """The parts of curses the live view uses. Colours are remembered, nothing is sent to a terminal."""
+    def __init__(self, colors=256):
+        self.COLORS, self.pairs = colors, {}
+
+    def __getattr__(self, name):
+        return getattr(curses, name)
+
+    def init_pair(self, n, fg, bg):
+        self.pairs[n] = fg
+
+    def color_pair(self, n):
+        return n << 8
+
+    def nothing(self, *args):
+        return None
+
+    curs_set = start_color = use_default_colors = mousemask = mouseinterval = update_lines_cols = nothing
+
+
+class FakeScreen:
+    """Presses the given keys (a string, or numbers like curses.KEY_DOWN), then quits. Keeps what was on screen
+    before each key in `seen`, and the colours of the last picture in `cells`."""
+    def __init__(self, rows, cols, keys):
+        self.size, self.keys, self.cells, self.seen = (rows, cols), [ord(k) if isinstance(k, str) else k for k in keys] + [27] * 4 + [ord("q")], {}, []
+
+    def getmaxyx(self):
+        return self.size
+
+    def erase(self):
+        self.cells = {}
+
+    def addstr(self, y, x, ch, attr=0):
+        self.cells[y, x] = (ch, attr)
+
+    def picture(self):
+        return "\n".join("".join(self.cells.get((y, x), (" ", 0))[0] for x in range(self.size[1])).rstrip() for y in range(self.size[0]))
+
+    def getch(self):
+        self.seen.append((self.picture(), dict(self.cells)))
+        return self.keys.pop(0)
+
+    def keypad(self, on):
+        pass
+
+    timeout = keypad
+
+    def refresh(self):
+        pass
+
+
+@unittest.skipIf(live is None, "no terminal view on Windows")
+class LiveViewTests(unittest.TestCase):
+    """The live view and the commands it shares its logic with, without a tracker (so on the saved data)."""
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for patch in (mock.patch.object(cli, "API", "http://127.0.0.1:9"), mock.patch.object(cli, "_db", None),
+                      mock.patch.object(store, "DATA_DIR", folder.name), mock.patch.object(store, "DB_PATH", os.path.join(folder.name, "test.db"))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.db = store.connect()
+        self.addCleanup(store.save_setting, "kinds", {})
+        self.addCleanup(self.db.close)
+        t = dt.datetime.now().replace(hour=0, minute=0, second=1, microsecond=0)
+        with self.db:
+            for days, name, kind in ((0, "Krita", "focus"), (0, "Konsole", "focus"), (0, "youtube.com", "web"), (400, "Old game", "focus")):
+                start = (t - dt.timedelta(days=days)).timestamp()
+                self.db.execute("INSERT INTO intervals(kind,name,start,end) VALUES (?,?,?,?)", (kind, name, start, start + 1800 + len(name)))
+            store.save_history(self.db, "forever")
+
+    def count(self):
+        return self.db.execute("SELECT COUNT(*) FROM intervals").fetchone()[0]
+
+    def run_live(self, keys, rows=44, cols=130, colors=256):
+        scr = FakeScreen(rows, cols, keys)
+        with mock.patch.object(live, "curses", FakeCurses(colors)):
+            view = live.Live(scr)
+            view.run()
+        return scr, view
+
+    def bars(self, cells):
+        return [next(cells[y, x][1] for x in range(130) if cells.get((y, x), " ")[0] == "█") for y in range(44)
+                if any(cells.get((y, x), " ")[0] == "█" for x in range(130))]
+
+    def test_bars_stay_different_behind_a_menu(self):
+        for colors in (256, 8):
+            for key in "ame?":
+                scr, _ = self.run_live(key, colors=colors)
+                before, behind = self.bars(scr.seen[0][1]), self.bars(scr.seen[1][1])
+                self.assertNotEqual(before[0], before[1], (key, colors))
+                self.assertNotEqual(behind[0], behind[1], (key, colors))        # (they were both dimmed white)
+            styles = self.run_live("m", colors=256)[1].behind
+            self.assertEqual(len({styles["bar"], styles["bar2"], styles["head"], styles[None]}), 4)
+
+    def test_the_keys_stay_at_the_bottom(self):
+        with mock.patch.object(live.time, "monotonic", side_effect=iter(range(0, 10 ** 7, 100)).__next__):      # (every look at the clock: 100 s later)
+            for rows, cols, keys in ((44, 130, "7maa"), (24, 60, "7m"), (12, 60, "7m"), (30, 236, "")):
+                for picture, _ in self.run_live(keys, rows, cols)[0].seen:
+                    bottom = " ".join(picture.split("\n")[-2:])
+                    self.assertIn("q quit", bottom, (rows, cols))
+                    self.assertIn("1–7 tabs", bottom, (rows, cols))
+
+    def test_only_a_clear_yes_deletes(self):
+        down = [curses.KEY_DOWN]
+        today = ["m", curses.KEY_END, curses.KEY_UP, curses.KEY_UP, 10]         # Settings, then "Today…"
+        for answer in ([], [27], [10], ["n"], ["q"], [curses.KEY_RIGHT, curses.KEY_LEFT, 10], down + [10], [" "], ["y", 10]):
+            scr, _ = self.run_live(today + answer)
+            self.assertIn("Delete today's time?", scr.seen[len(today)][0])
+            self.assertEqual(self.count(), 4, answer)
+        self.run_live(today + [curses.KEY_RIGHT, 10])
+        self.assertEqual(self.count(), 1)                                        # (only the old game is left)
+
+    def test_a_shorter_history_asks_first(self):
+        shorter = ["m", curses.KEY_HOME, 10]                                     # "2 months"
+        scr, _ = self.run_live(shorter + [10])
+        self.assertIn("That deletes 1 day of older time", " ".join(scr.seen[3][0].split()))
+        self.assertEqual((self.count(), store.history(self.db)), (4, "forever"))
+        self.run_live(shorter + [curses.KEY_RIGHT, 10])
+        self.assertEqual((self.count(), store.history(self.db)), (3, "2"))
+
+    def test_export_never_overwrites(self):
+        with tempfile.TemporaryDirectory() as folder:
+            names = [os.path.basename(cli.save_export(b"x", "csv", folder=folder)) for _ in range(3)]
+            self.assertEqual(len(set(names)), 3)
+            with self.assertRaises(cli.Problem):
+                cli.save_export(b"y", "csv", os.path.join(folder, names[0]))
+            with open(os.path.join(folder, names[0]), "rb") as f:
+                self.assertEqual(f.read(), b"x")
+            with self.assertRaises(cli.Problem):
+                cli.save_export(b"y", "csv", folder=os.path.join(folder, "not here"))
+
+    def test_recaps_tab(self):
+        scr, view = self.run_live("7ppppbn")
+        pictures = [p for p, _ in scr.seen]
+        self.assertIn("What you did", pictures[1])
+        self.assertIn("Creating", pictures[1])
+        self.assertEqual(view.period, "month")                                   # (four times p: all the way round)
+        scr, _ = self.run_live(["7", "w", 10])
+        self.assertIn("Kinds of apps", scr.seen[2][0])
+        self.assertIn("● ", scr.seen[3][0])
+
+    def test_an_empty_history(self):
+        with self.db:
+            self.db.execute("DELETE FROM intervals")
+        scr, _ = self.run_live("7pbnwm")
+        self.assertIn("nothing to look back on yet", scr.seen[1][0])
+        self.assertEqual(cli.all_kinds(), [])
+
+    def test_recap_lines_fit(self):
+        r = cli.get_recap("month", dt.date.today().replace(day=1).isoformat())
+        for before in (None, 60):
+            data = {**r, "before": before and {"start": "2026-11-01", "total": 60},
+                    "apps": [{**i, "before": before} for i in r["apps"]], "kinds": [{**k, "before": before} for k in r["kinds"]]}
+            for cols in (50, 60, 84, 100, 236):
+                for line in cli.recap_lines(data, cols, "2"):
+                    self.assertLessEqual(cli.width("".join(t for t, _ in line)), cols, line)
+
+    def test_names_of_recaps(self):
+        for args, name in ((("month", "2026-11-01", "2026-11-30"), "November 2026"), (("week", "2026-11-30", "2026-12-06"), "30 November – 6 December 2026"),
+                           (("week", "2026-12-14", "2026-12-20", True), "14 – 20 December 2026 so far"), (("half", "2026-01-01", "2026-06-30"), "January – June 2026"),
+                           (("year", "2026-01-01", "2026-12-31"), "2026")):
+            self.assertEqual(cli.recap_name(*args), name)
+        self.assertEqual([cli.difference(*x) for x in ((7200, 3600), (0, 3600), (3600, 3630), (60, 0), (60, None))],
+                         ["1 h 00 m more", "1 h 00 m less", "about the same", "new", ""])
+
+    def test_kinds_by_name(self):
+        for text, key in (("Games", "games"), ("work and study", "work"), ("guess", ""), ("video", "videos"), ("nonsense", None)):
+            self.assertEqual(cli.kind_key(text), key)
+        with mock.patch("builtins.print") as said:
+            cli.kinds(["krita", "work", "and", "study"])
+            self.assertIn("Work and study", said.call_args[0][0])
+            self.assertEqual(recap.chosen_kinds(), {"krita": "work"})
+            cli.kinds(["Krita", "guess"])
+        self.assertEqual(recap.chosen_kinds(), {})
+        for args in (["Krta", "work"], ["Krita"], ["Krita", "nonsense"]):
+            with self.assertRaises(SystemExit):
+                cli.kinds(args)
+
+
 class HistoryTests(unittest.TestCase):
     """How long the history is kept, and exporting it. Nothing may ever be deleted by mistake."""
     NOW = dt.datetime(2026, 12, 18, 12)
