@@ -43,8 +43,7 @@ keep it for **6 months**, **1 year** or **forever** instead: in **Settings** on 
 `petaltime history 1 year` on Linux. A year takes up roughly 15 MB. Choosing a shorter time asks first if that would
 delete something. Terminal commands are always deleted after 2 months, because they can hold private things.
 
-The dashboard and the terminal show this month and last month. For older days,
-[save a copy of your history](#saving-a-copy-of-your-history).
+Older months show up in [recaps](#recaps), and in [a copy of your history](#saving-a-copy-of-your-history).
 
 ## Supported systems
 
@@ -189,7 +188,7 @@ after you reload them.
 
 ### The dashboard (Linux and Windows)
 
-Open **http://127.0.0.1:7777** in any browser. Tabs: **Today, Yesterday, This week, Last week, This month, Last month**
+Open **http://127.0.0.1:7777** in any browser. Tabs: **Today, Yesterday, This week, Last week, This month, Last month, [Recaps](#recaps)**
 (they stay at the top while you scroll; the name **Petaltime** on the left opens Petaltime on GitHub).
 It shows your total, a chart by hour or day, apps, websites with sound, and (on Linux) your terminal commands. Long
 lists show the first few lines; **Show all** opens the rest. The menu next to the commands changes their order:
@@ -214,6 +213,25 @@ the same command. [All commands](options.md#petaltime-command-linux) · [All liv
 Every command you run in bash, zsh or fish is timed. Identical commands are grouped, e.g.
 `(3×)  make — 2 m  (1 failed, exit 2)`. Exit codes are only shown when a command failed.
 **Start a command with a space** and it won't be logged (handy for anything private).
+
+## Recaps
+
+The **Recaps** tab sums up a **week**, **month**, **half a year** or **year**: your total, what kinds of things you did,
+your top apps and websites, your busiest day and hours, and a few little things like your longest time without a break.
+Everything is compared with the period before. One that isn't over yet is compared with the same part of the last one, so
+the first week of December with the first week of November. When a month, half a year or year is over, the dashboard says
+once that its recap is ready.
+
+- **Kinds of apps:** the spider graph shows up to six kinds (coding, games, music, videos, chatting, browsing, creating,
+  work and study). Petaltime knows many apps and websites, and on Linux it also reads what an app's own menu entry says.
+  If it's wrong, click **Something in the wrong place?** and choose the right kind. The list it starts with is
+  [`src/kinds.conf`](../src/kinds.conf); please tell us when something should be different for everyone.
+- The further out a corner is, the more time you spent. Small ones are drawn a bit bigger than they are, so you can see
+  them; the exact times are next to them. The dashed line is the period before.
+- **Make a picture** draws a recap as an image to save or copy. You choose what's on it. It's made on your computer, and
+  nothing is uploaded.
+- Petaltime keeps 2 months unless you choose more, so for longer recaps, [keep your history for longer](#how-long-its-kept).
+  Terminal commands are only kept for 2 months, so longer recaps know only the newest ones.
 
 ## Saving a copy of your history
 

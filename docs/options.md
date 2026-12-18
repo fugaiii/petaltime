@@ -59,7 +59,7 @@ code · **Esc**, **c** or **q** to close.
 | What | How |
 |---|---|
 | Address | http://127.0.0.1:7777 |
-| Open straight on a tab | add `#r=` and the tab: `#r=today`, `yesterday`, `week`, `last-week`, `month`, `last-month` (e.g. http://127.0.0.1:7777/#r=week) |
+| Open straight on a tab | add `#r=` and the tab: `#r=today`, `yesterday`, `week`, `last-week`, `month`, `last-month`, `recap` (e.g. http://127.0.0.1:7777/#r=week) |
 | Light or dark | **Settings** → **Automatic** (follows your system), **Light** or **Dark**. Your browser remembers it |
 | Colours | **Settings** → **Colour** |
 | Which apps count | **Settings** → **Choose apps** (see [choosing which apps count](guide.md#choosing-which-apps-count)) |
@@ -68,6 +68,9 @@ code · **Esc**, **c** or **q** to close.
 | Browser extension | when no browser has it, "Websites with sound" says so: click **Get the extension**, choose your browser and follow the steps. It's also under **Settings** → **Set up**. On Windows this menu also opens by itself the first time, and from the tray icon → **Get the browser extension** |
 | Keep my history for | **Settings** → **2 months**, **6 months**, **1 year** or **Forever** (see [how long it's kept](guide.md#how-long-its-kept)) |
 | Save a copy of my history | **Settings** → **CSV** or **JSON**, with or without terminal commands |
+| Recaps | the **Recaps** tab: a week, month, half a year or year (see [recaps](guide.md#recaps)) |
+| What kind of app something is | **Recaps** → **Something in the wrong place?** |
+| A recap as a picture | **Recaps** → **Make a picture** → **Save it** or **Copy it** |
 | Long lists | the first few lines are shown; **Show all** opens the rest |
 | Less movement | the fades, gliding and smooth scrolling are off when your system is set to reduce animations |
 | Delete tracked time | **Settings** → **Delete tracked time**: today, this week or this month (asks first) |

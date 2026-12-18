@@ -210,23 +210,25 @@
   .spider .now { fill: color-mix(in srgb, var(--main) 38%, transparent); stroke: var(--main); stroke-width: 3; stroke-linejoin: round; }
   .spider .was { fill: none; stroke: var(--ink-2); stroke-width: 1.75; stroke-dasharray: 5 6; stroke-linejoin: round; opacity: .75; }
   .spider circle { fill: var(--main); }
-  .spider text { fill: var(--ink); font-size: 16px; font-weight: 500; } .spider text.t { fill: var(--ink-2); font-size: 14.5px; font-weight: 400; }
+  .spider text { fill: var(--ink); font-size: 16px; font-weight: 500; } .spider text.t { fill: var(--ink-2); font-size: 14.5px; font-weight: 400; } .spider.near text { font-size: 23px; } .spider.near text.t { font-size: 20px; }
   .legend { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; margin-top: .75rem; color: var(--ink-2); }
   .legend span::before { content: ""; display: inline-block; width: 1.5rem; margin-right: .5rem; vertical-align: .25rem; border-top: 3px solid var(--main); } .legend .was::before { border-top: 2px dashed var(--ink-2); }
   .legend .more { margin: 0 0 0 auto; }
-  .tops { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.125rem; }
+  .cards > section { display: flex; flex-direction: column; } .cards > .sum { display: block; }
+  .tops { list-style: none; margin: 0; padding: 0; flex: 1; display: grid; align-content: space-between; gap: 1.125rem; } .tops:has(li:nth-child(-n + 3):last-child) { align-content: start; }
   .tops li { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; align-items: baseline; gap: 0 .75rem; }
   .tops .n { font-size: 1.75rem; line-height: 2rem; font-weight: 500; color: var(--main); }
   .tops .nm { font-size: 1.1875rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tops .v { white-space: nowrap; } .tops .d { grid-column: 2 / -1; color: var(--ink-2); font-size: .9375rem; }
   .word { font-size: 3rem; line-height: 3.5rem; letter-spacing: -.02em; font-weight: 500; }
-  .dayhours { display: grid; grid-template-columns: repeat(24, 1fr); align-items: end; gap: 3px; height: 11rem; margin-top: 1.5rem; }
+  .dayhours { display: grid; grid-template-columns: repeat(24, 1fr); align-items: end; gap: 3px; height: 11rem; margin-top: auto; } .dayhours.week7 { grid-template-columns: repeat(7, 1fr); gap: .375rem; height: 6rem; }
   .dayhours i { display: block; min-height: 3px; border-radius: .375rem .375rem 2px 2px; background: var(--tone); transform-origin: 50% 100%; } .dayhours i.top { background: var(--main); }
+  .week7line { grid-template-columns: repeat(7, 1fr) !important; text-align: center; }
   .hourline { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: .5rem; color: var(--ink-2); font-size: .875rem; }
-  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1.25rem 2rem; margin-top: .75rem; }
+  .facts { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); align-content: space-evenly; gap: 1.25rem 2rem; margin-top: .75rem; }
   .facts b { display: block; font-size: 1.375rem; line-height: 1.75rem; font-weight: 500; overflow-wrap: anywhere; } .facts b.cmd { font: 500 1.0625rem/1.75rem var(--mono); } .facts span { color: var(--ink-2); }
-  .kinds { max-height: min(30rem, 50vh); overflow-y: auto; overscroll-behavior: contain; margin: 0 -.25rem 0 0; padding-right: .25rem; }
-  .kinds li { display: block; padding: 0; } .kinds li > button { display: flex; align-items: center; gap: 1rem; width: 100%; min-height: 3rem; padding: .25rem 1.25rem; border: 0; border-radius: .875rem; background: none; text-align: left; cursor: pointer; }
+  .chips.kinds { max-height: min(30rem, 50vh); overflow-y: auto; overscroll-behavior: contain; margin: 0 -.25rem 0 0; padding-right: .25rem; }
+  .chips.kinds li { display: block; padding: 0; } .kinds li > button { display: flex; align-items: center; gap: 1rem; width: 100%; min-height: 3rem; padding: .25rem 1.25rem; border: 0; border-radius: .875rem; background: none; text-align: left; cursor: pointer; }
   .kinds li > button:hover { background: var(--hover); } .kinds .nm { flex: 1; } .kinds .k { color: var(--ink-2); }
   .kinds .choice { flex-wrap: wrap; margin: .25rem 1.25rem 1rem; --tall: 2.25rem; --side: .875rem; --text: .9375rem; } .kinds .pill { flex-wrap: inherit; }
   #shareMenu { width: min(56rem, calc(100vw - 1.5rem)); }
@@ -1106,6 +1108,7 @@ function drawRecap(fresh) {
   const list = (items, word) => `<ol class="tops">${items.slice(0, 5).map((i, n) => `<li><span class="n">${n + 1}</span><span class="nm" title="${esc(i.name)}">${esc(i.name)}</span><span class="v">${fmt(i.seconds)}</span>` +
     (i.before === null ? "" : `<span class="d">${i.before ? change(i.seconds, i.before) : "wasn't used before"}</span>`) + `</li>`).join("")}</ol>`;
   const peak = r.hours.indexOf(Math.max(...r.hours)), most = Math.max(...r.hours, 1), facts = [];
+  facts.push([fmt(r.average), "on an average day"], [String(r.apps.length), r.apps.length === 1 ? "app used" : "different apps"]);
   if (r.longest) facts.push([fmt(r.longest.seconds), `longest without a break, on ${onDay(r.longest.date)}`]);
   if (r.latest) facts.push([new Date("2000-01-01T" + r.latest.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), `your latest night, on ${onDay(r.latest.date)}`]);
   if (r.new.length) facts.push([r.new.join(", "), r.new.length === 1 ? "new app" : "new apps"]);
@@ -1114,13 +1117,16 @@ function drawRecap(fresh) {
     facts.push([r.commands.longest.cmd, `your longest command, ${fmt(r.commands.longest.seconds)}`, 1]);
     facts.push([String(r.commands.count), `commands run${r.commands.failed ? `, ${r.commands.failed} failed` : ""}${r.commands.complete ? "" : " (only the last 2 months are kept)"}`]);
   }
-  const was = r.before && r.kinds.some(k => k.before);
+  const was = r.before && r.kinds.some(k => k.before), other = r.kinds.find(k => k.key === "other").seconds, mostDay = Math.max(...r.weekdays, 1);
+  const weekday = (i, how) => say(new Date(2024, 0, 1 + i), { weekday: how });      // (January 1, 2024 was a Monday)
   box.innerHTML = `<section class="w12 sum">${FLOWER}<h2>${esc(rcName(r))}${r.so_far ? " so far" : ""}</h2><div class="big" id="rcTotal"></div>
       <p>${long}${than ? ` ${than === "about the same" ? "About the same as" : than.replace(/^./, c => c.toUpperCase()) + " than"} ${whenBefore(r)}.` : ""}</p></section>
-    <section class="w7"><h2>${top && top.seconds ? "Mostly " + top.name.toLowerCase() : "What you did"}</h2><p class="note">The kinds of things you spent your time on</p><svg class="spider" viewBox="-290 -215 580 430" role="img"></svg>
+    <section class="w7"><h2>${top && top.seconds ? "Mostly " + top.name.toLowerCase() : "What you did"}</h2><p class="note">The kinds of things you spent your time on${other > r.total * .05 ? `. ${fmt(other)} didn't fit any of them` : ""}</p><svg class="spider" viewBox="-290 -215 580 430" role="img"></svg>
       <div class="legend">${was ? `<span>${esc(name)}</span><span class="was">${esc(r.period === "month" ? say(dayOf(r.before.start), { month: "long" }) : r.period === "year" ? r.before.start.slice(0, 4) : r.period === "week" ? "The week before" : "The half year before")}</span>` : ""}<button class="more" data-kinds>Something in the wrong place?</button></div></section>
     <section class="w5"><h2>Your top apps</h2><p class="note">${r.before ? "Compared with " + whenBefore(r).replace(/^(in|by) /, m => m === "in " ? "" : "") : "Where most of your time went"}</p>${r.apps.length ? list(r.apps) : `<p class="note">No apps this time</p>`}</section>
-    <section class="w5"><h2>Your busiest day</h2><p class="note">${onDay(r.busiest.date)}</p><div class="word">${esc(say(dayOf(r.busiest.date), { weekday: "long" }))}</div><p class="note">${fmt(r.busiest.seconds)} at the computer</p></section>
+    <section class="w5"><h2>Your busiest day</h2><p class="note">${onDay(r.busiest.date)}</p><div class="word">${esc(say(dayOf(r.busiest.date), { weekday: "long" }))}</div><p class="note">${fmt(r.busiest.seconds)} at the computer${r.period === "week" ? "" : `. ${weekday(r.weekdays.indexOf(mostDay), "long")}s are usually the busiest`}</p>
+      <div class="dayhours week7" role="img" aria-label="${r.weekdays.map((d, i) => weekday(i, "long") + ": " + fmt(d)).join(", ")}">${r.weekdays.map(d => `<i class="${d === mostDay ? "top" : ""}" style="height:${d / mostDay * 100}%"></i>`).join("")}</div>
+      <div class="hourline week7line">${r.weekdays.map((d, i) => `<span>${weekday(i, "short")}</span>`).join("")}</div></section>
     <section class="w7"><h2>Busiest around ${clock(peak)}</h2><p class="note">When you're at the computer, hour by hour</p><div class="dayhours" role="img" aria-label="${r.hours.map((h, i) => clock(i) + ": " + fmt(h)).join(", ")}">${r.hours.map((h, i) => `<i class="${i === peak ? "top" : ""}" style="height:${h / most * 100}%"></i>`).join("")}</div>
       <div class="hourline">${[0, 6, 12, 18].map(h => `<span>${clock(h)}</span>`).join("")}</div></section>
     ${r.sites.length ? `<section class="w5"><h2>Websites with sound</h2><p class="note">What you listened to and watched</p>${list(r.sites)}</section>` : ""}
@@ -1148,13 +1154,15 @@ let spiderAt = null, spiderRun = 0;
 function spider(svg, r, fresh) {
   const { axes, now, was } = spiderData(r), n = axes.length, R = 145, keys = axes.map(k => k.key).join();
   const shape = far => far.map((f, i) => SIDE(i, n).map(v => (v * f * R).toFixed(1)).join()).join(" ");
+  const near = svg.clientWidth > 0 && svg.clientWidth < 420, below = near ? 25 : 19;    // (bigger words when the web is drawn small)
+  svg.classList.toggle("near", near);
   svg.setAttribute("aria-label", axes.map(k => `${k.name}: ${fmt(k.seconds)}`).join(", "));
   svg.innerHTML = [.25, .5, .75, 1].map(f => `<polygon class="web" points="${shape(axes.map(() => f))}"/>`).join("") +
     axes.map((k, i) => `<line class="web" x1="0" y1="0" x2="${SIDE(i, n)[0] * R}" y2="${SIDE(i, n)[1] * R}"/>`).join("") +
     (was ? `<polygon class="was" points="${shape(was)}"/>` : "") + `<polygon class="now"/>` + axes.map(() => `<circle r="5"/>`).join("") +
     axes.map((k, i) => {
       const [x, y] = SIDE(i, n), at = Math.abs(x) < .01 ? "middle" : x > 0 ? "start" : "end", px = x * (R + 18), py = y * (R + 18) + (y < -.9 ? -14 : y > .9 ? 12 : -2);
-      return `<text x="${px}" y="${py}" text-anchor="${at}">${esc(k.name)}</text><text class="t" x="${px}" y="${py + 19}" text-anchor="${at}">${fmt(k.seconds)}</text>`;
+      return `<text x="${px}" y="${py}" text-anchor="${at}">${esc(k.name)}</text><text class="t" x="${px}" y="${py + below}" text-anchor="${at}">${fmt(k.seconds)}</text>`;
     }).join("");
   const body = svg.querySelector(".now"), dots = [...svg.querySelectorAll("circle")];
   const put = far => { body.setAttribute("points", shape(far)); dots.forEach((c, i) => { c.setAttribute("cx", SIDE(i, n)[0] * far[i] * R); c.setAttribute("cy", SIDE(i, n)[1] * far[i] * R); }); };
@@ -1221,13 +1229,15 @@ function paintRecap() {
   probe.remove();
   const text = (t, x, y, size, color, weight = 500, align = "left", max = 2000) => {
     c.font = `${weight} ${size}px "Google Sans", sans-serif`; c.fillStyle = color; c.textAlign = align;
-    t = String(t); if (c.measureText(t).width > max) { while (t && c.measureText(t + "…").width > max) t = t.slice(0, -1); t += "…"; }
+    t = String(t); while (size > 24 && c.measureText(t).width > max) c.font = `${weight} ${--size}px "Google Sans", sans-serif`;
+    if (c.measureText(t).width > max) { while (t && c.measureText(t + "…").width > max) t = t.slice(0, -1); t += "…"; }
     c.fillText(t, x, y); return c.measureText(t).width;
   };
   const box = (x, y, w, h, rad, color) => { c.beginPath(); c.roundRect(x, y, w, h, rad); c.fillStyle = color; c.fill(); };
-  const petals = (x, y, k, color, alpha) => {
-    const p = new Path2D(FLOWER.match(/ d="([^"]+)"/)[1]);
-    for (let i = 0; i < 5; i++) { c.save(); c.globalAlpha = alpha; c.translate(x, y); c.rotate(i * 72 * Math.PI / 180); c.scale(k, k); c.fillStyle = color; c.fill(p); c.restore(); }
+  const petals = (x, y, k, color, alpha) => {     // (one shape, so see-through petals don't show where they overlap)
+    const one = new Path2D(FLOWER.match(/ d="([^"]+)"/)[1]), all = new Path2D();
+    for (let i = 0; i < 5; i++) all.addPath(one, new DOMMatrix().rotate(i * 72));
+    c.save(); c.globalAlpha = alpha; c.translate(x, y); c.scale(k, k); c.fillStyle = color; c.fill(all); c.restore();
   };
   c.clearRect(0, 0, W, H);
   box(0, 0, W, H, 0, page);
@@ -1246,8 +1256,10 @@ function paintRecap() {
   const apps = on("apps") ? r.apps.slice(0, on("kinds") ? 3 : 5) : [], smallH = small.length ? 168 : 0;
   const spiderOn = on("kinds"), room = foot - 40 - y - (small.length ? smallH + 24 : 0);
   if (spiderOn) {
-    const h = apps.length ? room : room, w = apps.length ? full * .56 : full, { axes, now } = spiderData(r), R = Math.min(h * .31, w * .27), cx = M + w / 2, cy = y + h / 2 + 6, n = axes.length;
+    const h = room, w = apps.length ? full * .56 : full, { axes, now } = spiderData(r), R = Math.min(h * .3, w * .27), cx = M + w / 2, cy = y + h / 2 + 32, n = axes.length;
     box(M, y, w, h, 40, tile);
+    const first = [...axes].sort((p, q) => q.seconds - p.seconds)[0];
+    text("Mostly " + first.name.toLowerCase(), M + 40, y + 66, 34, ink, 500, "left", w - 80);
     const path = far => { c.beginPath(); far.forEach((f, i) => { const [a, b] = SIDE(i, n); c.lineTo(cx + a * f * R, cy + b * f * R); }); c.closePath(); };
     c.strokeStyle = line; c.lineWidth = 2.5; c.lineJoin = "round";
     for (const f of [.25, .5, .75, 1]) { path(axes.map(() => f)); c.stroke(); }
@@ -1262,7 +1274,11 @@ function paintRecap() {
     box(ax, y, w, h, 40, tile);
     text("Top apps", ax + 40, y + 66, 34, ink);
     const row = (h - 100) / apps.length;
-    apps.forEach((a, i) => { const ry = y + 100 + row * i + row / 2; text(i + 1, ax + 40, ry + 14, 56, main); text(a.name, ax + 104, ry - 4, 34, ink, 500, "left", w - 140); text(fmt(a.seconds), ax + 104, ry + 38, 30, ink2, 400); });
+    apps.forEach((a, i) => { const ry = y + 92 + row * i + row / 2;
+      if (!spiderOn) {    // (the whole width: one line each, the time at the end)
+        text(i + 1, ax + 40, ry + 18, 56, main); text(a.name, ax + 112, ry + 14, 40, ink, 500, "left", w - 400); text(fmt(a.seconds), ax + w - 40, ry + 14, 38, ink2, 400, "right"); return;
+      }
+      text(i + 1, ax + 40, ry + 14, 56, main); text(a.name, ax + 104, ry - 4, 34, ink, 500, "left", w - 140); text(fmt(a.seconds), ax + 104, ry + 38, 30, ink2, 400); });
   }
   if (!spiderOn && !apps.length) { box(M, y, full, room, 40, tile); petals(W / 2, y + room / 2 + 10, Math.min(room / 260, 2.4), tone, 1); }
   small.forEach(([label, word, more], i) => {

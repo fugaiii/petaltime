@@ -187,6 +187,13 @@ def recap(db, period, start, now, kind_of, hidden=None, extra_intervals=(), extr
         return sorted(out, key=lambda i: (-i["seconds"], i["name"]))
 
     days, hours = by_day_and_hour(now_t["spans"])
+    week = [[0.0, 0] for _ in range(7)]          # Monday to Sunday: time, and how many of them there were so far
+    day = a.date()
+    while day <= dt.date.fromtimestamp(max(s, e - 1)):
+        if first is not None and day >= dt.date.fromtimestamp(first):
+            week[day.weekday()][0] += days.get(day, 0)
+            week[day.weekday()][1] += 1
+        day += dt.timedelta(days=1)
     sittings = store.merge(now_t["spans"], SITTING_BREAK)
     longest = max(sittings, key=lambda x: x[1] - x[0], default=None)
     latest = None                                # how late it got, the latest night: (hours after midnight, date)
@@ -222,6 +229,7 @@ def recap(db, period, start, now, kind_of, hidden=None, extra_intervals=(), extr
                    "before": old["kinds"].get(key, 0) if old else None} for key in KINDS],
         "busiest": busiest and {"date": busiest[0].isoformat(), "seconds": round(busiest[1])},
         "hours": [round(h) for h in hours],
+        "weekdays": [round(t / max(1, n)) for t, n in week],      # an average Monday, Tuesday...
         "longest": longest and {"date": date(longest[0]), "seconds": round(longest[1] - longest[0])},
         "latest": latest and {"date": latest[1].date().isoformat(), "time": latest[1].strftime("%H:%M")},
         "new": [i["name"] for i in apps if i["name"] not in known][:3] if tracked_before else [],

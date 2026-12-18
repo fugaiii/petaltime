@@ -1191,6 +1191,21 @@ class RecapTests(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)), [n for n in names if names.count(n) > 1])
         self.assertEqual(names, [n.lower() for n in names])
 
+    def test_a_game_stays_a_game_after_it_is_uninstalled(self):
+        self.add((2026, 12, 2, 10), 60, "Obscure Game")
+        store.remember_kinds(self.db, {"obscure game": "games", "never used": "games"})
+        changes = self.db.total_changes
+        store.remember_kinds(self.db, {})
+        self.assertEqual(store.remembered_kinds(self.db), {"obscure game": "games"})
+        self.assertEqual(self.db.total_changes, changes)           # (nothing new: nothing written)
+        self.db.execute("UPDATE options SET value='broken' WHERE key='kinds'")
+        self.assertEqual(store.remembered_kinds(self.db), {})
+
+    def test_an_average_weekday(self):
+        for day in (2, 9):                                         # (two Wednesdays, and the 16th with nothing)
+            self.add((2026, 12, day, 10), 60)
+        self.assertEqual(self.get("month", 2026, 12, 1)["weekdays"], [0, 0, 2400, 0, 0, 0, 0])
+
     def test_choosing_a_kind(self):
         try:
             recap.choose_kind("Krita", "work")
@@ -1426,6 +1441,8 @@ class ServerTests(unittest.TestCase):
         self.assertNotIn("TEMPORARY", page)
         for look in ("auto", "light", "dark"):
             self.assertIn(f'data-look="{look}"', page)
+        for period in recap.PERIODS:
+            self.assertIn(f'data-p="{period}"', page)
         for url in re.findall(r'(?:src|href)="(http[^"]+)"|url\((http[^)]+)\)', page):    # (nothing is loaded from the internet)
             self.assertTrue("".join(url).startswith("https://github.com/fugaiii/petaltime"), url)
 

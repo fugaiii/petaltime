@@ -3,6 +3,16 @@
 Every version, newest first. The part for each version is also shown at the top of its
 [release page](https://github.com/fugaiii/petaltime/releases).
 
+## 4.2.0
+
+- **Recaps!** The new **Recaps** tab sums up a week, a month, half a year or a whole year: your total, your top apps and
+  websites, your busiest day and hours, and little things like your longest time without a break. Each is compared with
+  the one before.
+- **What do you do all day?** A spider graph shows how much of your time was coding, games, music, videos, chatting,
+  browsing, creating or work. Petaltime guesses what kind of app something is, and you can correct it.
+- **A picture to share:** save a recap as an image, with only the things on it that you choose. It's made on your computer.
+- Want recaps of half a year or a year? Keep your history for longer in **Settings**: it's 2 months until you change it.
+
 ## 4.1.0
 
 - **Keep your history for longer.** Petaltime still deletes time older than 2 months, unless you choose **6 months**,

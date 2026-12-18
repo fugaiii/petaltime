@@ -24,7 +24,7 @@ import recap
 import store
 import webext
 
-VERSION = "4.1.0"
+VERSION = "4.2.0"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 LATEST_URL = "https://github.com/fugaiii/petaltime/releases/latest"   # always the newest release
 PORT = 7777
@@ -1033,6 +1033,7 @@ class Tracker:
             return
         self.last_prune = time.time()
         self.fix_steam_names()
+        self.remember_kinds()
         keep = store.history(self.db)
         deleted = store.prune(self.db, *store.history_cutoffs(keep))
         if deleted["intervals"] or deleted["commands"]:
@@ -1091,7 +1092,19 @@ class Tracker:
             return deleted
 
     def kind_finder(self):
-        return recap.kind_finder(recap.read_kinds(resource("kinds.conf")), self.platform.app_kinds(), recap.chosen_kinds())
+        with self.lock:
+            remembered = store.remembered_kinds(self.db)
+        return recap.kind_finder(recap.read_kinds(resource("kinds.conf")), {**remembered, **self.platform.app_kinds()}, recap.chosen_kinds())
+
+    def remember_kinds(self):
+        """The system only knows what kind of app something is while it's installed. Note it down for everything that
+        was used, so a game is still a game in a recap after it's gone (caller commits)."""
+        try:
+            kinds = self.platform.app_kinds()
+        except Exception as e:      # (a broken shortcut file mustn't stop anything else)
+            log("looking up kinds of apps failed:", repr(e))
+            return
+        store.remember_kinds(self.db, kinds)
 
     def recaps(self, period):
         """Which recaps there are, and the kinds an app can have."""

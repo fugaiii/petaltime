@@ -128,6 +128,25 @@ def save_history(db, keep):
     db.execute("INSERT OR REPLACE INTO options(key, value) VALUES ('history', ?)", (keep,))
 
 
+def remembered_kinds(db):
+    """Kinds of apps noted down while they were installed (see recap.py): {name in lower case: kind}"""
+    row = db.execute("SELECT value FROM options WHERE key='kinds'").fetchone()
+    try:
+        saved = json.loads(row[0]) if row else {}
+    except ValueError:
+        saved = {}
+    return {str(k): str(v) for k, v in saved.items()} if isinstance(saved, dict) else {}
+
+
+def remember_kinds(db, kinds):
+    """Adds the kinds of every app in the history. Only writes when there's something new. Caller commits."""
+    saved = remembered_kinds(db)
+    used = {name.lower() for (name,) in db.execute("SELECT DISTINCT name FROM intervals WHERE kind NOT IN ('web', 'system')")}
+    new = {**saved, **{name: kinds[name] for name in used if name in kinds}}
+    if new != saved:
+        db.execute("INSERT OR REPLACE INTO options(key, value) VALUES ('kinds', ?)", (json.dumps(new, ensure_ascii=False),))
+
+
 def history_cutoffs(keep, now=None):
     """(apps and websites, commands): unix times before which they're deleted. None: never."""
     months = HISTORY[keep][1]
