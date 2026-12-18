@@ -142,7 +142,7 @@ def days_before(db, before):
 
 def history_info(db):
     first = db.execute("SELECT MIN(start) FROM intervals").fetchone()[0]
-    size = sum(os.path.getsize(p) for p in (DB_PATH, DB_PATH + "-wal") if os.path.exists(p))
+    size = os.path.getsize(DB_PATH) if os.path.exists(DB_PATH) else 0     # (not its -wal file: that's only a buffer)
     return {"keep": history(db), "since": first and dt.date.fromtimestamp(first).isoformat(), "bytes": size}
 
 

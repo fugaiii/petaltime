@@ -3,6 +3,7 @@
 
 Each platform (petaltimed.py for Linux, petaltime_windows.py for Windows) supplies a
 `Platform` object that knows how to name apps and which apps are playing sound."""
+import datetime
 import difflib
 import fnmatch
 import json
@@ -19,6 +20,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import recap
 import store
 import webext
 
@@ -683,6 +685,11 @@ class SteamGames:
                     names.setdefault(appid, name[0].strip())
         self.names = names
 
+    def kinds(self):
+        """{name in lower case: "games"} for everything installed with Steam, except Steam's own helpers."""
+        self._refresh()
+        return {n.lower(): "games" for n in self.names.values() if not n.lower().startswith(("proton", "steam linux", "steamworks"))}
+
     def name(self, ident):
         """The game's real name for 'steam_app_<id>', 'Steam game <id>' or a bare id;
         'Steam game <id>' when it isn't installed (so a raw 'steam_app_<id>' is never shown)."""
@@ -720,6 +727,10 @@ class Platform:
 
     def installed_apps(self):
         """The apps installed here, for checking names people type: {id or name: the name shown in reports}."""
+        return {}
+
+    def app_kinds(self):
+        """What this system says about its apps: {name in lower case: one of recap.KINDS}."""
         return {}
 
     def has_desktop(self):
@@ -1079,6 +1090,30 @@ class Tracker:
                 self.open[k] = [None, now, now, k]
             return deleted
 
+    def kind_finder(self):
+        return recap.kind_finder(recap.read_kinds(resource("kinds.conf")), self.platform.app_kinds(), recap.chosen_kinds())
+
+    def recaps(self, period):
+        """Which recaps there are, and the kinds an app can have."""
+        now = store.range_bounds("today")[2]
+        return {"periods": recap.periods(period, self._first(), now), "kinds": recap.KINDS, "keep": self.history()["keep"]}
+
+    def _first(self):
+        with self.lock:
+            return self.db.execute("SELECT MIN(start) FROM intervals").fetchone()[0]
+
+    def recap(self, period, start):
+        """On its own connection: a year is a lot to add up, and counting mustn't wait for it."""
+        with self.lock:
+            self.rules.refresh()
+            extra = [(k[0], k[1], a, b) for _, a, b, k in self.closed + list(self.open.values())]
+            cmds = [(cmd, dur, ex, st) for st, dur, ex, _cwd, cmd in self.read_cmd_log(self.platform.cmd_log)]
+        db = store.connect()
+        try:
+            return recap.recap(db, period, start, store.range_bounds("today")[2], self.kind_finder(), self.rules.is_hidden, extra, cmds)
+        finally:
+            db.close()
+
     def history(self):
         with self.lock:
             return store.history_info(self.db)
@@ -1110,6 +1145,7 @@ class Tracker:
         out["ask_browser"] = (self.platform.asks_on_dashboard and out["extension"] != "ok"
                               and store.browser_choice() is None)
         out["desktop"] = self.platform.has_desktop()
+        out["recap"] = recap.newest_finished(self._first(), store.range_bounds("today")[2])
         return out
 
     # --- which apps count (the dashboard's Apps menu, the live view's "a")
@@ -1262,6 +1298,20 @@ def make_handler(tracker):
                 self._send(200, tracker.app_rules())
             elif url.path == "/api/history":
                 self._send(200, tracker.history())
+            elif url.path in ("/api/recaps", "/api/recap"):
+                query = parse_qs(url.query)
+                period, start = query.get("period", ["month"])[0], query.get("start", [""])[0]
+                if period not in recap.PERIODS:
+                    return self._send(400, {"error": "bad period"})
+                if url.path == "/api/recaps":
+                    return self._send(200, tracker.recaps(period))
+                try:
+                    start = datetime.datetime.strptime(start, "%Y-%m-%d")
+                    if not 2000 <= start.year <= 2200:
+                        raise ValueError
+                except ValueError:
+                    return self._send(400, {"error": "bad start"})
+                self._send(200, tracker.recap(period, start))
             elif url.path == "/api/export":
                 query = parse_qs(url.query)
                 form = query.get("format", ["csv"])[0]
@@ -1326,6 +1376,13 @@ def make_handler(tracker):
                 except (ValueError, KeyError, TypeError, AttributeError):
                     return self._send(400, {"error": "bad body"})
                 self._send(200, out)      # ("ok": false: it would delete "days" days, so ask first)
+            elif url.path == "/api/kinds":
+                try:
+                    data = json.loads(body)
+                    recap.choose_kind(data["name"], data.get("kind"))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    return self._send(400, {"error": "bad kind"})
+                self._send(200, {"ok": True})
             elif url.path == "/api/theme":
                 try:
                     data = json.loads(body)

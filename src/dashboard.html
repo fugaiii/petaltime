@@ -192,6 +192,48 @@
   summary:hover { color: var(--ink); }
   details p { max-width: 45rem; margin: .5rem .25rem 0; }
 
+  /* ---- recaps */
+  .recapbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: 2.5rem 0 1rem; position: relative; z-index: 2; }
+  .recapbar .select { margin-right: auto; } .recapbar .select .btn { min-height: 2.75rem; border-radius: 1.375rem; min-width: 15rem; font-size: 1rem; }
+  .recapbar > .btn { min-height: 2.75rem; border-radius: 1.375rem; }
+  .recapbar .menu { max-height: 21rem; overflow-y: auto; overscroll-behavior: contain; }
+  .cards { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: .75rem; }
+  .cards > section { position: relative; grid-column: span 6; min-width: 0; padding: 1.75rem 2rem; border-radius: 1.75rem; background: var(--tile); overflow: hidden; }
+  .cards h2 { margin-bottom: .25rem; } .cards .note { margin-bottom: 1.25rem; font-size: 1rem; line-height: 1.5rem; }
+  .cards > .w12 { grid-column: span 12; } .cards > .w7 { grid-column: span 7; } .cards > .w5 { grid-column: span 5; }
+  .cards > .sum { padding: 2.25rem 2.5rem; background: var(--main); color: var(--on-main); }
+  .sum .big { margin-top: 1rem; } .sum .big small { color: inherit; opacity: .8; }
+  .sum p { position: relative; max-width: 36rem; margin-top: 1.25rem; font-size: 1.375rem; line-height: 1.875rem; }
+  .sum .flower { position: absolute; right: -4rem; top: 50%; width: 30rem; height: 30rem; margin-top: -15.5rem; fill: currentColor; opacity: .16; }
+  .spider { display: block; width: 100%; max-width: 37rem; height: auto; margin: 0 auto; overflow: visible; }
+  .spider .web { fill: none; stroke: var(--line); stroke-width: 1.5; }
+  .spider .now { fill: color-mix(in srgb, var(--main) 38%, transparent); stroke: var(--main); stroke-width: 3; stroke-linejoin: round; }
+  .spider .was { fill: none; stroke: var(--ink-2); stroke-width: 1.75; stroke-dasharray: 5 6; stroke-linejoin: round; opacity: .75; }
+  .spider circle { fill: var(--main); }
+  .spider text { fill: var(--ink); font-size: 16px; font-weight: 500; } .spider text.t { fill: var(--ink-2); font-size: 14.5px; font-weight: 400; }
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; margin-top: .75rem; color: var(--ink-2); }
+  .legend span::before { content: ""; display: inline-block; width: 1.5rem; margin-right: .5rem; vertical-align: .25rem; border-top: 3px solid var(--main); } .legend .was::before { border-top: 2px dashed var(--ink-2); }
+  .legend .more { margin: 0 0 0 auto; }
+  .tops { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.125rem; }
+  .tops li { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; align-items: baseline; gap: 0 .75rem; }
+  .tops .n { font-size: 1.75rem; line-height: 2rem; font-weight: 500; color: var(--main); }
+  .tops .nm { font-size: 1.1875rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tops .v { white-space: nowrap; } .tops .d { grid-column: 2 / -1; color: var(--ink-2); font-size: .9375rem; }
+  .word { font-size: 3rem; line-height: 3.5rem; letter-spacing: -.02em; font-weight: 500; }
+  .dayhours { display: grid; grid-template-columns: repeat(24, 1fr); align-items: end; gap: 3px; height: 11rem; margin-top: 1.5rem; }
+  .dayhours i { display: block; min-height: 3px; border-radius: .375rem .375rem 2px 2px; background: var(--tone); transform-origin: 50% 100%; } .dayhours i.top { background: var(--main); }
+  .hourline { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: .5rem; color: var(--ink-2); font-size: .875rem; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1.25rem 2rem; margin-top: .75rem; }
+  .facts b { display: block; font-size: 1.375rem; line-height: 1.75rem; font-weight: 500; overflow-wrap: anywhere; } .facts b.cmd { font: 500 1.0625rem/1.75rem var(--mono); } .facts span { color: var(--ink-2); }
+  .kinds { max-height: min(30rem, 50vh); overflow-y: auto; overscroll-behavior: contain; margin: 0 -.25rem 0 0; padding-right: .25rem; }
+  .kinds li { display: block; padding: 0; } .kinds li > button { display: flex; align-items: center; gap: 1rem; width: 100%; min-height: 3rem; padding: .25rem 1.25rem; border: 0; border-radius: .875rem; background: none; text-align: left; cursor: pointer; }
+  .kinds li > button:hover { background: var(--hover); } .kinds .nm { flex: 1; } .kinds .k { color: var(--ink-2); }
+  .kinds .choice { flex-wrap: wrap; margin: .25rem 1.25rem 1rem; --tall: 2.25rem; --side: .875rem; --text: .9375rem; } .kinds .pill { flex-wrap: inherit; }
+  #shareMenu { width: min(56rem, calc(100vw - 1.5rem)); }
+  .share { display: grid; grid-template-columns: minmax(0, 25rem) minmax(0, 1fr); gap: 2rem; align-items: center; }
+  .share canvas { display: block; width: 100%; height: auto; border-radius: 1.25rem; }
+  .toggles { display: grid; gap: .75rem; margin-bottom: 1.25rem; } .toggles .switch { margin: 0; }
+
   /* ---- menus: frosted glass over the page. Only what's right behind them is blurred: the rest of the page stays
      sharp, dimmed exactly like while copying a command (.picker). */
   .ext { width: min(37.5rem, calc(100vw - 1.5rem)); padding: 1.5rem; border: 0; border-radius: 1.75rem; color: var(--ink); background: var(--glass-menu); box-shadow: var(--shadow);
@@ -294,17 +336,22 @@
   .reveal { opacity: 0; transform: translateY(.5rem); }
   .reveal.shown { opacity: 1; transform: none; transition: opacity .25s ease, transform .25s var(--ease); transition-delay: var(--wait, 0ms); }
 
-  @media (max-width: 1375px) { #nav { --side: .875rem; --text: .9375rem; } header .btn { font-size: 1rem; padding: .25rem 1.25rem; } }
+  @media (max-width: 1530px) { #nav { --side: .875rem; --text: .9375rem; } header .btn { font-size: 1rem; padding: .25rem 1.25rem; } }
   @media (max-width: 1180px) { #settings { width: min(37.5rem, calc(100vw - 1.5rem)); } .columns { grid-template-columns: minmax(0, 1fr); } }
-  @media (max-width: 1111px) {
+  @media (max-width: 1290px) {
     header .wrap { flex-wrap: wrap; padding-top: .875rem; padding-bottom: .875rem; }
     #nav { order: 3; width: 100%; --side: .5rem; --text: 1rem; } #nav button, #nav .pill span { flex: 1 1 auto; }
+    .cards > section, .cards > .w7, .cards > .w5 { grid-column: span 12; }
     .twig { width: 22.5rem; height: 13.5rem; }
   }
   @media (max-width: 770px) {
     .wrap { padding: 0 .75rem; }
     h1 { margin-left: .25rem; }
     #nav { display: grid; grid-template-columns: repeat(3, 1fr); --tall: 2.75rem; --side: .25rem; --text: .9375rem; }
+    #nav button:last-of-type, #nav .pill span:last-child { grid-column: 1 / -1; }
+    .cards > section { padding: 1.25rem; border-radius: 1.25rem; } .cards > .sum { padding: 1.5rem 1.25rem; } .sum p { font-size: 1.125rem; line-height: 1.625rem; } .sum .flower { width: 18rem; height: 18rem; margin-top: -9rem; right: -7rem; }
+    .recapbar { padding-top: 1.5rem; } .recapbar .select, .recapbar .select .btn, .recapbar > .btn, .recapbar .tabs { width: 100%; } .word { font-size: 2.25rem; line-height: 2.75rem; }
+    .share { grid-template-columns: minmax(0, 1fr); } .share canvas { max-width: 15rem; margin: 0 auto; }
     .overview { padding: 1.5rem .25rem 0; }
     .twig { width: 11.25rem; height: 6.75rem; right: 0; top: .25rem; }
     .overview h2 { max-width: 48%; } .big { margin: 1.5rem 0 0 -3px; font-size: 4rem; line-height: 4rem; } .big small { font-size: 1.875rem; }
@@ -348,12 +395,16 @@
     <button data-r="last-week">Last week</button>
     <button data-r="month">This month</button>
     <button data-r="last-month">Last month</button>
+    <button data-r="recap">Recaps</button>
   </div>
   <button class="btn" id="settingsBtn" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>Settings</button>
 </div></header>
 <main>
   <div class="wrap" id="body">
     <div class="update" id="update" hidden></div>
+
+    <div id="report">
+    <div class="update" id="recapReady" hidden><span></span><button class="btn add" id="recapSee">See it</button><button class="btn" id="recapLater">Not now</button></div>
 
     <section class="part overview">
       <svg class="twig" viewBox="0 0 500 300" aria-hidden="true"><path class="wood" stroke-width="9" d="M490,40 C462,48 436,70 396,78"/><path class="wood" stroke-width="7" d="M398,78 C340,88 300,84 246,110"/><path class="wood" stroke-width="5.5" d="M248,109 C200,132 160,130 104,168"/><path class="wood" stroke-width="4.5" d="M396,78 C380,120 384,150 356,186 M300,91 C284,70 262,60 244,36 M170,135 C158,116 146,108 128,98"/><g transform="translate(452 56) rotate(64) scale(0.8)"><path class="leaf" d="M0,0 C12,-26 48,-32 80,-4 C52,20 16,22 0,0Z"/><path class="leaf2" d="M0,0 Q38,-8 80,-4 C52,20 16,22 0,0Z"/></g><g transform="translate(212 126) rotate(78) scale(0.62)"><path class="leaf" d="M0,0 C12,-26 48,-32 80,-4 C52,20 16,22 0,0Z"/><path class="leaf2" d="M0,0 Q38,-8 80,-4 C52,20 16,22 0,0Z"/></g><g transform="translate(262 56) rotate(-38) scale(0.56)"><path class="leaf" d="M0,0 C12,-26 48,-32 80,-4 C52,20 16,22 0,0Z"/><path class="leaf2" d="M0,0 Q38,-8 80,-4 C52,20 16,22 0,0Z"/></g><g transform="translate(104 168) rotate(-122) scale(0.66)"><path class="dot" d="M0,0 C-22,-10 -22,-40 0,-52 C22,-40 22,-10 0,0Z"/><path style="fill:var(--petal)" d="M0,0 C-22,-10 -22,-40 0,-52 C6,-34 6,-16 0,0Z"/><path class="leaf2" d="M0,5 C-14,1 -16,-12 -13,-20 C-6,-13 6,-13 13,-20 C16,-12 14,1 0,5Z"/></g><g transform="translate(126 97) rotate(-64) scale(0.54)"><path class="dot" d="M0,0 C-22,-10 -22,-40 0,-52 C22,-40 22,-10 0,0Z"/><path style="fill:var(--petal)" d="M0,0 C-22,-10 -22,-40 0,-52 C6,-34 6,-16 0,0Z"/><path class="leaf2" d="M0,5 C-14,1 -16,-12 -13,-20 C-6,-13 6,-13 13,-20 C16,-12 14,1 0,5Z"/></g><g transform="translate(243 36) rotate(-34) scale(0.6)"><path class="dot" d="M0,0 C-22,-10 -22,-40 0,-52 C22,-40 22,-10 0,0Z"/><path style="fill:var(--petal)" d="M0,0 C-22,-10 -22,-40 0,-52 C6,-34 6,-16 0,0Z"/><path class="leaf2" d="M0,5 C-14,1 -16,-12 -13,-20 C-6,-13 6,-13 13,-20 C16,-12 14,1 0,5Z"/></g><g transform="translate(352 190) rotate(14) scale(0.6)"><path class="petal" transform="rotate(0)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(144)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(288)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(72)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(216)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="stamen" d="M0,0 L0.0,-38.0"/><circle class="dot" cx="0.0" cy="-38.0" r="5"/><path class="stamen" d="M0,0 L36.1,-11.7"/><circle class="dot" cx="36.1" cy="-11.7" r="5"/><path class="stamen" d="M0,0 L22.3,30.7"/><circle class="dot" cx="22.3" cy="30.7" r="5"/><path class="stamen" d="M0,0 L-22.3,30.7"/><circle class="dot" cx="-22.3" cy="30.7" r="5"/><path class="stamen" d="M0,0 L-36.1,-11.7"/><circle class="dot" cx="-36.1" cy="-11.7" r="5"/><circle class="mid" r="13"/></g><g transform="translate(404 74) rotate(-20) scale(0.48)"><path class="petal" transform="rotate(0)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(144)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(288)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(72)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(216)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="stamen" d="M0,0 L0.0,-38.0"/><circle class="dot" cx="0.0" cy="-38.0" r="5"/><path class="stamen" d="M0,0 L36.1,-11.7"/><circle class="dot" cx="36.1" cy="-11.7" r="5"/><path class="stamen" d="M0,0 L22.3,30.7"/><circle class="dot" cx="22.3" cy="30.7" r="5"/><path class="stamen" d="M0,0 L-22.3,30.7"/><circle class="dot" cx="-22.3" cy="30.7" r="5"/><path class="stamen" d="M0,0 L-36.1,-11.7"/><circle class="dot" cx="-36.1" cy="-11.7" r="5"/><circle class="mid" r="13"/></g><g transform="translate(264 102) rotate(30) scale(0.42)"><path class="petal" transform="rotate(0)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(144)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(288)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(72)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(216)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="stamen" d="M0,0 L0.0,-38.0"/><circle class="dot" cx="0.0" cy="-38.0" r="5"/><path class="stamen" d="M0,0 L36.1,-11.7"/><circle class="dot" cx="36.1" cy="-11.7" r="5"/><path class="stamen" d="M0,0 L22.3,30.7"/><circle class="dot" cx="22.3" cy="30.7" r="5"/><path class="stamen" d="M0,0 L-22.3,30.7"/><circle class="dot" cx="-22.3" cy="30.7" r="5"/><path class="stamen" d="M0,0 L-36.1,-11.7"/><circle class="dot" cx="-36.1" cy="-11.7" r="5"/><circle class="mid" r="13"/></g></svg>
@@ -378,6 +429,18 @@
       <div id="cmds"></div><button class="more" id="cmdsMore" hidden></button></section>
 
     <details id="how"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg>How is time counted?</summary><p>The app you're using counts until 5 minutes pass without input. Anything playing sound counts too, and so do Zoom meetings and the always-on apps in your apps.conf while you're here. If two things happen at once, the total counts that time once. Apps and websites used for under 15 seconds aren't listed. How long your history is kept is up to you, in Settings. This page refreshes every minute.</p></details>
+    </div>
+
+    <div class="recap" id="recap" hidden>
+      <div class="recapbar">
+        <div class="tabs choice" id="rcPeriod" role="group" aria-label="How long a recap"><button data-p="week">Week</button><button data-p="month">Month</button><button data-p="half">Half a year</button><button data-p="year">Year</button></div>
+        <div class="select"><button class="btn" id="rcWhen" type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="rcWhenMenu" aria-label="Which recap"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></button>
+          <ul class="menu" id="rcWhenMenu" role="listbox" aria-label="Which recap" hidden></ul></div>
+        <button class="btn add" id="rcShare">Make a picture</button>
+      </div>
+      <div class="notice" id="rcNote" hidden><span></span><button class="btn">Keep more</button></div>
+      <div class="cards" id="rcCards"></div>
+    </div>
   </div>
   <div id="spare" aria-hidden="true"></div>
 </main>
@@ -412,6 +475,21 @@
   <p class="fail" role="alert"></p>
   <div class="row end"><button class="btn" data-close>Keep it</button><button class="btn danger" id="sureGo">Delete for good</button></div>
 </dialog>
+<dialog class="ext" id="kindsMenu" aria-label="Kinds of apps">
+  <h2>Kinds of apps</h2>
+  <p>Petaltime guesses what everything is. Click one that's wrong, and choose the right kind.</p>
+  <ul class="chips kinds" id="kindsList"></ul>
+  <div class="row end"><button class="btn add" data-close>Done</button></div>
+</dialog>
+<dialog class="ext" id="shareMenu" aria-label="Make a picture">
+  <div class="share"><canvas id="shareCanvas" width="1080" height="1350" role="img" aria-label="Preview of the picture"></canvas>
+    <div><h2>Make a picture</h2>
+      <p>Choose what's on it. It's made on your computer, and only goes where you send it.</p>
+      <div class="toggles"><label class="switch"><input type="checkbox" data-on="kinds" checked> Kinds of apps</label><label class="switch"><input type="checkbox" data-on="apps" checked> Top apps</label>
+        <label class="switch"><input type="checkbox" data-on="site"> Top website</label><label class="switch"><input type="checkbox" data-on="day" checked> Busiest day</label></div>
+      <p class="said" id="shareSaid" role="status"></p>
+      <div class="row"><button class="btn add" id="shareSave">Save it</button><button class="btn" id="shareCopy">Copy it</button><button class="btn" data-close>Close</button></div></div></div>
+</dialog>
 <dialog class="ext" id="ext" aria-label="Browser extension"></dialog>
 <dialog class="ext apps-menu" id="appsMenu" aria-label="Which apps count">
   <h2>Which apps count</h2>
@@ -431,7 +509,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const tip = $("tip");
-let range = new URLSearchParams(location.hash.slice(1)).get("r") || "today";
+let range = new URLSearchParams(location.hash.slice(1)).get("r") || "today";   // (a name from the tabs, or "recap")
 
 function fmt(s) {
   s = Math.round(s);
@@ -946,10 +1024,305 @@ if (new URLSearchParams(location.search).has("browser")) {   // (from the Window
   openExt();
 }
 
+// ---- recaps: a week, month, half a year or year in a few cards
+const kindsMenu = $("kindsMenu"), shareMenu = $("shareMenu");
+let rc = null, rcPeriod = "month", rcStart = "", rcList = [], rcKinds = {}, rcKey = "", rcMove = null, rcTicket = 0;
+try { rcPeriod = localStorage.getItem("recapPeriod") || "month"; } catch (e) {}
+if (!["week", "month", "half", "year"].includes(rcPeriod)) rcPeriod = "month";
+const dayOf = text => new Date(text + "T00:00"), say = (date, how) => date.toLocaleDateString([], how);
+function rcName(r, short) {   // "November 2026", "December 14 – 20", "January – June 2026", "2026"
+  const a = dayOf(r.start), b = dayOf(r.end);
+  if (rcPeriodOf(r) === "year") return String(a.getFullYear());
+  if (rcPeriodOf(r) === "month") return say(a, short ? { month: "long" } : { month: "long", year: "numeric" });
+  return new Intl.DateTimeFormat([], rcPeriodOf(r) === "half" ? { month: "long", year: "numeric" } : { day: "numeric", month: "long" }).formatRange(a, b);
+}
+const rcPeriodOf = r => r.period || rcPeriod;
+const onDay = text => say(dayOf(text), { day: "numeric", month: "long" });
+const clock = h => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric" });
+function whenBefore(r) {   // "in October", "by this point in October", "the week before"
+  const was = { period: r.period, start: r.before.start, end: r.before.start }, name = r.period === "month" ? say(dayOf(was.start), { month: "long" }) : r.before.start.slice(0, 4);
+  if (r.period === "week") return r.so_far ? "by this point last week" : "the week before";
+  if (r.period === "half") return r.so_far ? "by this point in the half year before" : "in the half year before";
+  return (r.so_far ? "by this point in " : "in ") + name;
+}
+function change(now, was) { return was === null ? "" : !was ? "new" : Math.abs(now - was) < 60 ? "about the same" : `${fmt(Math.abs(now - was))} ${now > was ? "more" : "less"}`; }
+
+async function loadRecap(smooth) {
+  document.title = "Petaltime: your recaps";
+  rcMove ||= pillRow($("rcPeriod"));
+  for (const b of $("rcPeriod").querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.p === rcPeriod);
+  rcMove();
+  const ticket = ++rcTicket, asked = rcPeriod;
+  let list, d = null;
+  try {
+    list = await (await fetch("/api/recaps?period=" + asked)).json();
+    const start = list.periods.some(p => p.start === rcStart) ? rcStart : (list.periods[0] || {}).start;
+    if (start) d = await (await fetch(`/api/recap?period=${asked}&start=${start}`)).json();
+  } catch (e) {
+    if (ticket === rcTicket && !rc) $("rcCards").innerHTML = `<section class="w12"><p class="fail">Can't reach Petaltime. Is it running?</p></section>`;
+    return;
+  }
+  if (ticket !== rcTicket) return;
+  rcList = list.periods; rcKinds = list.kinds; rcStart = d ? d.start : "";
+  const span = $("rcWhen").firstChild, short = { 2: "2 months", 6: "6 months" }[list.keep], few = asked === "year" && short || asked === "half" && list.keep === "2" && short;
+  span.textContent = d ? rcName(d) + (d.so_far ? " so far" : "") : "Nothing yet";
+  $("rcNote").hidden = !few;
+  if (few) $("rcNote").firstChild.textContent = `Petaltime keeps your history for ${few} right now, so older time is missing here.`;
+  if (d && !d.so_far) seenRecap({ period: d.period, start: d.start });
+  const key = JSON.stringify(d);
+  if (key === rcKey) return;   // (nothing changed since a minute ago)
+  const fresh = !rc || !smooth ? !rc : true;
+  rcKey = key; rc = d;
+  drawRecap(fresh);
+}
+$("rcPeriod").addEventListener("click", e => {
+  const p = e.target.closest("button")?.dataset.p;
+  if (!p || p === rcPeriod) return;
+  rcPeriod = p; rcStart = "";
+  try { localStorage.setItem("recapPeriod", p); } catch (err) {}
+  load(true);
+});
+const whenMenu = dropDown($("rcWhenMenu"), $("rcWhen"), value => { rcStart = value; load(true); });
+const openWhen = () => { if (rcList.length) whenMenu.show(rcList.map(p => [p.start, rcName(p) + (p.so_far ? " so far" : "")]), rcStart); };
+$("rcWhen").addEventListener("click", () => { $("rcWhen").focus(); whenMenu.open ? whenMenu.close() : openWhen(); });
+$("rcWhen").addEventListener("keydown", e => {
+  if (!["ArrowDown", "ArrowUp", "Enter", " ", "Escape"].includes(e.key) || (!whenMenu.open && !e.key.startsWith("Arrow"))) return;
+  e.preventDefault();
+  if (!whenMenu.open) openWhen();
+  else if (e.key.startsWith("Arrow")) { whenMenu.move(e.key === "ArrowDown" ? 1 : -1); $("rcWhenMenu").children[whenMenu.at]?.scrollIntoView({ block: "nearest" }); }
+  else if (e.key === "Escape") whenMenu.close(); else whenMenu.take();
+});
+$("rcNote").querySelector("button").addEventListener("click", () => openSettings());
+
+const FLOWER = `<svg class="flower" viewBox="-108 -108 216 216" aria-hidden="true">${[0, 72, 144, 216, 288].map(a => `<path transform="rotate(${a})" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/>`).join("")}</svg>`;
+function drawRecap(fresh) {
+  const box = $("rcCards"), r = rc;
+  $("rcShare").disabled = !r || !r.total;
+  if (!r || !r.total) { box.innerHTML = `<section class="w12"><h2>Nothing here yet</h2><p class="note">Your first recap appears once Petaltime has counted some time.</p></section>`; return; }
+  const hours = Math.round(r.total / 3600), name = rcName(r, true), top = [...r.kinds].filter(k => k.key !== "other").sort((a, b) => b.seconds - a.seconds)[0];
+  const long = hours >= 48 ? `That's ${Math.floor(hours / 24)} days${hours % 24 ? ` and ${hours % 24} ${hours % 24 === 1 ? "hour" : "hours"}` : ""} at the computer, on ${r.days} different ${r.days === 1 ? "day" : "days"}.`
+    : `On ${r.days} ${r.days === 1 ? "day" : "days"}, so ${fmt(r.average)} a day.`;
+  const than = r.before && r.before.total ? change(r.total, r.before.total) : "";
+  const list = (items, word) => `<ol class="tops">${items.slice(0, 5).map((i, n) => `<li><span class="n">${n + 1}</span><span class="nm" title="${esc(i.name)}">${esc(i.name)}</span><span class="v">${fmt(i.seconds)}</span>` +
+    (i.before === null ? "" : `<span class="d">${i.before ? change(i.seconds, i.before) : "wasn't used before"}</span>`) + `</li>`).join("")}</ol>`;
+  const peak = r.hours.indexOf(Math.max(...r.hours)), most = Math.max(...r.hours, 1), facts = [];
+  if (r.longest) facts.push([fmt(r.longest.seconds), `longest without a break, on ${onDay(r.longest.date)}`]);
+  if (r.latest) facts.push([new Date("2000-01-01T" + r.latest.time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), `your latest night, on ${onDay(r.latest.date)}`]);
+  if (r.new.length) facts.push([r.new.join(", "), r.new.length === 1 ? "new app" : "new apps"]);
+  if (r.commands) {
+    facts.push([r.commands.often.cmd, `your favourite command, run ${r.commands.often.runs} ${r.commands.often.runs === 1 ? "time" : "times"}`, 1]);
+    facts.push([r.commands.longest.cmd, `your longest command, ${fmt(r.commands.longest.seconds)}`, 1]);
+    facts.push([String(r.commands.count), `commands run${r.commands.failed ? `, ${r.commands.failed} failed` : ""}${r.commands.complete ? "" : " (only the last 2 months are kept)"}`]);
+  }
+  const was = r.before && r.kinds.some(k => k.before);
+  box.innerHTML = `<section class="w12 sum">${FLOWER}<h2>${esc(rcName(r))}${r.so_far ? " so far" : ""}</h2><div class="big" id="rcTotal"></div>
+      <p>${long}${than ? ` ${than === "about the same" ? "About the same as" : than.replace(/^./, c => c.toUpperCase()) + " than"} ${whenBefore(r)}.` : ""}</p></section>
+    <section class="w7"><h2>${top && top.seconds ? "Mostly " + top.name.toLowerCase() : "What you did"}</h2><p class="note">The kinds of things you spent your time on</p><svg class="spider" viewBox="-290 -215 580 430" role="img"></svg>
+      <div class="legend">${was ? `<span>${esc(name)}</span><span class="was">${esc(r.period === "month" ? say(dayOf(r.before.start), { month: "long" }) : r.period === "year" ? r.before.start.slice(0, 4) : r.period === "week" ? "The week before" : "The half year before")}</span>` : ""}<button class="more" data-kinds>Something in the wrong place?</button></div></section>
+    <section class="w5"><h2>Your top apps</h2><p class="note">${r.before ? "Compared with " + whenBefore(r).replace(/^(in|by) /, m => m === "in " ? "" : "") : "Where most of your time went"}</p>${r.apps.length ? list(r.apps) : `<p class="note">No apps this time</p>`}</section>
+    <section class="w5"><h2>Your busiest day</h2><p class="note">${onDay(r.busiest.date)}</p><div class="word">${esc(say(dayOf(r.busiest.date), { weekday: "long" }))}</div><p class="note">${fmt(r.busiest.seconds)} at the computer</p></section>
+    <section class="w7"><h2>Busiest around ${clock(peak)}</h2><p class="note">When you're at the computer, hour by hour</p><div class="dayhours" role="img" aria-label="${r.hours.map((h, i) => clock(i) + ": " + fmt(h)).join(", ")}">${r.hours.map((h, i) => `<i class="${i === peak ? "top" : ""}" style="height:${h / most * 100}%"></i>`).join("")}</div>
+      <div class="hourline">${[0, 6, 12, 18].map(h => `<span>${clock(h)}</span>`).join("")}</div></section>
+    ${r.sites.length ? `<section class="w5"><h2>Websites with sound</h2><p class="note">What you listened to and watched</p>${list(r.sites)}</section>` : ""}
+    ${facts.length ? `<section class="${r.sites.length ? "w7" : "w12"}"><h2>Little things</h2><div class="facts">${facts.map(([b, t, cmd]) => `<div><b${cmd ? ' class="cmd"' : ""}>${esc(b)}</b><span>${esc(t)}</span></div>`).join("")}</div></section>` : ""}`;
+  const total = box.querySelector("#rcTotal");
+  if (fresh && !calm.matches) {
+    gliding = true; total._at = 0; total._show = bigTime; roll(total, r.total, bigTime); gliding = false;
+    box.querySelectorAll("section").forEach(hideUntilSeen);
+    box.querySelectorAll(".dayhours i").forEach((i, n) => i.animate([{ transform: "scaleY(.02)" }, { transform: "none" }], { ...GLIDE, duration: 600, delay: n * 12, fill: "backwards" }));
+  } else total.innerHTML = bigTime(r.total);
+  spider(box.querySelector(".spider"), r, fresh);
+}
+$("rcCards").addEventListener("click", e => { if (e.target.closest("[data-kinds]")) openKinds(); });
+
+// The spider graph: six kinds at most, always in the same order round the web. The furthest corner is what you
+// did most; the others are a bit further out than exactly in step, so small ones can still be seen (times are next to them).
+const SIDE = (n, of) => [Math.sin(n / of * 2 * Math.PI), -Math.cos(n / of * 2 * Math.PI)];
+function spiderData(r) {
+  const order = r.kinds.filter(k => k.key !== "other"), best = [...order].sort((a, b) => b.seconds - a.seconds).slice(0, 6);
+  const axes = order.filter(k => best.includes(k)), most = Math.max(1, ...axes.map(k => Math.max(k.seconds, k.before || 0)));
+  const far = s => Math.max(.04, (s / most) ** .6);
+  return { axes, now: axes.map(k => far(k.seconds)), was: axes.some(k => k.before) ? axes.map(k => far(k.before || 0)) : null };
+}
+let spiderAt = null, spiderRun = 0;
+function spider(svg, r, fresh) {
+  const { axes, now, was } = spiderData(r), n = axes.length, R = 145, keys = axes.map(k => k.key).join();
+  const shape = far => far.map((f, i) => SIDE(i, n).map(v => (v * f * R).toFixed(1)).join()).join(" ");
+  svg.setAttribute("aria-label", axes.map(k => `${k.name}: ${fmt(k.seconds)}`).join(", "));
+  svg.innerHTML = [.25, .5, .75, 1].map(f => `<polygon class="web" points="${shape(axes.map(() => f))}"/>`).join("") +
+    axes.map((k, i) => `<line class="web" x1="0" y1="0" x2="${SIDE(i, n)[0] * R}" y2="${SIDE(i, n)[1] * R}"/>`).join("") +
+    (was ? `<polygon class="was" points="${shape(was)}"/>` : "") + `<polygon class="now"/>` + axes.map(() => `<circle r="5"/>`).join("") +
+    axes.map((k, i) => {
+      const [x, y] = SIDE(i, n), at = Math.abs(x) < .01 ? "middle" : x > 0 ? "start" : "end", px = x * (R + 18), py = y * (R + 18) + (y < -.9 ? -14 : y > .9 ? 12 : -2);
+      return `<text x="${px}" y="${py}" text-anchor="${at}">${esc(k.name)}</text><text class="t" x="${px}" y="${py + 19}" text-anchor="${at}">${fmt(k.seconds)}</text>`;
+    }).join("");
+  const body = svg.querySelector(".now"), dots = [...svg.querySelectorAll("circle")];
+  const put = far => { body.setAttribute("points", shape(far)); dots.forEach((c, i) => { c.setAttribute("cx", SIDE(i, n)[0] * far[i] * R); c.setAttribute("cy", SIDE(i, n)[1] * far[i] * R); }); };
+  const from = spiderAt && spiderAt.keys === keys ? spiderAt.far : axes.map(() => .04), run = ++spiderRun, start = performance.now();
+  (function step(t) {   // (it grows, or moves over from the last one)
+    const k = calm.matches || !fresh ? 1 : Math.min(1, Math.max(0, (t - start) / 700)), e = 1 - (1 - k) ** 3, far = now.map((v, i) => from[i] + (v - from[i]) * e);
+    if (run !== spiderRun) return;
+    put(far); spiderAt = { keys, far };
+    if (k < 1) requestAnimationFrame(step);
+  })(start);
+}
+
+// ---- what kind of app something is: Petaltime guesses, people can correct it
+function openKinds() {
+  drawKinds();
+  keepOpen(kindsMenu);
+  if (!kindsMenu.open) kindsMenu.showModal();
+  document.body.classList.remove("lit");
+}
+function drawKinds() {
+  const all = [...rc.apps, ...rc.sites].sort((a, b) => b.seconds - a.seconds).slice(0, 60);
+  $("kindsList").innerHTML = all.map(i => `<li data-name="${esc(i.name)}"><button aria-expanded="false"><span class="nm">${esc(i.name)}</span><span class="k">${esc(rcKinds[i.kind])}</span></button></li>`).join("");
+}
+$("kindsList").addEventListener("click", async e => {
+  const li = e.target.closest("li"), pick = e.target.closest("[data-kind]");
+  if (!li) return;
+  if (!pick) {
+    const open = li.querySelector(".choice");
+    $("kindsList").querySelectorAll(".choice").forEach(c => { c.previousElementSibling.setAttribute("aria-expanded", false); c.remove(); });
+    if (open) return;
+    const now = [...rc.apps, ...rc.sites].find(i => i.name === li.dataset.name)?.kind, row = document.createElement("div");
+    row.className = "choice"; row.setAttribute("role", "group"); row.setAttribute("aria-label", "Kind of " + li.dataset.name);
+    row.innerHTML = Object.entries(rcKinds).map(([key, name]) => `<button data-kind="${key}" aria-pressed="${key === now}">${esc(name)}</button>`).join("");
+    li.append(row); li.firstChild.setAttribute("aria-expanded", true);
+    row._move = pillRow(row);
+    if (!calm.matches) row.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], { ...GLIDE, duration: 220 });
+    row.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const row = pick.closest(".choice");
+  row.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b === pick));
+  row._move();
+  try {
+    const answer = await fetch("/api/kinds", { method: "POST", headers: { "X-Screentime": "1", "Content-Type": "application/json" }, body: JSON.stringify({ name: li.dataset.name, kind: pick.dataset.kind }) });
+    if (!answer.ok) throw new Error();
+    li.querySelector(".k").textContent = rcKinds[pick.dataset.kind];
+    rc = { ...rc }; loadRecapQuietly();
+  } catch (err) { li.querySelector(".k").textContent = "Couldn't save it"; }
+});
+async function loadRecapQuietly() {   // the spider moves to its new shape behind the menu; nothing else jumps
+  const d = await (await fetch(`/api/recap?period=${rc.period}&start=${rc.start}`)).json();
+  rc = d; rcKey = JSON.stringify(d);
+  const svg = document.querySelector(".spider"), top = [...d.kinds].filter(k => k.key !== "other").sort((a, b) => b.seconds - a.seconds)[0];
+  spider(svg, d, true);
+  svg.parentElement.querySelector("h2").textContent = top.seconds ? "Mostly " + top.name.toLowerCase() : "What you did";
+}
+
+// ---- a recap as a picture, drawn here
+function paintRecap() {
+  const canvas = $("shareCanvas"), c = canvas.getContext("2d"), W = canvas.width, H = canvas.height, r = rc, on = k => shareMenu.querySelector(`[data-on=${k}]`).checked;
+  const probe = document.body.appendChild(document.createElement("i"));
+  const col = name => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; };
+  const ink = col("--ink"), ink2 = col("--ink-2"), page = col("--page"), tile = col("--tile"), main = col("--main"), onMain = col("--on-main"), line = col("--line"), tone = col("--tone");
+  probe.remove();
+  const text = (t, x, y, size, color, weight = 500, align = "left", max = 2000) => {
+    c.font = `${weight} ${size}px "Google Sans", sans-serif`; c.fillStyle = color; c.textAlign = align;
+    t = String(t); if (c.measureText(t).width > max) { while (t && c.measureText(t + "…").width > max) t = t.slice(0, -1); t += "…"; }
+    c.fillText(t, x, y); return c.measureText(t).width;
+  };
+  const box = (x, y, w, h, rad, color) => { c.beginPath(); c.roundRect(x, y, w, h, rad); c.fillStyle = color; c.fill(); };
+  const petals = (x, y, k, color, alpha) => {
+    const p = new Path2D(FLOWER.match(/ d="([^"]+)"/)[1]);
+    for (let i = 0; i < 5; i++) { c.save(); c.globalAlpha = alpha; c.translate(x, y); c.rotate(i * 72 * Math.PI / 180); c.scale(k, k); c.fillStyle = color; c.fill(p); c.restore(); }
+  };
+  c.clearRect(0, 0, W, H);
+  box(0, 0, W, H, 0, page);
+  const M = 64, full = W - 2 * M;
+  c.save(); c.beginPath(); c.roundRect(M, M, full, 380, 56); c.clip();
+  c.fillStyle = main; c.fillRect(M, M, full, 380); petals(W - 170, 250, 2.5, onMain, .16); c.restore();
+  text(rcName(r) + (r.so_far ? " so far" : ""), M + 52, M + 84, 40, onMain);
+  let x = M + 46;
+  for (const part of fmt(r.total).split(" ")) x += /\d/.test(part) ? text(part, x, M + 232, 148, onMain, 400) + 12 : text(part, x, M + 232, 68, onMain, 400) + 30;
+  text(`at the computer, on ${r.days} ${r.days === 1 ? "day" : "days"}`, M + 52, M + 312, 36, onMain, 400);
+  // What's left is shared out: the small boxes and the apps get what they need, the spider takes the rest.
+  let y = M + 380 + 24;
+  const foot = H - 84, small = [];
+  if (on("day") && r.busiest) small.push(["Busiest day", say(dayOf(r.busiest.date), { weekday: "long" }), `${onDay(r.busiest.date)}, ${fmt(r.busiest.seconds)}`]);
+  if (on("site") && r.sites.length) small.push(["Top website", r.sites[0].name, fmt(r.sites[0].seconds)]);
+  const apps = on("apps") ? r.apps.slice(0, on("kinds") ? 3 : 5) : [], smallH = small.length ? 168 : 0;
+  const spiderOn = on("kinds"), room = foot - 40 - y - (small.length ? smallH + 24 : 0);
+  if (spiderOn) {
+    const h = apps.length ? room : room, w = apps.length ? full * .56 : full, { axes, now } = spiderData(r), R = Math.min(h * .31, w * .27), cx = M + w / 2, cy = y + h / 2 + 6, n = axes.length;
+    box(M, y, w, h, 40, tile);
+    const path = far => { c.beginPath(); far.forEach((f, i) => { const [a, b] = SIDE(i, n); c.lineTo(cx + a * f * R, cy + b * f * R); }); c.closePath(); };
+    c.strokeStyle = line; c.lineWidth = 2.5; c.lineJoin = "round";
+    for (const f of [.25, .5, .75, 1]) { path(axes.map(() => f)); c.stroke(); }
+    axes.forEach((k, i) => { const [a, b] = SIDE(i, n); c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + a * R, cy + b * R); c.stroke(); });
+    path(now); c.save(); c.globalAlpha = .38; c.fillStyle = main; c.fill(); c.restore(); c.strokeStyle = main; c.lineWidth = 6; c.stroke();
+    axes.forEach((k, i) => { const [a, b] = SIDE(i, n); c.beginPath(); c.arc(cx + a * now[i] * R, cy + b * now[i] * R, 9, 0, 7); c.fillStyle = main; c.fill();
+      const align = "center", side = Math.abs(a) > .01, lx = side ? cx + a * (R + 12) + Math.sign(a) * 34 : cx; 
+      text(k.name === "Work and study" ? "Work" : k.name, lx, cy + b * (R + 34) + (b > .9 ? 22 : b < -.9 ? -2 : b > 0 ? 34 : -14), 27, ink, 500, align); });
+  }
+  if (apps.length) {
+    const ax = spiderOn ? M + full * .56 + 24 : M, w = M + full - ax, h = room;
+    box(ax, y, w, h, 40, tile);
+    text("Top apps", ax + 40, y + 66, 34, ink);
+    const row = (h - 100) / apps.length;
+    apps.forEach((a, i) => { const ry = y + 100 + row * i + row / 2; text(i + 1, ax + 40, ry + 14, 56, main); text(a.name, ax + 104, ry - 4, 34, ink, 500, "left", w - 140); text(fmt(a.seconds), ax + 104, ry + 38, 30, ink2, 400); });
+  }
+  if (!spiderOn && !apps.length) { box(M, y, full, room, 40, tile); petals(W / 2, y + room / 2 + 10, Math.min(room / 260, 2.4), tone, 1); }
+  small.forEach(([label, word, more], i) => {
+    const w = (full - 24 * (small.length - 1)) / small.length, sx = M + i * (w + 24), sy = y + room + 24;
+    box(sx, sy, w, smallH, 40, tile);
+    text(label, sx + 40, sy + 52, 28, ink2, 400); text(word, sx + 40, sy + 100, 42, ink, 500, "left", w - 80); text(more, sx + 40, sy + 140, 28, ink2, 400, "left", w - 80);
+  });
+  petals(M + 22, foot + 14, .24, main, 1);
+  text("Petaltime", M + 60, foot + 24, 30, ink); text("fugaiii.github.io/petaltime", W - M, foot + 24, 28, ink2, 400, "right");
+}
+$("rcShare").addEventListener("click", async () => {
+  $("shareSaid").textContent = "";
+  await document.fonts.ready;
+  shareMenu.querySelector("[data-on=site]").closest("label").hidden = !rc.sites.length;
+  keepOpen(shareMenu);
+  if (!shareMenu.open) shareMenu.showModal();
+  document.body.classList.remove("lit");
+  paintRecap();
+});
+shareMenu.addEventListener("change", paintRecap);
+const picture = () => new Promise((yes, no) => $("shareCanvas").toBlob(b => b ? yes(b) : no(new Error()), "image/png"));
+$("shareSave").addEventListener("click", async () => {
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await picture()), download: `petaltime-recap-${rc.period}-${rc.start}.png` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  $("shareSaid").textContent = "Saved in your downloads.";
+});
+$("shareCopy").addEventListener("click", async () => {
+  try { await navigator.clipboard.write([new ClipboardItem({ "image/png": await picture() })]); $("shareSaid").textContent = "Copied. Paste it anywhere."; }
+  catch (e) { $("shareSaid").textContent = "Your browser didn't allow copying. Save it instead."; }
+});
+
+// ---- "Your November recap is ready": one quiet line, until it's been opened or put away
+const recapId = r => r.period + " " + r.start;
+let readyRecap = null;
+function seenRecap(r) { try { if (readyRecap && recapId(readyRecap) === recapId(r)) localStorage.setItem("recapSeen", recapId(r)); } catch (e) {} }
+function drawReady(r) {
+  readyRecap = r;
+  let seen = "";
+  try { seen = localStorage.getItem("recapSeen"); } catch (e) {}
+  $("recapReady").hidden = !r || seen === recapId(r);
+  if (!r) return;
+  const a = dayOf(r.start);
+  $("recapReady").firstChild.textContent = `Your ${r.period === "year" ? a.getFullYear() : r.period === "month" ? say(a, { month: "long" }) : "half-year"} recap is ready.`;
+}
+$("recapSee").addEventListener("click", () => {
+  rcPeriod = readyRecap.period; rcStart = readyRecap.start;
+  range = "recap"; history.replaceState(null, "", "#r=recap"); load(true);
+});
+$("recapLater").addEventListener("click", () => { seenRecap(readyRecap); smoothly(() => { $("recapReady").hidden = true; }); });
+
 let loadTicket = 0, loadMissed = false;
 async function load(smooth) {
   document.querySelectorAll("#nav button[data-r]").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === range));
   movePill();
+  const recaps = range === "recap", turned = $("recap").hidden === recaps;
+  $("recap").hidden = !recaps; $("report").hidden = recaps;
+  if (turned) { goal = null; scrollTo({ top: 0, behavior: "instant" }); spare.style.height = ""; }
+  if (recaps) { loadTicket++; return loadRecap(smooth || turned); }
+  if (turned && !calm.matches && last) $("report").animate([{ opacity: 0 }, { opacity: 1 }], GLIDE);
   $("sortBtn").firstChild.textContent = SORTS.find(s => s[0] === cmdSort + "-" + cmdOrder)[1];
   let d;
   const asked = range, ticket = ++loadTicket;
@@ -1002,6 +1375,7 @@ function draw(d) {
   const cmds = d.commands_supported !== false;   // Windows doesn't time shell commands
   $("cmdsCard").hidden = $("tcmdStat").hidden = $("ncmdStat").hidden = !cmds;
   drawNotice(d.extension);
+  drawReady(d.recap);
   if (d.ask_browser && !ext.open && !extDone) { extAsked = true; openExt(); }   // (Windows, the first time)
   drawChart(d);
   drawApps();
@@ -1070,7 +1444,7 @@ function glideTo(y, quick) {
   if (calm.matches) { scrollTo({ top: goal, behavior: "instant" }); goal = null; return; }
   if (start) { place = scrollY; speed = lastFrame = 0; requestAnimationFrame(glide); }
 }
-const openMenu = () => [sure, ext, appsMenu, settings].find(m => m.open) || null;
+const openMenu = () => [sure, ext, appsMenu, kindsMenu, shareMenu, settings].find(m => m.open) || null;
 addEventListener("wheel", e => {
   const menu = openMenu();
   if (menu) {   // the page behind the menu stands still (in a tiny window, the menu itself scrolls)
@@ -1386,7 +1760,7 @@ $("look").addEventListener("click", e => {
 });
 addEventListener("storage", e => { if (e.key === "look") { setLook(e.newValue); drawLook(); } });   // (chosen in another tab)
 $("extBtn").addEventListener("click", () => { shut(settings); openExt(); });
-for (const menu of [settings, sure]) {
+for (const menu of [settings, sure, kindsMenu, shareMenu]) {
   menu.addEventListener("click", e => {
     const r = menu.getBoundingClientRect();   // a click next to the menu closes it
     if (e.target.closest("[data-close]") || (e.target === menu && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom))) shut(menu);

@@ -9,6 +9,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed `
     --add-data "src/OFL-GoogleSans.txt;." `
     --add-data "src/apps.default.conf;." `
     --add-data "src/system-apps.conf;." `
+    --add-data "src/kinds.conf;." `
     --add-data "assets/icon-small.png;." `
     --add-data "extension;extension" `
     --hidden-import pystray._win32 `

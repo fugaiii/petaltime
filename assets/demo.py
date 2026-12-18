@@ -1,5 +1,6 @@
 """Serves the dashboard with made-up data on http://127.0.0.1:47777 (for README screenshots).
 Also prints a terminal report: python3 assets/demo.py [--print RANGE COLS]
+With --long there's more than a year of history, for recaps.
 It always pretends to be the same Saturday evening, so screenshots only change when Petaltime does."""
 import atexit
 import datetime as dt
@@ -55,12 +56,35 @@ with db:
         day += dt.timedelta(days=1)
 
 
+if "--long" in sys.argv:      # more than a year of history, for trying out recaps (the days above stay the same)
+    rnd = random.Random(11)
+    more = apps + [("Blender", 0.5), ("LibreOffice Writer", 0.6), ("Hollow Knight", 0.9), ("Steam", 0.1), ("GIMP", 0.3)]
+    taste = {name: [rnd.uniform(0.2, 1.8) for _ in range(40)] for name, _ in more + sites}       # (changes every month)
+    old = start_day - dt.timedelta(days=430)
+    with db:
+        store.save_history(db, "forever")
+        while old < start_day:
+            m = (old.year - 2025) * 12 + old.month
+            if rnd.random() < 0.88:
+                t = old.replace(hour=9) + dt.timedelta(minutes=rnd.randint(0, 150))
+                for name, hours in rnd.sample(more, len(more)) + sites:
+                    if rnd.random() < 0.6:
+                        end = t + dt.timedelta(hours=hours * taste[name][m % 40] * rnd.uniform(0.3, 1.1))
+                        db.execute("INSERT INTO intervals(kind,name,start,end) VALUES (?,?,?,?)",
+                                   ("web" if "." in name else "focus", name, t.timestamp(), end.timestamp()))
+                        t = t if "." in name else end + dt.timedelta(minutes=rnd.choice((1, 2, 4, 15, 50)))
+            old += dt.timedelta(days=1)
+
+
 class Demo(core.Platform):
     name = "demo"
     commands_supported = True
 
     def app_name(self, ids, pid=None):
         return ids[0]
+
+    def app_kinds(self):
+        return {"hollow knight": "games"}
 
 
 def main():

@@ -24,6 +24,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import core  # noqa: E402
+import recap  # noqa: E402
 import store  # noqa: E402
 import webext  # noqa: E402
 from core import log  # noqa: E402
@@ -87,13 +88,16 @@ class Names:
             self._build()
 
     def _build(self):
-        exact, by_exec = {}, {}
+        exact, by_exec, self.kinds = {}, {}, {}
         for d in self.app_dirs:
             for path in sorted(glob.glob(os.path.join(d, "*.desktop"))):
                 entry = self._parse(path)
                 name = entry.get("Name")
                 if not name or entry.get("Type", "Application") != "Application":
                     continue
+                kind = recap.menu_kind(entry.get("Categories", ""))
+                if kind:
+                    self.kinds.setdefault(name.lower(), kind)
                 did = os.path.basename(path)[: -len(".desktop")]
                 exec_line = entry.get("Exec", "")
                 keys = [did, entry.get("StartupWMClass", "")]
@@ -314,6 +318,10 @@ class LinuxPlatform(core.Platform):
 
     def installed_apps(self):
         return self.names.everything()
+
+    def app_kinds(self):
+        self.names.everything()      # (reads the menu entries again if something was installed)
+        return {**self.names.steam.kinds(), **self.names.kinds}
 
     def has_desktop(self):
         """A desktop was found, or this computer has one installed (it may still be starting)."""

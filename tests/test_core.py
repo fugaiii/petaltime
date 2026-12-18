@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 import core  # noqa: E402
 import petaltime_cli as cli  # noqa: E402
+import recap  # noqa: E402
 import store  # noqa: E402
 import webext  # noqa: E402
 
@@ -1136,6 +1137,105 @@ class CliInputTests(unittest.TestCase):
         self.assertIn("@10.0.0.5", text)
 
 
+class RecapTests(unittest.TestCase):
+    NOW = dt.datetime(2026, 12, 18, 12)
+
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.executescript(store.SCHEMA)
+        self.addCleanup(self.db.close)
+
+    def add(self, when, minutes, name="Krita", kind="focus"):
+        t = dt.datetime(*when).timestamp()
+        self.db.execute("INSERT INTO intervals(kind,name,start,end) VALUES (?,?,?,?)", (kind, name, t, t + minutes * 60))
+
+    def get(self, period, *start, now=None, hidden=None):
+        find = recap.kind_finder(recap.read_kinds(core.resource("kinds.conf")))
+        return recap.recap(self.db, period, dt.datetime(*start), now or self.NOW, find, hidden)
+
+    def test_bounds(self):
+        for period, day, a, b in (("week", (2026, 12, 20), (2026, 12, 14), (2026, 12, 21)), ("month", (2026, 12, 31), (2026, 12, 1), (2027, 1, 1)),
+                                  ("half", (2026, 6, 30), (2026, 1, 1), (2026, 7, 1)), ("half", (2026, 7, 1), (2026, 7, 1), (2027, 1, 1)),
+                                  ("year", (2028, 2, 29), (2028, 1, 1), (2029, 1, 1))):
+            self.assertEqual(recap.bounds(period, dt.datetime(*day, 13, 5)), (dt.datetime(*a), dt.datetime(*b)), (period, day))
+        self.assertEqual(recap.before("half", dt.datetime(2026, 1, 1))[0], dt.datetime(2025, 7, 1))
+
+    def test_periods_start_with_the_history(self):
+        first = dt.datetime(2026, 11, 30, 8).timestamp()
+        self.assertEqual([p["start"] for p in recap.periods("month", first, self.NOW)], ["2026-12-01", "2026-11-01"])
+        self.assertEqual([p["so_far"] for p in recap.periods("week", first, self.NOW)], [True, False, False])
+        self.assertEqual(recap.periods("year", None, self.NOW), [])
+
+    def test_a_recap_is_only_announced_when_there_is_enough_in_it(self):
+        self.assertIsNone(recap.newest_finished(dt.datetime(2026, 11, 30).timestamp(), self.NOW))
+        self.assertIsNone(recap.newest_finished(None, self.NOW))
+        self.assertEqual(recap.newest_finished(dt.datetime(2026, 11, 10).timestamp(), self.NOW), {"period": "month", "start": "2026-11-01"})
+        self.assertEqual(recap.newest_finished(dt.datetime(2026, 3, 1).timestamp(), dt.datetime(2027, 1, 2)), {"period": "year", "start": "2026-01-01"})
+
+    def test_kinds(self):
+        find = recap.kind_finder(recap.read_kinds(core.resource("kinds.conf")), {"doom": "games", "krita": "other"}, {"discord": "work"})
+        for name, web, kind in (("Visual Studio Code", False, "coding"), ("KRITA", False, "creating"), ("Doom", False, "games"), ("Discord", False, "work"),
+                                ("Never heard of it", False, "other"), ("Steam game 620", False, "games"), ("music.youtube.com", True, "music"),
+                                ("m.youtube.com", True, "videos"), ("mail.google.com", True, "work"), ("example.org", True, "browsing"), ("localhost", True, "coding")):
+            self.assertEqual(find(name, web), kind, name)
+        for text, kind in (("Game;ActionGame;", "games"), ("Qt;KDE;Graphics;Viewer;", "other"), ("AudioVideo;Audio;Player;", "music"),
+                           ("Utility;", None), ("", None), ("Network;WebBrowser;", "browsing")):
+            self.assertEqual(recap.menu_kind(text), kind, text)
+
+    def test_every_built_in_name_has_one_kind(self):
+        with open(core.resource("kinds.conf"), encoding="utf-8") as f:
+            lines = [x.strip() for x in f if x.strip() and not x.startswith("#")]
+        sections = [x[1:-1] for x in lines if x.startswith("[")]
+        names = [x for x in lines if not x.startswith("[")]
+        self.assertEqual(sections, list(recap.KINDS))
+        self.assertEqual(len(names), len(set(names)), [n for n in names if names.count(n) > 1])
+        self.assertEqual(names, [n.lower() for n in names])
+
+    def test_choosing_a_kind(self):
+        try:
+            recap.choose_kind("Krita", "work")
+            self.assertEqual(recap.chosen_kinds(), {"krita": "work"})
+            recap.choose_kind("KRITA", None)
+            self.assertEqual(recap.chosen_kinds(), {})
+            for name, kind in (("Krita", "nonsense"), ("", "work"), (None, "work"), (["x"], "work")):
+                with self.assertRaises(ValueError):
+                    recap.choose_kind(name, kind)
+        finally:
+            store.save_setting("kinds", {})
+
+    def test_numbers_match_the_report(self):
+        self.add((2026, 11, 1, 10), 60)
+        self.add((2026, 12, 2, 10), 60)
+        self.add((2026, 12, 2, 10, 30), 60, "youtube.com", "web")
+        self.add((2026, 12, 3, 23), 180, "Hollow")                 # (past midnight)
+        self.add((2026, 12, 4, 15), 5, "system", "system")
+        self.add((2026, 12, 5, 9), 500, "Secret")
+        hidden = lambda n: n == "Secret"
+        r = self.get("month", 2026, 12, 1, hidden=hidden)
+        real = store.range_bounds
+        with mock.patch.object(store, "range_bounds", lambda name, now=None: real(name, now or self.NOW)):
+            report = store.summarize(self.db, "month", hidden=hidden)
+        self.assertEqual(r["total"], report["total"])
+        self.assertEqual([(i["name"], i["seconds"]) for i in r["apps"]], [(i["name"], i["seconds"]) for i in report["apps"]])
+        self.assertEqual((r["days"], r["busiest"], r["latest"]), (3, {"date": "2026-12-04", "seconds": 7500}, {"date": "2026-12-04", "time": "02:00"}))
+        self.assertEqual(r["longest"], {"date": "2026-12-03", "seconds": 10800})
+        self.assertEqual(sum(r["hours"]), r["total"])
+        self.assertEqual({k["key"]: k["seconds"] for k in r["kinds"] if k["seconds"]}, {"creating": 3600, "videos": 3600, "other": 10800})
+
+    def test_comparing_with_the_same_part_of_the_month_before(self):
+        self.add((2026, 11, 1, 10), 60)
+        self.add((2026, 11, 25, 10), 600)                          # (later in the month than today: doesn't count yet)
+        self.add((2026, 12, 2, 10), 90)
+        self.assertEqual(self.get("month", 2026, 12, 1)["before"], {"start": "2026-11-01", "total": 3600})
+        self.assertEqual(self.get("month", 2026, 12, 1)["apps"][0]["before"], 3600)
+        self.assertEqual(self.get("month", 2026, 12, 1, now=dt.datetime(2027, 1, 5))["before"]["total"], 660 * 60)
+        self.assertIsNone(self.get("month", 2026, 11, 1)["before"])      # (nothing was tracked in October)
+
+    def test_an_empty_recap(self):
+        r = self.get("year", 2026, 1, 1)
+        self.assertEqual((r["total"], r["apps"], r["busiest"], r["longest"], r["latest"], r["commands"], r["before"]), (0, [], None, None, None, None, None))
+
+
 class HistoryTests(unittest.TestCase):
     """How long the history is kept, and exporting it. Nothing may ever be deleted by mistake."""
     NOW = dt.datetime(2026, 12, 18, 12)
@@ -1328,6 +1428,18 @@ class ServerTests(unittest.TestCase):
             self.assertIn(f'data-look="{look}"', page)
         for url in re.findall(r'(?:src|href)="(http[^"]+)"|url\((http[^)]+)\)', page):    # (nothing is loaded from the internet)
             self.assertTrue("".join(url).startswith("https://github.com/fugaiii/petaltime"), url)
+
+    def test_recaps_over_the_web(self):
+        out = json.loads(self.req("/api/recaps?period=week")[1])
+        self.assertEqual(list(out["kinds"]), list(recap.KINDS))
+        self.assertEqual(json.loads(self.req("/api/recap?period=half&start=2026-08-03")[1])["start"], "2026-07-01")
+        for bad in ("/api/recaps?period=decade", "/api/recap?period=month", "/api/recap?period=month&start=soon", "/api/recap?period=year&start=0001-01-01"):
+            self.assertEqual(self.req(bad)[0], 400, bad)
+        post = lambda body, head={"X-Screentime": "1"}: self.req("/api/kinds", "POST", head, body)[0]
+        for body in (b"nope", b"[]", b"{}", b'{"name": "Krita", "kind": "x"}', b'{"name": 5, "kind": "work"}'):
+            self.assertEqual(post(body), 400, body)
+        self.assertEqual(post(b'{"name": "Krita", "kind": "work"}', {}), 403)
+        self.assertEqual((post(b'{"name": "Krita", "kind": "work"}'), post(b'{"name": "Krita", "kind": null}')), (200, 200))
 
     def test_history_and_export_over_the_web(self):
         post = lambda body, head={"X-Screentime": "1"}: self.req("/api/history", "POST", head, body)

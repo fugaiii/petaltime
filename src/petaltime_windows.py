@@ -242,6 +242,7 @@ class WindowsPlatform(core.Platform):
 
     def __init__(self):
         self._names = {}
+        self.steam = core.SteamGames()
         self._audio_warned = False
         self.sound = "windows audio sessions"
         try:
@@ -250,6 +251,10 @@ class WindowsPlatform(core.Platform):
         except Exception as e:  # pragma: no cover
             log("sound tracking unavailable:", e)
             self.sound = None
+
+    def app_kinds(self):
+        played = {name.lower(): "games" for path, name in list(self._names.items()) if "\\steamapps\\common\\" in path.lower()}
+        return {**self.steam.kinds(), **played}
 
     def app_name(self, ids, pid=None):
         if ids and ids[0] == "file-explorer":
