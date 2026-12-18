@@ -444,7 +444,7 @@ installed for Petaltime (Python, PipeWire tools and so on) are left alone, since
 The tracker isn't running.
 Linux: `systemctl --user status petaltimed` and `journalctl --user -u petaltimed -n 30` show what happened;
 `systemctl --user restart petaltimed` restarts it.
-Windows: run the .exe again (check the tray for the pink clock).
+Windows: run the .exe again (check the tray for the pink flower).
 </details>
 
 <details>

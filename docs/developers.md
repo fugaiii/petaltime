@@ -23,7 +23,8 @@ assets/       icon, screenshots, and scripts that make them from demo data
 - Changed the browser extension? Raise `version` in `extension/manifest.firefox.json` and run `extension/sign.sh`, which has
   Mozilla sign it (needs your own Mozilla API keys), then commit `extension/petaltime-firefox.xpi`. A test checks this.
 - The icon is drawn in `assets/icon.svg` (and `assets/icon-small.svg`, a simpler one for browser tabs and the tray).
-  After changing it, run `python3 assets/make_icons.py` (needs Playwright) to make all the icon files.
+  After changing it, run `python3 assets/make_icons.py` (needs Playwright) to make all the icon files
+  and the banner at the top of the README (`assets/banner.png`, also GitHub's social preview).
 - The screenshots are made from demo data. After changing how the dashboard or the terminal view looks, run
   `python3 assets/make_screenshots.py` (needs Playwright and the JetBrains Mono font) to make them all again.
 - The dashboard is one file, `src/dashboard.html`, with everything in it. Its font (Google Sans, the Latin and Cyrillic

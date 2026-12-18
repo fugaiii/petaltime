@@ -64,7 +64,7 @@ Works on **Windows 10 and 11**, and on **Linux** with KDE Plasma, GNOME, Sway, H
    **`Petaltime-…-windows-x64.exe`** (not "Source code").
 2. Double-click it. If Windows says **"Windows protected your PC"**, click **More info → Run anyway**: the app isn't
    signed with a paid certificate.
-3. The dashboard opens in your browser, and a pink clock appears in the tray, next to the time (maybe under the **^** arrow).
+3. The dashboard opens in your browser, and a pink flower appears in the tray, next to the time (maybe under the **^** arrow).
 
 ### Install with a package
 

@@ -3,6 +3,13 @@
 Every version, newest first. The part for each version is also shown at the top of its
 [release page](https://github.com/fugaiii/petaltime/releases).
 
+## 4.0.1
+
+- **A new logo:** a cherry blossom that is a clock, flat and simple like the new dashboard. It's in the browser tab, the
+  Windows app and tray, notifications and the browser extension.
+- The browser extension only got the new logo. Firefox updates it by itself; in Chrome-type browsers it shows up after
+  you click the extension's reload arrow in `chrome://extensions` or restart the browser.
+
 ## 4.0.0
 
 **A completely new dashboard.** Everything it could do is still there, but it's calmer, easier to read and looks like
