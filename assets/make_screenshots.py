@@ -125,12 +125,13 @@ def main():
     core.start_server(core.Tracker(demo.Demo(), store.CONFIG_PATH))
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": DASHBOARD_WIDTH, "height": 1000}, color_scheme="dark",
-                                reduced_motion="reduce", locale="en-US")
-        page.goto("http://127.0.0.1:47777")
-        page.get_by_role("button", name="This week").click()
-        page.wait_for_timeout(1000)
-        page.screenshot(path=os.path.join(HERE, "screenshot-dashboard.png"), full_page=True)
+        for look, name in ("dark", "screenshot-dashboard.png"), ("light", "screenshot-dashboard-light.png"):   # (light: for the website)
+            page = browser.new_page(viewport={"width": DASHBOARD_WIDTH, "height": 1000}, color_scheme=look,
+                                    reduced_motion="reduce", locale="en-US")
+            page.goto("http://127.0.0.1:47777")
+            page.get_by_role("button", name="This week").click()
+            page.wait_for_timeout(1000)
+            page.screenshot(path=os.path.join(HERE, name), full_page=True)
         page = browser.new_page(device_scale_factor=2, viewport={"width": 1400, "height": 900})
         for rng in ("week", "month"):
             page.set_content(terminal_html(rng))

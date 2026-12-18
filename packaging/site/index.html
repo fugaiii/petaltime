@@ -3,44 +3,277 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Petaltime: a private screen-time tracker for Linux and Windows</title>
+<meta name="description" content="See the apps you actually use, the websites you listen to and how long your terminal commands take. Free, open source, and everything stays on your computer.">
+<link rel="canonical" href="https://fugaiii.github.io/petaltime/">
 <link rel="icon" type="image/png" href="icon.png">
-<title>Petaltime packages</title>
+<meta name="google-site-verification" content="hQZ_onsn_6uVK4P4vfCF6ioMPnr6vZbco3HjFprpPOc" />
+<meta property="og:type" content="website">
+<meta property="og:title" content="Petaltime: a private screen-time tracker for Linux and Windows">
+<meta property="og:description" content="See the apps you actually use, the websites you listen to and how long your terminal commands take. Free, open source, and everything stays on your computer.">
+<meta property="og:url" content="https://fugaiii.github.io/petaltime/">
+<meta property="og:image" content="https://fugaiii.github.io/petaltime/banner.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Petaltime", "url": "https://fugaiii.github.io/petaltime/", "description": "See the apps you actually use, the websites you listen to and how long your terminal commands take. Free, open source, and everything stays on your computer.", "image": "https://fugaiii.github.io/petaltime/banner.png", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Linux, Windows 10, Windows 11", "license": "https://www.gnu.org/licenses/gpl-3.0.html", "downloadUrl": "https://github.com/fugaiii/petaltime/releases/latest", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script>document.documentElement.className = "js";</script>
 <style>
-  body { font: 16px/1.6 system-ui, sans-serif; max-width: 46rem; margin: 3rem auto; padding: 0 1.25rem;
-         color: #3a2a33; background: #fff7fa; }
-  h1 { color: #d6458b; margin-bottom: .2rem; display: flex; align-items: center; gap: .7rem; }
-  h2 { color: #b8336f; margin-top: 2.2rem; font-size: 1.2rem; }
-  pre { background: #fde6f0; border-radius: 12px; padding: .9rem 1.1rem; overflow-x: auto; font-size: .9rem; }
-  a { color: #b8336f; }
-  .note { color: #7a5a6a; font-size: .95rem; }
+  @font-face { font-family: "Google Sans"; font-weight: 400 600; font-display: swap; src: url(google-sans.woff2) format("woff2"); }   /* (SIL Open Font License: OFL-GoogleSans.txt) */
+  :root {
+    color-scheme: light dark;
+    /* Theme: --c1 main colour, --c2 accent (the tracker writes the chosen ones into <html>; shared with the terminal).
+       Every other colour on the page is a tone of these two. Older browsers get the simple mixes. */
+    --c1: #ffafd7; --c2: #db82ae;
+    --page: color-mix(in oklab, var(--c1) 7%, #fffdfe); --tile: color-mix(in oklab, var(--c1) 16%, #fbf8f9); --tile-2: color-mix(in oklab, var(--c1) 26%, #f3eff1);
+    --ink: #211a1d; --ink-2: #574a50; --line: color-mix(in oklab, var(--c1) 30%, #d9d1d5);
+    --main: color-mix(in oklab, var(--c2) 62%, #4a0f30); --on-main: #fff;
+    --tone: color-mix(in oklab, var(--c1) 62%, #fff); --on-tone: color-mix(in oklab, var(--c2) 30%, #1d0b14);
+    --petal: color-mix(in oklab, var(--c1) 90%, #fff); --petal-2: var(--c2); --leaf: #a9c495; --leaf-2: #86a673; --wood: #a58a80;
+    --glow-strength: 12%; --bad: #a50d06; --danger: #d01a12; --on-danger: #fff; --dim: rgba(25,15,20,.42);
+  }
+  @supports (color: oklch(from red l c h)) {
+    :root {
+      --page: oklch(from var(--c1) .985 calc(min(c, .12) * .07) h); --tile: oklch(from var(--c1) .955 calc(min(c, .12) * .17) h); --tile-2: oklch(from var(--c1) .915 calc(min(c, .12) * .3) h);
+      --ink: oklch(from var(--c1) .22 calc(min(c, .12) * .16) h); --ink-2: oklch(from var(--c1) .44 calc(min(c, .12) * .22) h); --line: oklch(from var(--c1) .87 calc(min(c, .12) * .25) h);
+      --main: oklch(from var(--c2) .52 min(calc(c * 1.5), .17) h); --tone: oklch(from var(--c1) .88 calc(min(c, .12) * .75) h); --on-tone: oklch(from var(--c1) .3 calc(min(c, .12) * .7) h);
+      --petal: oklch(from var(--c1) .85 min(c, .11) h); --petal-2: oklch(from var(--c2) .6 min(c, .15) h);
+    }
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: color-mix(in oklab, var(--c1) 4%, #141113); --tile: color-mix(in oklab, var(--c1) 8%, #1e1a1c); --tile-2: color-mix(in oklab, var(--c1) 14%, #2c2629);
+      --ink: #f0e6ea; --ink-2: #c5b7bd; --line: color-mix(in oklab, var(--c1) 16%, #393235);
+      --main: color-mix(in oklab, var(--c2) 60%, #fff); --on-main: color-mix(in oklab, var(--c1) 20%, #1d0b14); --tone: color-mix(in oklab, var(--c1) 34%, #241a1f); --on-tone: color-mix(in oklab, var(--c1) 50%, #fff);
+      --petal: color-mix(in oklab, var(--c1) 78%, #141113); --petal-2: color-mix(in oklab, var(--c1) 45%, #141113); --leaf: #6f8a60; --leaf-2: #56704a; --wood: #85706a;
+      --glow-strength: 6%; --bad: #ff6a61; --danger: #d92b24; --on-danger: #fff; --dim: rgba(0,0,0,.55);
+    }
+    @supports (color: oklch(from red l c h)) {
+      :root {
+        --page: oklch(from var(--c1) .175 calc(min(c, .12) * .09) h); --tile: oklch(from var(--c1) .22 calc(min(c, .12) * .13) h); --tile-2: oklch(from var(--c1) .29 calc(min(c, .12) * .2) h);
+        --ink: oklch(from var(--c1) .93 calc(min(c, .12) * .12) h); --ink-2: oklch(from var(--c1) .79 calc(min(c, .12) * .2) h); --line: oklch(from var(--c1) .34 calc(min(c, .12) * .2) h);
+        --main: oklch(from var(--c2) .83 min(c, .11) h); --on-main: oklch(from var(--c1) .27 calc(min(c, .12) * .7) h); --tone: oklch(from var(--c1) .4 calc(min(c, .12) * .75) h); --on-tone: oklch(from var(--c1) .92 calc(min(c, .12) * .4) h);
+        --petal: oklch(from var(--c1) .74 min(c, .1) h); --petal-2: oklch(from var(--c1) .48 min(c, .11) h);
+      }
+    }
+  }
+  :root { --glass: color-mix(in srgb, var(--page) 76%, transparent); --glass-menu: color-mix(in srgb, var(--page) 90%, transparent);
+          --hover: color-mix(in srgb, var(--ink) 8%, transparent); --rest: color-mix(in oklab, var(--tone) 55%, var(--tile)); --light: color-mix(in srgb, var(--c1) var(--glow-strength), transparent); --glow: 17.375rem; --glow-core: 37%; --glow-fade: .16s; --shadow: 0 .5rem 1.75rem rgba(0,0,0,.16);
+          --ease: cubic-bezier(.2,0,0,1); --mono: "JetBrains Mono", ui-monospace, monospace; }
+  /* Everything is measured in rem, so this one line sets the size of the whole page: what used to be 110% zoom. */
+  html { font-size: 110%; scrollbar-gutter: stable; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 400 1rem/1.5rem "Google Sans", system-ui, sans-serif; font-variant-numeric: tabular-nums;
+         user-select: none; -webkit-user-select: none; }
+  /* Only what's worth copying can be selected: names, commands and messages. */
+  code, input, .nm, .said, .fail, .update span { user-select: text; -webkit-user-select: text; }
+  button, input { font: inherit; color: inherit; }
+  ::selection { background: var(--tone); color: var(--on-tone); }
+  :focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }
+  h1, h2, h3, p { margin: 0; }
+  h2 { font-size: 1.5rem; line-height: 2rem; font-weight: 500; }
+  h3 { font-size: 1rem; font-weight: 500; }
+  /* As wide as the tab allows, with edges that grow along with it. */
+  .wrap { max-width: 125rem; margin: 0 auto; padding: 0 clamp(1rem, 9vw - 3rem, 12.5rem); }
+  main { position: relative; z-index: 1; padding-bottom: 3rem; overflow: clip; }
+
+  /* The top bar stays on screen while you scroll: frosted glass. */
+  header { position: sticky; top: 0; z-index: 20; isolation: isolate; background: var(--glass);
+           backdrop-filter: blur(1.125rem) saturate(1.4); -webkit-backdrop-filter: blur(1.125rem) saturate(1.4); }
+  header .wrap { display: flex; align-items: center; gap: .75rem 1.25rem; min-height: 5.5rem; }
+  h1 { font-size: 1.6875rem; line-height: 2.25rem; font-weight: 500; margin-right: auto; }
+  h1 a { color: inherit; text-decoration: none; border-radius: .5rem; }
+  header .btn { min-height: 3rem; padding: .25rem 1.5rem; border-radius: 1.5rem; font-size: 1.0625rem; }
+  header .btn:active { border-radius: .75rem; }
+
+  /* Choices next to each other are all the same rounded rectangle. The chosen one is under a pill that glides
+     from one to the other: a coloured copy of the row, cut out in the shape of a pill (pillRow). */
+  .choice { position: relative; display: flex; gap: .25rem; }
+  .choice button, .pill span { display: flex; align-items: center; justify-content: center; height: var(--tall); padding: 0 var(--side); font-size: var(--text); font-weight: 500; white-space: nowrap; }
+  .choice button { border: 0; border-radius: .75rem; background: var(--tile-2); color: var(--ink-2); cursor: pointer; transition: background-color .25s, color .2s; }
+  .choice button:hover { background: linear-gradient(var(--hover), var(--hover)), var(--tile-2); color: var(--ink); }
+  .choice button[aria-pressed="true"] { background: none; transition-delay: .18s; }   /* (the pill gets there first) */
+  .pill { position: absolute; inset: 0; display: inherit; grid-template-columns: inherit; gap: inherit; pointer-events: none; background: var(--main); color: var(--on-main);
+          clip-path: inset(50%); transition: clip-path .35s var(--ease); }
+  .btn, .more { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 2.5rem; padding: .25rem 1.25rem; border: 0; border-radius: 1.25rem; background: var(--tone); color: var(--on-tone);
+         font-size: .9375rem; font-weight: 500; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background-color .2s, border-radius .2s var(--ease); }
+  .btn:hover, .more:hover { background: linear-gradient(var(--hover), var(--hover)), var(--tone); }
+  .btn:active, .more:active { border-radius: .625rem; }
+  .btn[aria-pressed="true"], .btn.add { background: var(--main); color: var(--on-main); }
+  .btn.add:hover { background: linear-gradient(var(--hover), var(--hover)), var(--main); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  /* A cherry twig from the app's icon. Only a picture. */
+  .twig { position: absolute; z-index: -1; right: 0; top: .25rem; width: 31.25rem; height: 18.75rem; pointer-events: none; overflow: visible; }
+  .twig .wood { fill: none; stroke: var(--wood); stroke-linecap: round; stroke-linejoin: round; }
+  .twig .petal { fill: var(--petal); stroke: var(--page); stroke-width: 5; stroke-linejoin: round; }
+  .twig .mid { fill: var(--petal-2); } .twig .dot { fill: var(--petal-2); }
+  .twig .stamen { fill: none; stroke: var(--petal-2); stroke-width: 3; stroke-linecap: round; }
+  .twig .leaf { fill: var(--leaf); } .twig .leaf2 { fill: var(--leaf-2); }
+
+
+  html { scroll-behavior: smooth; scroll-padding-top: 6.5rem; }
+  body { user-select: auto; -webkit-user-select: auto; }
+  button, nav { user-select: none; -webkit-user-select: none; }
+  a { color: inherit; text-underline-offset: .2em; }
+  header nav { display: flex; gap: .25rem; }
+  header nav a { display: flex; align-items: center; height: 3rem; padding: 0 1.25rem; border-radius: .75rem; background: var(--tile-2); color: var(--ink-2); font-size: 1.0625rem; font-weight: 500; text-decoration: none; transition: background-color .2s, color .2s; }
+  header nav a:hover { background: linear-gradient(var(--hover), var(--hover)), var(--tile-2); color: var(--ink); }
+  .name { font-size: 1.6875rem; line-height: 2.25rem; font-weight: 500; margin-right: auto; text-decoration: none; }
+  section { position: relative; padding-top: 4rem; }
+  .hero { padding-top: 2.5rem; }
+  .hero h1 { max-width: 10em; margin: 0; font-size: 4rem; line-height: 4.25rem; letter-spacing: -.02em; }
+  .lead { max-width: 34rem; margin-top: 1.25rem; font-size: 1.25rem; line-height: 1.875rem; color: var(--ink-2); }
+  .row { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 2rem; }
+  .row .btn { min-height: 3rem; padding: .25rem 1.5rem; border-radius: 1.5rem; font-size: 1.0625rem; }
+  .stats { display: flex; flex-wrap: wrap; gap: .75rem 2.5rem; margin-top: 2.5rem; }
+  .stats b { display: block; font-size: 1.5rem; line-height: 2rem; font-weight: 500; } .stats span { color: var(--ink-2); }
+  h2 { margin-bottom: .75rem; font-size: 1.75rem; line-height: 2.25rem; }
+  h2 + p { max-width: 44rem; margin-bottom: 1rem; color: var(--ink-2); }
+  figure { margin: 3.5rem 0 0; } figure + figure { margin-top: 2rem; }
+  figure img { display: block; width: 100%; height: auto; border-radius: 1.25rem; box-shadow: 0 0 0 1px var(--line); }
+  figcaption { margin: .75rem .25rem 0; color: var(--ink-2); }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: .375rem; }
+  .tile { padding: 1.25rem 1.5rem; border-radius: .875rem; background: var(--tile); }
+  .tile h3 { margin-bottom: .25rem; font-size: 1.125rem; } .tile p, .tile li { color: var(--ink-2); }
+  .tile ol { margin: 0; padding-left: 1.25rem; } .tile li + li { margin-top: .5rem; } .tile b { color: var(--ink); font-weight: 500; }
+  #systems { --tall: 2.75rem; --side: 1.25rem; --text: 1rem; width: fit-content; margin-bottom: .75rem; }
+  .system + .system { margin-top: .75rem; } .js .system + .system { margin-top: 0; } .js .system:not(.on) { display: none; }
+  .system > h3 { margin-bottom: .75rem; } .js .system > h3 { display: none; }
+  .code { display: flex; align-items: flex-start; gap: 1rem; padding: .75rem .75rem .75rem 1.5rem; border-radius: .875rem; background: var(--tile); }
+  .code + .code, .code + .tile, .tile + .code { margin-top: .375rem; }
+  .code pre { flex: 1; min-width: 0; margin: 0; padding: .5rem 0; font: .9375rem/1.5rem var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; font-variant-ligatures: none; }
+  .code .btn { flex: none; } html:not(.js) .code .btn, html:not(.js) #systems { display: none; }
+  details { border-radius: .875rem; background: var(--tile); } details + details { margin-top: .375rem; }
+  summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.125rem 1.5rem; border-radius: .875rem; font-weight: 500; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary svg { flex: none; width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .35s var(--ease); }
+  details.unfolded summary svg { transform: rotate(180deg); }
+  .fold { overflow: hidden; } details p { max-width: 46rem; padding: 0 1.5rem 1.25rem; color: var(--ink-2); }
+  footer { margin-top: 4rem; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
+  /* A soft light follows the cursor. */
+  .lamp { position: fixed; inset: var(--head, 5.5rem) 0 0; pointer-events: none; }
+  .glow { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity var(--glow-fade); }
+  .lamp .glow { z-index: 0; }
+  .lit .glow { opacity: 1; }
+  .glow i { position: absolute; left: calc(var(--glow) / -2); top: calc(var(--glow) / -2); width: var(--glow); height: var(--glow); will-change: transform; transform: translate(-200vw, -200vh);
+            background: radial-gradient(closest-side, var(--light) var(--glow-core), transparent); }
+
+  @media (max-width: 1100px) { .twig { width: 22rem; height: 13.2rem; opacity: .9; } .hero h1 { font-size: 3.25rem; line-height: 3.5rem; } }
+  @media (max-width: 860px) {
+    header nav { display: none; } .tiles { grid-template-columns: minmax(0, 1fr); }
+    .twig { position: static; display: block; width: 100%; max-width: 20rem; height: auto; margin: 0 0 1rem auto; } .hero { padding-top: 1rem; }
+    .hero h1 { font-size: 2.5rem; line-height: 2.75rem; } .lead { font-size: 1.125rem; line-height: 1.75rem; } section { padding-top: 3rem; }
+    #systems { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: auto; --side: .25rem; --text: .9375rem; }
+    .code { flex-direction: column; padding: .5rem 1rem 1rem; gap: .25rem; } .code pre { width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .pill, .glow, .btn, summary svg { transition: none !important; } }
 </style>
 </head>
 <body>
-<h1><img src="icon.png" alt="" width="44" height="44"> Petaltime packages</h1>
-<p>Package repositories for <a href="https://github.com/fugaiii/petaltime">Petaltime</a>, a screen-time tracker.
-Add one once, then Petaltime updates together with the rest of your system.
-Full instructions are in the <a href="https://github.com/fugaiii/petaltime#install-with-a-package">README</a>.</p>
+<div class="lamp" id="lamp" aria-hidden="true"></div>
+<header><div class="wrap">
+  <a class="name" href="https://fugaiii.github.io/petaltime/">Petaltime</a>
+  <nav aria-label="On this page"><a href="#counts">What it counts</a><a href="#install">Install</a><a href="#questions">Questions</a></nav>
+  <a class="btn" href="https://github.com/fugaiii/petaltime">GitHub</a>
+</div></header>
+<main><div class="wrap">
+  <section class="hero">
+    <svg class="twig" viewBox="0 0 500 300" aria-hidden="true"><path class="wood" stroke-width="9" d="M490,40 C462,48 436,70 396,78"/><path class="wood" stroke-width="7" d="M398,78 C340,88 300,84 246,110"/><path class="wood" stroke-width="5.5" d="M248,109 C200,132 160,130 104,168"/><path class="wood" stroke-width="4.5" d="M396,78 C380,120 384,150 356,186 M300,91 C284,70 262,60 244,36 M170,135 C158,116 146,108 128,98"/><g transform="translate(452 56) rotate(64) scale(0.8)"><path class="leaf" d="M0,0 C12,-26 48,-32 80,-4 C52,20 16,22 0,0Z"/><path class="leaf2" d="M0,0 Q38,-8 80,-4 C52,20 16,22 0,0Z"/></g><g transform="translate(212 126) rotate(78) scale(0.62)"><path class="leaf" d="M0,0 C12,-26 48,-32 80,-4 C52,20 16,22 0,0Z"/><path class="leaf2" d="M0,0 Q38,-8 80,-4 C52,20 16,22 0,0Z"/></g><g transform="translate(262 56) rotate(-38) scale(0.56)"><path class="leaf" d="M0,0 C12,-26 48,-32 80,-4 C52,20 16,22 0,0Z"/><path class="leaf2" d="M0,0 Q38,-8 80,-4 C52,20 16,22 0,0Z"/></g><g transform="translate(104 168) rotate(-122) scale(0.66)"><path class="dot" d="M0,0 C-22,-10 -22,-40 0,-52 C22,-40 22,-10 0,0Z"/><path style="fill:var(--petal)" d="M0,0 C-22,-10 -22,-40 0,-52 C6,-34 6,-16 0,0Z"/><path class="leaf2" d="M0,5 C-14,1 -16,-12 -13,-20 C-6,-13 6,-13 13,-20 C16,-12 14,1 0,5Z"/></g><g transform="translate(126 97) rotate(-64) scale(0.54)"><path class="dot" d="M0,0 C-22,-10 -22,-40 0,-52 C22,-40 22,-10 0,0Z"/><path style="fill:var(--petal)" d="M0,0 C-22,-10 -22,-40 0,-52 C6,-34 6,-16 0,0Z"/><path class="leaf2" d="M0,5 C-14,1 -16,-12 -13,-20 C-6,-13 6,-13 13,-20 C16,-12 14,1 0,5Z"/></g><g transform="translate(243 36) rotate(-34) scale(0.6)"><path class="dot" d="M0,0 C-22,-10 -22,-40 0,-52 C22,-40 22,-10 0,0Z"/><path style="fill:var(--petal)" d="M0,0 C-22,-10 -22,-40 0,-52 C6,-34 6,-16 0,0Z"/><path class="leaf2" d="M0,5 C-14,1 -16,-12 -13,-20 C-6,-13 6,-13 13,-20 C16,-12 14,1 0,5Z"/></g><g transform="translate(352 190) rotate(14) scale(0.6)"><path class="petal" transform="rotate(0)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(144)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(288)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(72)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(216)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="stamen" d="M0,0 L0.0,-38.0"/><circle class="dot" cx="0.0" cy="-38.0" r="5"/><path class="stamen" d="M0,0 L36.1,-11.7"/><circle class="dot" cx="36.1" cy="-11.7" r="5"/><path class="stamen" d="M0,0 L22.3,30.7"/><circle class="dot" cx="22.3" cy="30.7" r="5"/><path class="stamen" d="M0,0 L-22.3,30.7"/><circle class="dot" cx="-22.3" cy="30.7" r="5"/><path class="stamen" d="M0,0 L-36.1,-11.7"/><circle class="dot" cx="-36.1" cy="-11.7" r="5"/><circle class="mid" r="13"/></g><g transform="translate(404 74) rotate(-20) scale(0.48)"><path class="petal" transform="rotate(0)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(144)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(288)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(72)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(216)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="stamen" d="M0,0 L0.0,-38.0"/><circle class="dot" cx="0.0" cy="-38.0" r="5"/><path class="stamen" d="M0,0 L36.1,-11.7"/><circle class="dot" cx="36.1" cy="-11.7" r="5"/><path class="stamen" d="M0,0 L22.3,30.7"/><circle class="dot" cx="22.3" cy="30.7" r="5"/><path class="stamen" d="M0,0 L-22.3,30.7"/><circle class="dot" cx="-22.3" cy="30.7" r="5"/><path class="stamen" d="M0,0 L-36.1,-11.7"/><circle class="dot" cx="-36.1" cy="-11.7" r="5"/><circle class="mid" r="13"/></g><g transform="translate(264 102) rotate(30) scale(0.42)"><path class="petal" transform="rotate(0)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(144)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(288)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(72)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="petal" transform="rotate(216)" d="M0,-4 C-14,-18 -46,-42 -39,-76 C-35,-94 -20,-104 -10,-99 C-5,-96 -3,-92 0,-88 C3,-92 5,-96 10,-99 C20,-104 35,-94 39,-76 C46,-42 14,-18 0,-4Z"/><path class="stamen" d="M0,0 L0.0,-38.0"/><circle class="dot" cx="0.0" cy="-38.0" r="5"/><path class="stamen" d="M0,0 L36.1,-11.7"/><circle class="dot" cx="36.1" cy="-11.7" r="5"/><path class="stamen" d="M0,0 L22.3,30.7"/><circle class="dot" cx="22.3" cy="30.7" r="5"/><path class="stamen" d="M0,0 L-22.3,30.7"/><circle class="dot" cx="-22.3" cy="30.7" r="5"/><path class="stamen" d="M0,0 L-36.1,-11.7"/><circle class="dot" cx="-36.1" cy="-11.7" r="5"/><circle class="mid" r="13"/></g></svg>
+    <h1>Screen time for Linux and Windows</h1>
+    <p class="lead">See the apps you actually use, the websites you listen to, and how long your terminal commands take. All of it stays on your computer.</p>
+    <div class="row"><a class="btn add" href="https://github.com/fugaiii/petaltime/releases/latest" data-os="windows">Download for Windows</a><a class="btn" href="#install" data-os="linux">Install on Linux</a></div>
+    <div class="stats"><div><b>Free</b><span>and open source</span></div><div><b>No account</b><span>no cloud, no telemetry</span></div><div><b>About 7 MB</b><span>written per hour</span></div></div>
+  </section>
 
-<h2>Debian, Ubuntu, Linux Mint, Pop!_OS (apt)</h2>
-<pre>curl -fsSL https://fugaiii.github.io/petaltime/petaltime.gpg | sudo tee /usr/share/keyrings/petaltime.gpg &gt;/dev/null
+  <figure><picture><source srcset="dashboard-light.png" media="(prefers-color-scheme: light)"><img src="dashboard.png" width="1760" height="2004" alt="The Petaltime dashboard: this week's screen time, a bar for each day, and lists of apps, websites with sound and terminal commands"></picture><figcaption>The dashboard, on Linux and Windows (with made-up data)</figcaption></figure>
+
+  <section id="counts"><h2>What it counts</h2><p>You choose which apps count. It stops when you walk away, and things that happen at once are counted once in the total.</p>
+    <div class="tiles">
+      <div class="tile"><h3>The app you're using</h3><p>Until you've been away for 5 minutes or lock the screen.</p></div>
+      <div class="tile"><h3>Apps playing sound</h3><p>Even in the background: music, videos, games and calls.</p></div>
+      <div class="tile"><h3>Websites playing sound</h3><p>By name, like youtube.com, with a small browser extension that only talks to your own computer.</p></div>
+      <div class="tile"><h3>Terminal commands</h3><p>On Linux, in bash, zsh and fish. Start a command with a space to keep it out.</p></div>
+    </div></section>
+
+  <figure><img src="terminal.png" loading="lazy" alt="Petaltime's live view in a Linux terminal, showing this week's screen time"><figcaption>The same in the terminal, on Linux</figcaption></figure>
+
+  <section id="install"><h2>Install</h2><p>On Linux, a package updates together with the rest of your system. Petaltime tells you about new versions and never installs one behind your back.</p>
+    <div class="choice" id="systems" role="group" aria-label="Your system"><button type="button" data-s="windows" aria-pressed="true">Windows</button><button type="button" data-s="debian" aria-pressed="false">Debian, Ubuntu, Mint</button><button type="button" data-s="fedora" aria-pressed="false">Fedora</button><button type="button" data-s="opensuse" aria-pressed="false">openSUSE</button><button type="button" data-s="alpine" aria-pressed="false">Alpine</button><button type="button" data-s="other" aria-pressed="false">Arch and others</button></div>
+    <div class="system on" id="on-windows"><h3>Windows</h3><div class="tile"><ol>
+          <li>On the <a href="https://github.com/fugaiii/petaltime/releases/latest">download page</a>, under <b>Assets</b>, get <b>Petaltime-…-windows-x64.exe</b>.</li>
+          <li>Double-click it. If Windows says "Windows protected your PC", click <b>More info</b>, then <b>Run anyway</b>: the app isn't signed with a paid certificate.</li>
+          <li>The dashboard opens in your browser, and a pink flower appears next to the clock.</li>
+        </ol></div></div><div class="system" id="on-debian"><h3>Debian, Ubuntu, Mint</h3><div class="code"><pre>curl -fsSL https://fugaiii.github.io/petaltime/petaltime.gpg | sudo tee /usr/share/keyrings/petaltime.gpg &gt;/dev/null
 echo "deb [signed-by=/usr/share/keyrings/petaltime.gpg] https://fugaiii.github.io/petaltime/deb stable main" | sudo tee /etc/apt/sources.list.d/petaltime.list
-sudo apt update &amp;&amp; sudo apt install petaltime</pre>
-
-<h2>Fedora (dnf)</h2>
-<pre>sudo curl -fsSL -o /etc/yum.repos.d/petaltime.repo https://fugaiii.github.io/petaltime/petaltime.repo
-sudo dnf install petaltime</pre>
-
-<h2>openSUSE (zypper)</h2>
-<pre>sudo zypper addrepo https://fugaiii.github.io/petaltime/petaltime.repo
-sudo zypper install petaltime</pre>
-
-<h2>Alpine (apk)</h2>
-<pre>doas wget -O /etc/apk/keys/petaltime.rsa.pub https://fugaiii.github.io/petaltime/petaltime.rsa.pub
+sudo apt update &amp;&amp; sudo apt install petaltime</pre><button class="btn" type="button" data-copy>Copy</button></div></div><div class="system" id="on-fedora"><h3>Fedora</h3><div class="code"><pre>sudo curl -fsSL -o /etc/yum.repos.d/petaltime.repo https://fugaiii.github.io/petaltime/petaltime.repo
+sudo dnf install petaltime</pre><button class="btn" type="button" data-copy>Copy</button></div></div><div class="system" id="on-opensuse"><h3>openSUSE</h3><div class="code"><pre>sudo zypper addrepo https://fugaiii.github.io/petaltime/petaltime.repo
+sudo zypper install petaltime</pre><button class="btn" type="button" data-copy>Copy</button></div></div><div class="system" id="on-alpine"><h3>Alpine</h3><div class="code"><pre>doas wget -O /etc/apk/keys/petaltime.rsa.pub https://fugaiii.github.io/petaltime/petaltime.rsa.pub
 echo https://fugaiii.github.io/petaltime/alpine | doas tee -a /etc/apk/repositories
-doas apk add petaltime</pre>
+doas apk add petaltime</pre><button class="btn" type="button" data-copy>Copy</button></div></div><div class="system" id="on-other"><h3>Arch and others</h3><div class="code"><pre>git clone https://github.com/fugaiii/petaltime.git ~/.local/share/petaltime-app
+cd ~/.local/share/petaltime-app
+./install.sh</pre><button class="btn" type="button" data-copy>Copy</button></div></div>
+  </section>
 
+  <section id="questions"><h2>Questions</h2>
+    <details><summary>Who can see my screen time?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary><div class="fold"><p>Only you. It's saved in one file on your computer, and only your computer can open the dashboard. There is no account, no cloud and no telemetry. Petaltime goes online only to ask GitHub if there's a new version, and you can turn that off.</p></div></details><details><summary>Which systems does it work on?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary><div class="fold"><p>Windows 10 and 11, and Linux with KDE Plasma, GNOME, Sway, Hyprland, niri or any X11 desktop. There is no version for macOS or phones.</p></div></details><details><summary>Does it count a window I left open?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary><div class="fold"><p>No. Time with an app stops 5 minutes after you last touched the mouse or keyboard, and right away when you lock the screen. Music, videos and calls keep counting while they really make sound.</p></div></details><details><summary>Can I leave an app out?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary><div class="fold"><p>Yes, in Settings. Its earlier time is left out too, and comes back if you count the app again.</p></div></details><details><summary>How long is my time kept?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary><div class="fold"><p>This month and last month. Anything older is deleted.</p></div></details><details><summary>What does it cost?<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></summary><div class="fold"><p>Nothing. There are no ads and no paid version, and the code is open for anyone to read (GPL-3.0).</p></div></details>
+  </section>
 
-<p class="note">Signing keys: <a href="petaltime.asc">petaltime.asc</a> (apt and dnf),
-<a href="petaltime.rsa.pub">petaltime.rsa.pub</a> (Alpine).</p>
+  <footer><a href="https://github.com/fugaiii/petaltime/blob/main/docs/guide.md">Guide</a><a href="https://github.com/fugaiii/petaltime/blob/main/CHANGELOG.md">What's new</a><a href="https://github.com/fugaiii/petaltime/issues">Report a problem</a><a href="petaltime.asc">Signing key (apt, dnf)</a><a href="petaltime.rsa.pub">Signing key (Alpine)</a></footer>
+</div></main>
+<script>
+const calm = matchMedia("(prefers-reduced-motion: reduce)"), $ = s => document.querySelector(s), all = s => [...document.querySelectorAll(s)];
+// ---- the system: a pill glides to the chosen one (a coloured copy of the row, cut out in the shape of a pill)
+const row = $("#systems"), copy = document.createElement("div");
+copy.className = "pill"; copy.setAttribute("aria-hidden", true);
+for (const b of row.querySelectorAll("button")) copy.append(Object.assign(document.createElement("span"), { textContent: b.textContent }));
+row.append(copy);
+function place(glide) {
+  const r = row.getBoundingClientRect(), b = row.querySelector('[aria-pressed="true"]').getBoundingClientRect();
+  copy.style.transition = glide && copy.style.clipPath ? "" : "none";
+  copy.style.clipPath = `inset(${b.top - r.top}px ${r.right - b.right}px ${r.bottom - b.bottom}px ${b.left - r.left}px round ${b.height / 2}px)`;
+}
+function choose(system, glide) {
+  row.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === system));
+  all(".system").forEach(s => s.classList.toggle("on", s.id === "on-" + system));
+  place(glide);
+  if (glide && !calm.matches) $(".system.on").animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "cubic-bezier(.2, 0, 0, 1)" });
+}
+row.addEventListener("click", e => { const b = e.target.closest("button"); if (b) choose(b.dataset.s, true); });
+new ResizeObserver(() => place(false)).observe(row);
+const linux = /Linux|X11/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+choose(linux ? "debian" : "windows");
+if (linux) { $("[data-os=linux]").classList.add("add"); $("[data-os=windows]").classList.remove("add"); $(".row").prepend($("[data-os=linux]")); }
+$("[data-os=linux]").addEventListener("click", () => { if ($("#on-windows").classList.contains("on")) choose("debian"); });
+all("[data-copy]").forEach(b => b.addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = "Copied"; } catch (e) { b.textContent = "Couldn't copy"; }
+  setTimeout(() => b.textContent = "Copy", 2000);
+}));
+// ---- questions unfold smoothly
+all("details").forEach(d => d.querySelector("summary").addEventListener("click", e => {
+  if (calm.matches) return d.classList.toggle("unfolded", !d.open);
+  e.preventDefault();
+  const fold = d.querySelector(".fold"), open = !d.classList.contains("unfolded"), from = d.open ? fold.offsetHeight : 0;
+  d.classList.toggle("unfolded", open); d.open = true;
+  fold.getAnimations().forEach(a => a.cancel());
+  const a = fold.animate([{ height: from + "px", opacity: open ? 0 : 1 }, { height: (open ? fold.scrollHeight : 0) + "px", opacity: open ? 1 : 0 }], { duration: 300, easing: "cubic-bezier(.2, 0, 0, 1)", fill: "forwards" });
+  a.onfinish = () => { if (!open) d.open = false; a.cancel(); };
+}));
+// ---- a soft light follows the cursor, a little behind
+let mouse = null, spot = null, time = 0, queued = false;
+const header = $("header"), glows = [$("#lamp"), header].map(el => {
+  const g = Object.assign(document.createElement("div"), { className: "glow", innerHTML: "<i></i>" }); g.setAttribute("aria-hidden", true); el.append(g); return g;
+});
+function light(now) {
+  queued = false;
+  const k = spot && !calm.matches ? 1 - Math.exp(-Math.min(50, now - time || 16) / 50) : 1;
+  time = now;
+  spot = k === 1 ? mouse : mouse.map((v, i) => Math.abs(v - spot[i]) < .5 ? v : spot[i] + (v - spot[i]) * k);
+  for (const g of glows) { const r = g.getBoundingClientRect(); g.firstChild.style.transform = `translate(${spot[0] - r.left}px, ${spot[1] - r.top}px)`; }
+  if (spot[0] !== mouse[0] || spot[1] !== mouse[1]) queue(); else time = 0;
+}
+function queue() { if (!queued) { queued = true; requestAnimationFrame(light); } }
+addEventListener("pointermove", e => { if (e.pointerType === "mouse") { mouse = [e.clientX, e.clientY]; document.body.classList.add("lit"); queue(); } }, { passive: true });
+document.documentElement.addEventListener("pointerleave", () => document.body.classList.remove("lit"));
+new ResizeObserver(() => document.documentElement.style.setProperty("--head", header.offsetHeight + "px")).observe(header);
+</script>
 </body>
 </html>

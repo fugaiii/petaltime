@@ -1241,6 +1241,19 @@ class ServerTests(unittest.TestCase):
         for url in re.findall(r'(?:src|href)="(http[^"]+)"|url\((http[^)]+)\)', page):    # (nothing is loaded from the internet)
             self.assertTrue("".join(url).startswith("https://github.com/fugaiii/petaltime"), url)
 
+    def test_website_can_be_found(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "packaging", "site", "index.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn('name="google-site-verification"', page)       # (Google Search Console looks for it again and again)
+        self.assertNotIn("noindex", page)
+        with open(os.path.join(root, "packaging", "site", "sitemap.xml"), encoding="utf-8") as f:
+            self.assertIn(re.search(r'rel="canonical" href="([^"]+)"', page)[1], f.read())
+        with open(os.path.join(root, "packaging", "make-repos.sh"), encoding="utf-8") as f:
+            publish = f.read()
+        for name in re.findall(r'(?:src|srcset)="([\w-]+)\.png"', page):     # (every picture on it is published)
+            self.assertIn(name + ":", publish)
+
     def test_the_fonts_licence_ships_everywhere(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         for path in ("Makefile", "packaging/nfpm.yaml", "windows/build.ps1"):
