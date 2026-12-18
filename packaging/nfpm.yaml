@@ -28,6 +28,8 @@ contents:
     type: symlink
   - src: ${STAGE}/usr/share/licenses/petaltime/LICENSE
     dst: /usr/share/licenses/petaltime/LICENSE
+  - src: ${STAGE}/usr/share/licenses/petaltime/OFL-GoogleSans.txt   # (the dashboard's font)
+    dst: /usr/share/licenses/petaltime/OFL-GoogleSans.txt
   - src: ${STAGE}/usr/lib/systemd/user/petaltimed.service
     dst: /usr/lib/systemd/user/petaltimed.service
     packager: deb

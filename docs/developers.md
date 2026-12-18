@@ -26,6 +26,8 @@ assets/       icon, screenshots, and scripts that make them from demo data
   After changing it, run `python3 assets/make_icons.py` (needs Playwright) to make all the icon files.
 - The screenshots are made from demo data. After changing how the dashboard or the terminal view looks, run
   `python3 assets/make_screenshots.py` (needs Playwright and the JetBrains Mono font) to make them all again.
+- The dashboard is one file, `src/dashboard.html`, with everything in it. Its font (Google Sans, the Latin and Cyrillic
+  letters only) is at the end of the file; the licence is `src/OFL-GoogleSans.txt` and ships with every package.
 - Try the dashboard with made-up data: `python3 assets/demo.py`, then open http://127.0.0.1:47777.
 - Build the Windows app (on Windows): `pip install -r windows\requirements.txt`, then `windows\build.ps1` → `dist\petaltime.exe`.
 - Debug logging of web requests: run the tracker with `PETALTIME_DEBUG=1`.

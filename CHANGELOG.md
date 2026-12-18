@@ -3,6 +3,24 @@
 Every version, newest first. The part for each version is also shown at the top of its
 [release page](https://github.com/fugaiii/petaltime/releases).
 
+## 4.0.0
+
+**A completely new dashboard.** Everything it could do is still there, but it's calmer, easier to read and looks like
+Petaltime.
+
+- **A fresh look:** one big number, a plain chart, and lists without the thick boxes, with a cherry twig from the icon.
+  Every shade on the page comes from the colour you pick. It uses the width of your window, and text is a bit bigger.
+- **Light or dark:** it still follows your system, and now you can choose one yourself in **Settings**.
+- **One Settings button** for the colours, light or dark, which apps count, the browser extension, and deleting tracked
+  time (now with a clear red warning first). It replaces the round colour button, the ⚙ on Apps and the Reset button.
+- **Easier to read:** the week chart says each day's time right on its bar, and today stands out. Long lists show the
+  first few, with a button for the rest. Commands that failed have a red mark.
+- **Smoother:** switching between days glides. Bars grow or shrink, numbers count to their new value, and lines move to
+  their new place. (All of it is off when your system is set to reduce animations.)
+- **Linux:** one menu sorts the commands: longest, shortest, newest, oldest, most used or least used first.
+
+Your data, colours and settings stay as they are. The terminal view hasn't changed.
+
 ## 3.7.0
 
 - **Choose which apps count, right where you see them.** The new **⚙** on the dashboard's Apps box, **a** in the live

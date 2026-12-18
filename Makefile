@@ -54,6 +54,7 @@ install: idle extensions
 	ln -sf ../lib/petaltime/src/petaltime_cli.py $(DESTDIR)$(PREFIX)/bin/petaltime
 	ln -sf ../lib/petaltime/src/petaltime_cli.py $(DESTDIR)$(PREFIX)/bin/petal
 	install -Dm644 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/petaltime/LICENSE
+	install -Dm644 src/OFL-GoogleSans.txt $(DESTDIR)$(PREFIX)/share/licenses/petaltime/OFL-GoogleSans.txt
 ifeq ($(PACKAGED),apk)
 	@# Alpine has no systemd: start the tracker from the desktop's autostart instead.
 	install -d $(DESTDIR)/etc/xdg/autostart

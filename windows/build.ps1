@@ -6,6 +6,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed `
     --name petaltime --icon windows/petaltime.ico `
     --paths src `
     --add-data "src/dashboard.html;." `
+    --add-data "src/OFL-GoogleSans.txt;." `
     --add-data "src/apps.default.conf;." `
     --add-data "src/system-apps.conf;." `
     --add-data "assets/icon-small.png;." `

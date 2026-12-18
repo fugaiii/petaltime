@@ -182,13 +182,14 @@ after you reload them.
 ### The dashboard (Linux and Windows)
 
 Open **http://127.0.0.1:7777** in any browser. Tabs: **Today, Yesterday, This week, Last week, This month, Last month**
-(the tab bar stays at the top while you scroll; the round button next to it changes the [colours](#colours), and the **Petaltime** button on the left opens Petaltime on GitHub).
-It shows your total, a chart by hour or day, apps, websites with sound, and (on Linux) your top terminal commands.
-The **⚙** button on the Apps box chooses [which apps count](#choosing-which-apps-count).
-Commands can be sorted by **Duration**, **Date** or **Times run**; the button next to those turns the order round
-(shortest, oldest or fewest first). When several days are shown, each day's commands get a box, and the boxes are
-packed into columns so a long day doesn't leave empty space next to it.
-The **Reset** button at the bottom deletes the tracked time for today, this week or this month.
+(they stay at the top while you scroll; the name **Petaltime** on the left opens Petaltime on GitHub).
+It shows your total, a chart by hour or day, apps, websites with sound, and (on Linux) your terminal commands. Long
+lists show the first few lines; **Show all** opens the rest. The menu next to the commands changes their order:
+longest, shortest, newest, oldest, most used or least used first.
+
+**Settings**, at the top right, has everything else: [light or dark and the colours](#colours),
+[which apps count](#choosing-which-apps-count), the [browser extension](../README.md#add-the-browser-extension), and deleting the
+tracked time for today, this week or this month.
 
 ### The terminal (Linux)
 
@@ -209,17 +210,19 @@ Every command you run in bash, zsh or fish is timed. Identical commands are grou
 
 Petaltime is pink by default, but you can pick any colour. There are two:
 
-- the **main colour**: headings, bars, the selected tab;
-- the **accent colour**: totals and the outlines around the dashboard's boxes.
+- the **main colour**: in the terminal, headings, bars and the selected tab. The dashboard is made of shades of it;
+- the **accent colour**: totals in the terminal, and the strong colour on the dashboard (the selected tab, today's bar).
 
 Pick just the main colour and the accent is made automatically as a darker shade of it, or pick both yourself.
 The choice is shared: change it on the dashboard and the terminal follows within a second, and the other way round.
 
 | Where | How |
 |---|---|
-| Dashboard | Click the round two-coloured button at the top right. Choose a ready-made colour or any colour, and untick "a darker shade of the main colour" to choose the accent too. |
+| Dashboard | Click **Settings**. Choose a ready-made colour or any colour, and switch off "Choose the accent for me" to choose the accent too. |
 | Live view (Linux) | Press **c**. Pick with ↑/↓ and Enter (or click). Press **a** to switch to the accent colour. "custom…" lets you type a hex code like `#88c0d0`. |
 | Command (Linux) | `petaltime color green`, `petaltime color "#88c0d0" "#5e81ac"`, `petaltime color reset` |
+
+The dashboard is light or dark like your system. To choose one yourself, click **Settings** → **Light** or **Dark**.
 
 Ready-made colours: pink, red, orange, yellow, green, teal, cyan, blue, purple, lavender, gray.
 They're saved in `theme.json` next to `apps.conf`. In terminals that show only 256 colours, the nearest one is used.
@@ -231,7 +234,7 @@ that isn't (one you left out before, or a part of the system like Spectacle)?
 
 | Where | How |
 |---|---|
-| Dashboard | Click **⚙** on the **Apps** box. Choose **Don't count an app** or **Count an app**, type its name (suggestions appear as you type) and press Enter. The list below shows what isn't counted, with a button to count each one. |
+| Dashboard | Click **Settings** → **Choose apps**. Choose **Don't count an app** or **Count an app**, type its name (suggestions appear as you type) and press Enter or **Apply**. The list below shows what isn't counted, with a button to count each one. |
 | Live view (Linux) | Press **a**. Pick with ↑/↓ and Enter (or click); Tab completes the name you're typing, Esc cancels. |
 | Command (Linux) | `petaltime apps` lists them; `petaltime apps hide Discord`, `petaltime apps count Discord`. |
 

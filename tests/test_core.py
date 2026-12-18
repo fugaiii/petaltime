@@ -4,6 +4,7 @@ import atexit
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1228,6 +1229,25 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b'<h1><a href="https://github.com/fugaiii/petaltime"', body)   # (the name is a button to GitHub)
         code, body = self.req("/api/summary?range=week")
         self.assertEqual(json.loads(body)["range"], "week")
+
+    def test_dashboard_is_complete_and_uses_its_own_menus(self):
+        page = self.req("/")[1].decode()
+        ids = set(re.findall(r'\bid="([\w-]+)"', page))
+        self.assertLessEqual(set(re.findall(r'\$\("([\w-]+)"\)', page)), ids)      # (everything the script looks for is there)
+        self.assertNotRegex(page, r"<select|<datalist|\b(confirm|alert|prompt)\(")   # (no menus or questions made by the browser)
+        self.assertNotIn("TEMPORARY", page)
+        for look in ("auto", "light", "dark"):
+            self.assertIn(f'data-look="{look}"', page)
+        for url in re.findall(r'(?:src|href)="(http[^"]+)"|url\((http[^)]+)\)', page):    # (nothing is loaded from the internet)
+            self.assertTrue("".join(url).startswith("https://github.com/fugaiii/petaltime"), url)
+
+    def test_the_fonts_licence_ships_everywhere(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for path in ("Makefile", "packaging/nfpm.yaml", "windows/build.ps1"):
+            with open(os.path.join(root, path), encoding="utf-8") as f:
+                self.assertIn("OFL-GoogleSans.txt", f.read(), path)
+        with open(os.path.join(root, "src", "OFL-GoogleSans.txt"), encoding="utf-8") as f:
+            self.assertIn("SIL OPEN FONT LICENSE", f.read().upper())
 
     def test_post_needs_header_and_right_host(self):
         self.assertEqual(self.req("/api/web", "POST", body=b'{"sites":[]}')[0], 403)

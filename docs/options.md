@@ -57,13 +57,15 @@ code · **Esc**, **c** or **q** to close.
 |---|---|
 | Address | http://127.0.0.1:7777 |
 | Open straight on a tab | add `#r=` and the tab: `#r=today`, `yesterday`, `week`, `last-week`, `month`, `last-month` (e.g. http://127.0.0.1:7777/#r=week) |
-| Colours | the round button at the top right |
-| Which apps count | the **⚙** button on the **Apps** box (see [choosing which apps count](guide.md#choosing-which-apps-count)) |
-| Sort the commands (Linux) | the **Duration / Date / Times run** switch next to "Top commands": total time, when it last ran, or how many times it ran. **Date** shows each day as its own box, packed into columns, and counts each day separately. The button after it turns the order round (**↓ Longest first** ⇄ **↑ Shortest first**, and so on). Your browser remembers both |
-| Copy a command (Linux) | **Copy a command** next to "Top commands", then click one. Or choose with the **arrow keys** and press **Enter**. **Esc**, or a click anywhere else, cancels |
-| Browser extension | when no browser has it, "Websites with sound" says so: click **Get the extension**, choose your browser and follow the steps. On Windows this menu also opens by itself the first time, and from the tray icon → **Get the browser extension** |
-| Less movement | the fades and smooth scrolling are off when your system is set to reduce animations |
-| Delete tracked time | **Reset** button at the bottom: today, this week or this month |
+| Light or dark | **Settings** → **Automatic** (follows your system), **Light** or **Dark**. Your browser remembers it |
+| Colours | **Settings** → **Colour** |
+| Which apps count | **Settings** → **Choose apps** (see [choosing which apps count](guide.md#choosing-which-apps-count)) |
+| Sort the commands (Linux) | the menu next to "Terminal commands": **Longest** or **Shortest first** (total time), **Newest** or **Oldest first** (when it last ran; each day gets its own list and is counted separately), **Most** or **Least used first** (how many times it ran). Your browser remembers it |
+| Copy a command (Linux) | **Copy a command** next to "Terminal commands", then click one. Or choose with the **arrow keys** and press **Enter**. **Esc**, or a click anywhere else, cancels |
+| Browser extension | when no browser has it, "Websites with sound" says so: click **Get the extension**, choose your browser and follow the steps. It's also under **Settings** → **Set up**. On Windows this menu also opens by itself the first time, and from the tray icon → **Get the browser extension** |
+| Long lists | the first few lines are shown; **Show all** opens the rest |
+| Less movement | the fades, gliding and smooth scrolling are off when your system is set to reduce animations |
+| Delete tracked time | **Settings** → **Delete tracked time**: today, this week or this month (asks first) |
 | Update | when there's a new version, a banner at the top: **What's new** opens the newest version's page, and on Linux **Copy command** copies the update command |
 
 ## `install.sh` (Linux)
