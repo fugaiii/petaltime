@@ -1,6 +1,8 @@
 """Shared storage + reporting for petaltime (used by the daemon and the CLI)."""
 import colorsys
+import csv
 import datetime as dt
+import io
 import json
 import os
 import re
@@ -55,6 +57,7 @@ CREATE TABLE IF NOT EXISTS commands(
     cmd TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS commands_start ON commands(start);
+CREATE TABLE IF NOT EXISTS options(key TEXT PRIMARY KEY, value TEXT);   -- (about the data itself: see history())
 """
 
 RANGES = ("today", "yesterday", "week", "last-week", "month", "last-month")
@@ -95,9 +98,67 @@ def range_bounds(name, now=None):
     raise ValueError(f"unknown range {name!r}; use one of {', '.join(RANGES)}")
 
 
-def retention_cutoff(now=None):
-    """Data older than the start of last month is deleted."""
-    return range_bounds("last-month", now)[0]
+# How long to keep the history: key -> (label, months). Whole months, this one included.
+HISTORY = {"2": ("2 months", 2), "6": ("6 months", 6), "12": ("1 year", 12), "forever": ("forever", None)}
+COMMAND_MONTHS = 2    # terminal commands can hold private things: they never stay longer than this
+
+
+def retention_cutoff(now=None, months=2):
+    """Data older than this is deleted: 2 months = this month and last month."""
+    start = range_bounds("month", now)[0]
+    for _ in range(months - 1):
+        start = (start - dt.timedelta(days=1)).replace(day=1)
+    return start
+
+
+def history(db):
+    """How long this history is kept (a key of HISTORY). It's saved in the database, next to the data: if it
+    were in the settings file and that got lost, months of history would be deleted by mistake.
+    Anything we can't read means: don't delete."""
+    row = db.execute("SELECT value FROM options WHERE key='history'").fetchone()
+    if row is None:
+        return "2"
+    return row[0] if row[0] in HISTORY else "forever"
+
+
+def save_history(db, keep):
+    """Caller commits."""
+    if keep not in HISTORY:
+        raise ValueError(f"use one of: {', '.join(HISTORY)}")
+    db.execute("INSERT OR REPLACE INTO options(key, value) VALUES ('history', ?)", (keep,))
+
+
+def history_cutoffs(keep, now=None):
+    """(apps and websites, commands): unix times before which they're deleted. None: never."""
+    months = HISTORY[keep][1]
+    return (months and retention_cutoff(now, months).timestamp(), retention_cutoff(now, COMMAND_MONTHS).timestamp())
+
+
+def days_before(db, before):
+    """On how many days something was tracked before `before` (unix seconds)."""
+    return 0 if before is None else db.execute(
+        "SELECT COUNT(DISTINCT date(start, 'unixepoch', 'localtime')) FROM intervals WHERE start < ?", (before,)).fetchone()[0]
+
+
+def history_info(db):
+    first = db.execute("SELECT MIN(start) FROM intervals").fetchone()[0]
+    size = sum(os.path.getsize(p) for p in (DB_PATH, DB_PATH + "-wal") if os.path.exists(p))
+    return {"keep": history(db), "since": first and dt.date.fromtimestamp(first).isoformat(), "bytes": size}
+
+
+def change_history(db, keep, sure=False):
+    """Keep the history longer or shorter. Shorter can delete older time: that's only done when `sure`.
+    Returns {"ok", "days" (that were or would be deleted), ...history_info()}."""
+    if keep not in HISTORY:
+        raise ValueError(f"use one of: {', '.join(HISTORY)}")
+    cutoffs = history_cutoffs(keep)
+    days = days_before(db, cutoffs[0])
+    ok = sure or not days
+    if ok:
+        with db:
+            save_history(db, keep)
+            prune(db, *cutoffs)
+    return {"ok": ok, "days": days, **history_info(db)}
 
 
 def merge(spans, join=0):
@@ -274,12 +335,88 @@ def reset(db, since):
     return {"intervals": n, "commands": c}
 
 
-def prune(db, before):
-    """Delete everything before `before` (unix seconds): the 2-month retention. Caller commits."""
-    n = db.execute("DELETE FROM intervals WHERE end <= ?", (before,)).rowcount
-    db.execute("UPDATE intervals SET start = ? WHERE start < ?", (before, before))
-    c = db.execute("DELETE FROM commands WHERE start < ?", (before,)).rowcount
+def prune(db, before, commands_before):
+    """Delete older apps and websites, and older commands (unix seconds; None: keep them). Caller commits."""
+    n = 0
+    if before is not None:
+        n = db.execute("DELETE FROM intervals WHERE end <= ?", (before,)).rowcount
+        db.execute("UPDATE intervals SET start = ? WHERE start < ?", (before, before))
+    c = db.execute("DELETE FROM commands WHERE start < ?", (commands_before,)).rowcount
     return {"intervals": n, "commands": c}
+
+
+# ---------------------------------------------------------------- export
+def export_days(db, hidden=None, commands=False):
+    """The whole history, one entry per day, with the same rules as the reports (see summarize).
+    [{"date", "total", "apps": [{"name", "seconds"}], "websites": [...], "commands": [{"name", "seconds", "runs"}]}]"""
+    everything, per, skip = [], {}, {}
+    for kind, name, a, b in db.execute("SELECT kind, name, start, end FROM intervals"):
+        if b <= a:
+            continue
+        if hidden and kind != "system":
+            if name not in skip:
+                skip[name] = bool(hidden(name))
+            if skip[name]:
+                continue
+        everything.append((a, b))
+        if kind != "system":
+            per.setdefault(("websites" if kind == "web" else "apps", name), []).append((a, b))
+
+    days = {}
+
+    def day(date):
+        return days.setdefault(date, {"date": date.isoformat(), "total": 0.0, "apps": [], "websites": [], "commands": []})
+
+    def by_day(spans):     # {date: seconds}, spans cut at midnight
+        out = {}
+        for a, b in spans:
+            while a < b:
+                date = dt.date.fromtimestamp(a)
+                midnight = dt.datetime.combine(date + dt.timedelta(days=1), dt.time()).timestamp()
+                out[date] = out.get(date, 0) + min(b, midnight) - a
+                a = midnight
+        return out
+
+    for date, seconds in by_day(merge(everything, SHORT_BREAK)).items():
+        day(date)["total"] = round(seconds)
+    for (group, name), spans in per.items():
+        for date, seconds in by_day(merge(spans)).items():
+            if round(seconds) >= MIN_APP_SECONDS:
+                day(date)[group].append({"name": name, "seconds": round(seconds)})
+    if commands:
+        runs = {}
+        for cmd, dur, start in db.execute("SELECT cmd, duration, start FROM commands"):
+            cmd = clean_text(cmd)
+            if cmd:
+                r = runs.setdefault((dt.date.fromtimestamp(start), cmd), [0.0, 0])
+                r[0] += dur
+                r[1] += 1
+        for (date, cmd), (seconds, n) in runs.items():
+            day(date)["commands"].append({"name": cmd, "seconds": round(seconds, 1), "runs": n})
+    for d in days.values():
+        for group in ("apps", "websites", "commands"):
+            d[group].sort(key=lambda i: (-i["seconds"], i["name"]))
+        if not commands:
+            del d["commands"]
+    return [days[date] for date in sorted(days)]
+
+
+def export_text(days, form):
+    """The export as a file's text: "csv" for spreadsheets, "json" for programs."""
+    if form == "json":
+        return json.dumps({"app": "Petaltime", "exported": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+                           "days": days}, ensure_ascii=False, indent=1) + "\n"
+    out = io.StringIO()
+    sheet = csv.writer(out)
+    sheet.writerow(["date", "type", "name", "seconds", "runs"])
+    for d in days:
+        sheet.writerow([d["date"], "total", "", d["total"], ""])
+        for group, kind in (("apps", "app"), ("websites", "website"), ("commands", "command")):
+            for i in d.get(group, ()):
+                # (spreadsheets run text that starts like a formula: an apostrophe makes it plain text)
+                name = "'" + i["name"] if i["name"][:1] in "=+-@" else i["name"]
+                sheet.writerow([d["date"], kind, name, i["seconds"], i.get("runs", "")])
+    return out.getvalue()
 
 
 def fmt(seconds):

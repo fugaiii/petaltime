@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/png" href="/icon.png">
-<title>Petaltime</title>
+<title>Petaltime: your screen time</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -215,6 +215,11 @@
   .ext .fail:empty { display: none; }
   .row { display: flex; align-items: center; gap: .5rem .75rem; flex-wrap: wrap; }
   .ext .end { justify-content: flex-end; margin-top: 1.25rem !important; }
+  #settings { width: min(71rem, calc(100vw - 1.5rem)); }
+  .columns { display: grid; grid-template-columns: 1fr 1fr; gap: .375rem; align-items: start; }
+  .columns > div { min-width: 0; }
+  #keep { --side: 1rem; margin: .75rem 0; }
+  .switch { display: flex; align-items: center; gap: .75rem; width: fit-content; margin: 0 0 .75rem; cursor: pointer; }
   .sure { width: min(28.75rem, calc(100vw - 1.5rem)); }
   .sure .end { gap: .75rem; }
   .ext:not(.sure) .end > :first-child:not(:last-child) { margin-right: auto; }
@@ -290,6 +295,7 @@
   .reveal.shown { opacity: 1; transform: none; transition: opacity .25s ease, transform .25s var(--ease); transition-delay: var(--wait, 0ms); }
 
   @media (max-width: 1375px) { #nav { --side: .875rem; --text: .9375rem; } header .btn { font-size: 1rem; padding: .25rem 1.25rem; } }
+  @media (max-width: 1180px) { #settings { width: min(37.5rem, calc(100vw - 1.5rem)); } .columns { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 1111px) {
     header .wrap { flex-wrap: wrap; padding-top: .875rem; padding-bottom: .875rem; }
     #nav { order: 3; width: 100%; --side: .5rem; --text: 1rem; } #nav button, #nav .pill span { flex: 1 1 auto; }
@@ -309,6 +315,8 @@
     .week .cols { left: 3.25rem; top: 0; } .week .gridline { display: block; } .week .col b { display: none; } .week .col i { border-radius: .75rem .75rem .25rem .25rem; }
     .two h2, .cmdhead h2 { margin-left: .25rem; }
     .ext { padding: 1rem; } .choices, .pick { grid-template-columns: 1fr; } .setting.line { flex-wrap: wrap; gap: .75rem; }
+    #keep { display: grid; grid-template-columns: 1fr 1fr; }
+    .hours .col:nth-child(6n + 4) em { display: none; }   /* (room for every other hour only) */
     .tabs { width: auto; --side: .5rem; --text: .9375rem; } .tabs button, .tabs .pill span { flex: 1 1 auto; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -369,13 +377,14 @@
         <ul class="menu" id="sortMenu" role="listbox" aria-label="Order of the commands" hidden></ul></div><button class="btn" id="copyBtn" aria-pressed="false" title="Click a command, or use the arrow keys and Enter">Copy a command</button></div></div>
       <div id="cmds"></div><button class="more" id="cmdsMore" hidden></button></section>
 
-    <details id="how"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg>How is time counted?</summary><p>The app you're using counts until 5 minutes pass without input. Anything playing sound counts too, and so do Zoom meetings and the always-on apps in your apps.conf while you're here. If two things happen at once, the total counts that time once. Apps and websites used for under 15 seconds aren't listed. Petaltime keeps this month and last month, and this page refreshes every minute.</p></details>
+    <details id="how"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg>How is time counted?</summary><p>The app you're using counts until 5 minutes pass without input. Anything playing sound counts too, and so do Zoom meetings and the always-on apps in your apps.conf while you're here. If two things happen at once, the total counts that time once. Apps and websites used for under 15 seconds aren't listed. How long your history is kept is up to you, in Settings. This page refreshes every minute.</p></details>
   </div>
   <div id="spare" aria-hidden="true"></div>
 </main>
 
 <dialog class="ext" id="settings" aria-label="Settings">
   <h2>Settings</h2>
+  <div class="columns"><div>
   <div class="setting line"><h3 id="lookName">Light or dark</h3>
     <div class="tabs choice" id="look" role="group" aria-labelledby="lookName"><button data-look="auto">Automatic</button><button data-look="light">Light</button><button data-look="dark">Dark</button></div></div>
   <div class="setting"><h3>Colour</h3>
@@ -385,8 +394,16 @@
     <div class="row"><button class="btn" id="resetColors">Back to pink</button><span class="note">The terminal view uses these colours too.</span></div></div>
   <div class="setting line"><div><h3>Apps that count</h3><p class="note">Leave an app out of your screen time, or bring it back.</p></div><button class="btn" id="appsBtn">Choose apps</button></div>
   <div class="setting line"><div><h3>Browser extension</h3><p class="note">Shows which websites play sound, not just your browser's name.</p></div><button class="btn" id="extBtn">Set up</button></div>
+  </div><div>
+  <div class="setting"><h3 id="keepName">Keep my history for</h3>
+    <div class="tabs choice" id="keep" role="group" aria-labelledby="keepName"><button data-keep="2">2 months</button><button data-keep="6">6 months</button><button data-keep="12">1 year</button><button data-keep="forever">Forever</button></div>
+    <p class="note" id="keepNote" role="status">&nbsp;</p></div>
+  <div class="setting"><h3>Save a copy of my history</h3><p class="note">A file with your time for every day, also the days this page doesn't show anymore.</p>
+    <label class="switch" id="exportCmdsRow"><input type="checkbox" id="exportCmds"> With terminal commands</label>
+    <div class="row"><a class="btn" data-export="csv" href="/api/export?format=csv" download>For spreadsheets (CSV)</a><a class="btn" data-export="json" href="/api/export?format=json" download>For programs (JSON)</a></div></div>
   <div class="setting warn"><h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 22 20.5H2ZM12 10v4.5M12 17.4v.1"/></svg>Delete tracked time</h3><p class="note" id="resetNote" role="status">It's gone for good, so you'll be asked to confirm first.</p>
     <div class="row"><button class="btn danger" data-reset="today">Today</button><button class="btn danger" data-reset="week">This week</button><button class="btn danger" data-reset="month">This month</button></div></div>
+  </div></div>
   <div class="row end" style="margin-top:0"><button class="btn add" data-close>Done</button></div>
 </dialog>
 <dialog class="ext sure warn" id="sure" role="alertdialog" aria-labelledby="sureTitle" aria-describedby="sureText">
@@ -469,6 +486,7 @@ function drawChart(d) {
   hideTip();
   const old = gliding && [...el.querySelectorAll(".col")].map(c => ({ box: c.getBoundingClientRect(), tall: c.querySelector("i")?.getBoundingClientRect().height || 0 }));
   el.classList.toggle("week", week);
+  el.classList.toggle("hours", isDay(d.range));
   el.innerHTML = html;
   layoutBars();
   if (old) morphBars(old);
@@ -565,7 +583,20 @@ function shorten(id, items, what) {
 function drawApps() { drawRank($("apps"), shorten("apps", last.apps, "apps"), last.desktop === false ? "No desktop on this computer, so only terminal commands are counted" : "Nothing tracked yet"); }
 function drawSites() { drawRank($("sites"), shorten("sites", last.sites, "websites"), "No websites with sound yet"); }
 for (const [id, draw] of [["apps", () => drawApps()], ["sites", () => drawSites()], ["cmds", () => drawCmds(last.commands)]])
-  $(id + "More").addEventListener("click", () => { if (last) smoothly(() => { opened[id] = !opened[id]; draw(); revealNew(); }); });
+  $(id + "More").addEventListener("click", () => {
+    if (!last) return;
+    const more = $(id + "More"), at = more.getBoundingClientRect().top, fold = opened[id];
+    smoothly(() => {
+      opened[id] = !opened[id];
+      draw();
+      if (fold) {   // the list gets shorter above the button: the page follows, so the button stays under the mouse
+        goal = null;
+        scrollTo({ top: scrollY + more.getBoundingClientRect().top - at, behavior: "instant" });
+        fitSpare(scrollY);
+      }
+      revealNew();
+    });
+  });
 
 // Redrawing the commands mustn't move the page. (Firefox scrolled up when the old list was gone for a moment,
 // and every browser does when the new list is shorter and you're near the bottom.) Space at the end of the page
@@ -581,9 +612,9 @@ function steady(draw) {
   draw();
   fitSpare(y);
   if (Math.abs(scrollY - y) >= 1) scrollTo({ top: y, behavior: "instant" });
-  // Nothing but empty space on screen (the list got much shorter while you were far below it): glide back up.
-  if (spare.offsetHeight && $("cmdsCard").getBoundingClientRect().bottom < 0)
-    glideTo(document.documentElement.scrollHeight - spare.offsetHeight - innerHeight);
+  // A lot of empty space on screen (the list got much shorter while you were far down): glide back up to the end of the page.
+  const end = document.documentElement.scrollHeight - spare.offsetHeight;
+  if (scrollY + innerHeight - end > innerHeight * .3) glideTo(end - innerHeight);
 }
 addEventListener("scroll", () => { if (spare.offsetHeight) fitSpare(scrollY); }, { passive: true });
 
@@ -619,25 +650,62 @@ const LABEL = { today: "today", yesterday: "yesterday", week: "this week", "last
                 month: "this month", "last-month": "last month" };
 // ---- deleting: asks first, in red
 const sure = $("sure");
-let sureRange = "";
-document.querySelectorAll("[data-reset]").forEach(b => b.addEventListener("click", () => {
-  sureRange = b.dataset.reset;
-  const when = LABEL[sureRange];
-  $("sureTitle").textContent = `Delete ${when}'s time?`;
-  $("sureText").textContent = `Everything Petaltime tracked ${when} will be gone for good. You can't undo this.`;
+let sureDo = null;   // what to do after "Delete for good": returns an error text, or nothing when it worked
+function askFirst(title, text, act) {
+  $("sureTitle").textContent = title;
+  $("sureText").textContent = text;
   sure.querySelector("[role=alert]").textContent = "";
+  sureDo = act;
   keepOpen(sure);
   if (!sure.open) sure.showModal();
-}));
+}
 $("sureGo").addEventListener("click", async () => {
   $("sureGo").disabled = true;
-  const r = await fetch("/api/reset?range=" + sureRange, { method: "POST", headers: { "X-Screentime": "1" } }).catch(() => ({}));
+  const error = await sureDo().catch(() => "That didn't work. Is Petaltime running?");
   $("sureGo").disabled = false;
-  if (!r.ok) { sure.querySelector("[role=alert]").textContent = "Couldn't delete it. Is Petaltime running?"; return; }
-  $("resetNote").textContent = `Deleted everything from ${LABEL[sureRange]}.`;
+  if (error) { sure.querySelector("[role=alert]").textContent = error; return; }
   shut(sure);
   load(true);
 });
+document.querySelectorAll("[data-reset]").forEach(b => b.addEventListener("click", () => {
+  const which = b.dataset.reset, when = LABEL[which];
+  askFirst(`Delete ${when}'s time?`, `Everything Petaltime tracked ${when} will be gone for good. You can't undo this.`, async () => {
+    const r = await fetch("/api/reset?range=" + which, { method: "POST", headers: { "X-Screentime": "1" } });
+    if (!r.ok) return "Couldn't delete it. Is Petaltime running?";
+    $("resetNote").textContent = `Deleted everything from ${when}.`;
+    drawKeep();
+  });
+}));
+
+// ---- how long the history is kept (saved by the tracker, next to the data)
+let moveKeepPill = null;
+async function drawKeep(info) {
+  moveKeepPill ||= pillRow($("keep"));
+  try { info ||= await (await fetch("/api/history")).json(); } catch (e) { $("keepNote").textContent = "Can't reach Petaltime. Is it running?"; return; }
+  for (const b of $("keep").querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.keep === info.keep);
+  moveKeepPill();
+  const since = info.since && new Date(info.since + "T00:00").toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
+  $("keepNote").textContent = (since ? `It goes back to ${since} and takes up ${(info.bytes / 1e6).toFixed(1)} MB. ` : "")
+    + (last?.commands_supported === false ? "" : "Terminal commands are always deleted after 2 months.");
+}
+async function postKeep(keep, sure) {
+  const r = await fetch("/api/history", { method: "POST", headers: { "X-Screentime": "1", "Content-Type": "application/json" }, body: JSON.stringify({ keep, sure }) });
+  if (!r.ok) throw new Error();
+  return r.json();
+}
+$("keep").addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if (!b || b.getAttribute("aria-pressed") === "true") return;
+  const keep = b.dataset.keep;
+  try {
+    const out = await postKeep(keep, false);
+    if (out.ok) return drawKeep(out);
+    askFirst(`Keep only ${b.textContent}?`, `That deletes ${out.days} ${out.days === 1 ? "day" : "days"} of older time for good. You can't undo this.`,
+      async () => { drawKeep(await postKeep(keep, true)); });
+  } catch (err) { $("keepNote").textContent = "That didn't work. Is Petaltime running?"; }
+});
+$("exportCmds").addEventListener("change", e => document.querySelectorAll("[data-export]").forEach(a =>
+  a.href = `/api/export?format=${a.dataset.export}${e.target.checked ? "&commands=1" : ""}`));
 
 let cmdSort = "time", cmdOrder = "desc";   // how the commands are ordered, remembered by this browser
 try { cmdSort = localStorage.getItem("cmdSort") || "time"; cmdOrder = localStorage.getItem("cmdOrder") || "desc"; } catch (e) {}
@@ -902,6 +970,7 @@ function draw(d) {
   const days = d.buckets.filter(b => !b.future && b.seconds > 0).length, title = LABEL[d.range];
   $("sub").hidden = true;
   put($("title"), "Screen time " + title);
+  document.title = "Petaltime: your screen time " + title;
   put($("dates"), dateText(d));
   roll($("total"), d.total, bigTime);
   if (isDay(d.range)) { roll($("avg"), d.apps.length, count); put($("avgLabel"), d.apps.length === 1 ? "app used" : "apps used"); }
@@ -1292,6 +1361,8 @@ const settings = $("settings");
 function openSettings() {
   keepOpen(settings);
   if (!settings.open) settings.showModal();
+  drawKeep();
+  $("exportCmdsRow").hidden = last?.commands_supported === false;
   document.body.classList.remove("lit");
 }
 $("settingsBtn").addEventListener("click", openSettings);

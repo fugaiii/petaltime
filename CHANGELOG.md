@@ -3,6 +3,17 @@
 Every version, newest first. The part for each version is also shown at the top of its
 [release page](https://github.com/fugaiii/petaltime/releases).
 
+## 4.1.0
+
+- **Keep your history for longer.** Petaltime still deletes time older than 2 months, unless you choose **6 months**,
+  **1 year** or **forever**: in **Settings**, or on Linux with `petaltime history 1 year`. Choosing a shorter time asks
+  before it deletes anything. Terminal commands are always deleted after 2 months, because they can hold private things.
+- **Save a copy of your history** as a file, with your time for every day: for spreadsheets (CSV) or for programs (JSON).
+  In **Settings**, or on Linux with `petaltime export`. Terminal commands are only in it if you want them to be.
+- **Fixed:** "Show fewer" at the bottom of a long list left you looking at an empty page.
+- The browser tab now says what it shows ("Petaltime: your screen time today"), and the hours under the chart no longer
+  run into each other in narrow windows.
+
 ## 4.0.1
 
 - **A new logo:** a cherry blossom that is a clock, flat and simple like the new dashboard. It's in the browser tab, the

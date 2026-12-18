@@ -1,11 +1,13 @@
 """Tests for the platform-independent parts: storage, reports, the tracker and the web API.
 Run: make test   (or: python3 -m unittest discover -s tests)"""
 import atexit
+import csv
 import datetime as dt
 import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -1134,6 +1136,92 @@ class CliInputTests(unittest.TestCase):
         self.assertIn("@10.0.0.5", text)
 
 
+class HistoryTests(unittest.TestCase):
+    """How long the history is kept, and exporting it. Nothing may ever be deleted by mistake."""
+    NOW = dt.datetime(2026, 12, 18, 12)
+
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.executescript(store.SCHEMA)
+        for month in range(1, 13):
+            t = dt.datetime(2026, month, 10, 9).timestamp()
+            self.db.execute("INSERT INTO intervals(kind,name,start,end) VALUES ('focus','Krita',?,?)", (t, t + 3600))
+            self.db.execute("INSERT INTO commands(start,duration,exit,cwd,cmd) VALUES (?,60,0,'/','make')", (t,))
+        real = store.range_bounds
+        patch = mock.patch.object(store, "range_bounds", lambda name, now=None: real(name, now or self.NOW))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(self.db.close)
+
+    def months(self, table="intervals"):
+        return [dt.datetime.fromtimestamp(t).month for (t,) in self.db.execute(f"SELECT start FROM {table} ORDER BY start")]
+
+    def test_cutoffs_are_whole_months(self):
+        for months, first in ((2, (2026, 11)), (6, (2026, 7)), (12, (2026, 1))):
+            self.assertEqual(store.retention_cutoff(self.NOW, months), dt.datetime(*first, 1))
+        self.assertEqual(store.retention_cutoff(dt.datetime(2026, 1, 31), 6), dt.datetime(2025, 8, 1))
+
+    def test_two_months_unless_chosen_and_unsure_means_keep(self):
+        self.assertEqual(store.history(self.db), "2")
+        self.db.execute("INSERT INTO options VALUES ('history', 'nonsense')")
+        self.assertEqual(store.history(self.db), "forever")       # (never delete because of a broken setting)
+        with self.assertRaises(ValueError):
+            store.change_history(self.db, "3")
+
+    def test_the_setting_lives_with_the_data_not_in_the_settings_file(self):
+        with mock.patch.object(store, "load_settings", return_value={}):     # (settings.json lost)
+            store.change_history(self.db, "12")
+            self.assertEqual(store.history(self.db), "12")
+
+    def test_longer_deletes_no_app_time_but_commands_still_go(self):
+        out = store.change_history(self.db, "12")
+        self.assertEqual((out["ok"], out["days"], out["keep"]), (True, 0, "12"))
+        self.assertEqual(self.months(), list(range(1, 13)))
+        self.assertEqual(self.months("commands"), [11, 12])
+        store.change_history(self.db, "forever")
+        store.prune(self.db, *store.history_cutoffs(store.history(self.db), dt.datetime(2036, 1, 1)))
+        self.assertEqual(len(self.months()), 12)                  # (ten years later, all of it is there)
+
+    def test_shorter_asks_first(self):
+        store.change_history(self.db, "12")
+        out = store.change_history(self.db, "6")
+        self.assertEqual((out["ok"], out["days"], out["keep"]), (False, 6, "12"))
+        self.assertEqual(len(self.months()), 12)
+        self.assertTrue(store.change_history(self.db, "6", sure=True)["ok"])
+        self.assertEqual(self.months(), list(range(7, 13)))
+
+    def test_export_matches_the_reports(self):
+        day = dt.datetime(2026, 12, 18, 0)
+        at = lambda h, m=0: (day + dt.timedelta(hours=h, minutes=m)).timestamp()
+        rows = [("focus", "Krita", at(9), at(10)), ("audio", "Krita", at(9, 30), at(10, 30)), ("web", "youtube.com", at(10), at(11)),
+                ("focus", "Secret", at(11), at(12)), ("system", "system", at(8), at(8, 10)), ("focus", "Blink", at(7), at(7) + 5),
+                ("focus", "Night", at(-1), at(1))]
+        self.db.executemany("INSERT INTO intervals(kind,name,start,end) VALUES (?,?,?,?)", rows)
+        hidden = lambda n: n == "Secret"
+        days = store.export_days(self.db, hidden=hidden, commands=True)
+        self.assertEqual([d["date"] for d in days][-2:], ["2026-12-17", "2026-12-18"])
+        report = store.summarize(self.db, "today", hidden=hidden)
+        self.assertEqual(days[-1]["total"], report["total"])
+        self.assertEqual({i["name"]: i["seconds"] for i in days[-1]["apps"]}, {i["name"]: i["seconds"] for i in report["apps"]})
+        self.assertEqual(days[-1]["websites"], report["sites"])
+        self.assertEqual(days[-2]["apps"], [{"name": "Night", "seconds": 3600}])      # (cut at midnight)
+        self.assertNotIn("Secret", store.export_text(days, "json"))
+        self.assertNotIn("make", store.export_text(store.export_days(self.db), "csv"))    # (commands only when asked for)
+
+    def test_export_files(self):
+        days = [{"date": "2026-12-18", "total": 60, "apps": [{"name": 'A, "B"', "seconds": 60}], "websites": [],
+                 "commands": [{"name": "=HYPERLINK(1)", "seconds": 1.5, "runs": 2}]}]
+        rows = list(csv.reader(store.export_text(days, "csv").splitlines()))
+        self.assertEqual(rows, [["date", "type", "name", "seconds", "runs"], ["2026-12-18", "total", "", "60", ""],
+                                ["2026-12-18", "app", 'A, "B"', "60", ""], ["2026-12-18", "command", "'=HYPERLINK(1)", "1.5", "2"]])
+        self.assertEqual(json.loads(store.export_text(days, "json"))["days"], days)
+
+    def test_ways_to_say_it(self):
+        for text, key in (("6", "6"), ("6 months", "6"), ("1 Year", "12"), ("12", "12"), ("Forever", "forever"), ("2 months", "2"),
+                          ("3 weeks", None), ("", None)):
+            self.assertEqual(cli.history_key(text), key, text)
+
+
 class ServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -1240,6 +1328,21 @@ class ServerTests(unittest.TestCase):
             self.assertIn(f'data-look="{look}"', page)
         for url in re.findall(r'(?:src|href)="(http[^"]+)"|url\((http[^)]+)\)', page):    # (nothing is loaded from the internet)
             self.assertTrue("".join(url).startswith("https://github.com/fugaiii/petaltime"), url)
+
+    def test_history_and_export_over_the_web(self):
+        post = lambda body, head={"X-Screentime": "1"}: self.req("/api/history", "POST", head, body)
+        try:
+            for body in (b"nope", b"[]", b"{}", b'{"keep": "3"}', b'{"keep": ["2"]}', b'{"keep": null}'):
+                self.assertEqual(post(body)[0], 400, body)
+            self.assertEqual(post(b'{"keep": "6"}', {})[0], 403)       # (not from a web page)
+            self.assertTrue(json.loads(post(b'{"keep": "forever"}')[1])["ok"])
+            self.assertEqual(json.loads(self.req("/api/history")[1])["keep"], "forever")
+        finally:
+            post(b'{"keep": "2", "sure": true}')
+        code, body = self.req("/api/export")
+        self.assertEqual((code, body[:8]), (200, b"\xef\xbb\xbfdate,"))
+        self.assertIn("days", json.loads(self.req("/api/export?format=json&commands=1")[1]))
+        self.assertEqual(self.req("/api/export?format=exe")[0], 400)
 
     def test_website_can_be_found(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

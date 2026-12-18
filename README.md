@@ -5,6 +5,7 @@ See the apps you actually use, the websites you listen to, and how long your ter
 </p>
 
 <p align="center">
+<a href="https://fugaiii.github.io/petaltime/"><b>Website</b></a> ·
 <a href="#install"><b>Install</b></a> ·
 <a href="docs/guide.md">Guide</a> ·
 <a href="docs/options.md">All options</a> ·
@@ -50,8 +51,8 @@ Even running day and night, that's around 0.01% of what a typical 1 TB SSD is bu
 - **Websites playing sound**, by name (youtube.com), with the [browser extension](#add-the-browser-extension). Google Meet calls count until you leave, quiet moments too.
 - **Terminal commands** (Linux: bash, zsh, fish). Start one with a space to keep it out.
 
-You choose which apps count (**Settings** on the dashboard, or **a** in the terminal). It keeps this month and last
-month, and deletes anything older. [The exact rules](docs/guide.md#what-it-counts)
+You choose which apps count (**Settings** on the dashboard, or **a** in the terminal). It keeps your
+history for 2 months, or for longer if you want, and deletes anything older. [The exact rules](docs/guide.md#what-it-counts)
 
 ## Install
 

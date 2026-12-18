@@ -36,7 +36,15 @@ sound, and notification sounds, never count. Apps you really use stay listed, in
 (Dolphin, Files, File Explorer), terminals, image viewers, System Settings, System Monitor and Task Manager.
 The full list, for every system and desktop, is [`src/system-apps.conf`](../src/system-apps.conf).
 
-Data is kept for **this month and last month**; anything older is deleted automatically.
+### How long it's kept
+
+Your time is kept for **2 months** (this month and last month), and anything older is deleted automatically. You can
+keep it for **6 months**, **1 year** or **forever** instead: in **Settings** on the dashboard, or with
+`petaltime history 1 year` on Linux. A year takes up roughly 15 MB. Choosing a shorter time asks first if that would
+delete something. Terminal commands are always deleted after 2 months, because they can hold private things.
+
+The dashboard and the terminal show this month and last month. For older days,
+[save a copy of your history](#saving-a-copy-of-your-history).
 
 ## Supported systems
 
@@ -188,7 +196,8 @@ lists show the first few lines; **Show all** opens the rest. The menu next to th
 longest, shortest, newest, oldest, most used or least used first.
 
 **Settings**, at the top right, has everything else: [light or dark and the colours](#colours),
-[which apps count](#choosing-which-apps-count), the [browser extension](../README.md#add-the-browser-extension), and deleting the
+[which apps count](#choosing-which-apps-count), the [browser extension](../README.md#add-the-browser-extension),
+[how long your time is kept](#how-long-its-kept), [saving a copy of it](#saving-a-copy-of-your-history), and deleting the
 tracked time for today, this week or this month.
 
 ### The terminal (Linux)
@@ -205,6 +214,14 @@ the same command. [All commands](options.md#petaltime-command-linux) · [All liv
 Every command you run in bash, zsh or fish is timed. Identical commands are grouped, e.g.
 `(3×)  make — 2 m  (1 failed, exit 2)`. Exit codes are only shown when a command failed.
 **Start a command with a space** and it won't be logged (handy for anything private).
+
+## Saving a copy of your history
+
+In **Settings** on the dashboard, or with `petaltime export` on Linux. The file has your time for every day Petaltime
+still has: the total, and each app and website. Apps you left out aren't in it, and terminal commands only if you ask.
+
+- **CSV** opens in LibreOffice, Excel and Google Sheets. One line per day and app, with the time in seconds.
+- **JSON** has the same, for programs and scripts.
 
 ## Colours
 

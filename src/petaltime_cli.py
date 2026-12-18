@@ -8,6 +8,8 @@
   petaltime color [C1 [C2]]  show or change the colours (terminal and dashboard)
   petaltime dashboard        open the web dashboard (http://127.0.0.1:7777)
   petaltime reset RANGE      delete tracked time for today, week or month
+  petaltime history [TIME]   how long your time is kept: 2 months, 6 months, 1 year or forever
+  petaltime export [csv|json] [FILE]   save your whole history as a file (--commands: terminal commands too)
   petaltime browser          choose your browser and get the extension for it (websites with sound)
   petaltime update           update to the newest version (keeps your data)
   petaltime setup            set Petaltime up for you again (shell hooks, GNOME extension, autostart)
@@ -15,7 +17,7 @@
   petaltime --version        show the version
   petaltime --help           show this help
 
-Data is kept for this month and last month; anything older is deleted automatically."""
+Older time than you keep is deleted automatically (2 months at first; see petaltime history)."""
 import datetime as dt
 import getpass
 import json
@@ -794,6 +796,111 @@ def dashboard():
         print(f"From your own computer: ssh -L {PORT}:127.0.0.1:{PORT} {getpass.getuser()}@{host}   then open {API} there")
 
 
+def post(path, data):
+    """Ask the tracker to change something. Raises OSError when it isn't running."""
+    req = urllib.request.Request(API + path, data=json.dumps(data).encode(), method="POST",
+                                 headers={"X-Screentime": "1", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def history_key(text):
+    """'6', '6 months', '1 year', 'forever'... -> a key of store.HISTORY; None if it isn't one."""
+    text = " ".join(text.lower().split())
+    names = {"12 months": "12", "year": "12", "1 year": "12", "a year": "12", "always": "forever", "all": "forever"}
+    for key, (label, _) in store.HISTORY.items():
+        names[key] = names[label] = key
+    return names.get(text)
+
+
+def history(args):
+    """petaltime history [2 months | 6 months | 1 year | forever] [--yes]"""
+    yes = "--yes" in args
+    text = " ".join(a for a in args if a != "--yes")
+    keep = history_key(text)
+    if text and not keep:
+        sys.exit(f"petaltime: can't keep it for '{text}'. Use 2 months, 6 months, 1 year or forever.")
+
+    def change(sure):
+        try:
+            return post("/api/history", {"keep": keep, "sure": sure})
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                sys.exit("petaltime: the tracker that's running is older than this command. Restart it, then try again.")
+            raise
+        except OSError:      # tracker not running: change the saved data directly
+            return store.change_history(store.connect(), keep, sure)
+
+    if keep:
+        out = change(yes)
+        if not out["ok"]:
+            days = f"{out['days']} {'day' if out['days'] == 1 else 'days'}"
+            try:
+                answer = input(f"This deletes {days} of older screen time for good. Keep only {store.HISTORY[keep][0]}? [y/N] ")
+            except (EOFError, KeyboardInterrupt):     # (Ctrl+D / Ctrl+C: that's a no)
+                answer = ""
+                print()
+            if answer.strip().lower() not in ("y", "yes"):
+                print("Nothing changed, nothing deleted.")
+                return
+            out = change(True)
+    else:
+        out = store.history_info(store.connect())
+    label = store.HISTORY[out["keep"]][0]
+    print("Your screen time is kept forever." if out["keep"] == "forever" else f"Your screen time is kept for {label}.")
+    if out["since"]:
+        print(f"  It goes back to {dt.date.fromisoformat(out['since']):%d %B %Y} and takes up {out['bytes'] / 1e6:.1f} MB.")
+    print(f"  Terminal commands are always deleted after {store.COMMAND_MONTHS} months.")
+    if not keep:
+        print("  petaltime history 1 year   to change it (2 months, 6 months, 1 year or forever)")
+
+
+def export(args):
+    """petaltime export [csv|json] [FILE] [--commands]"""
+    commands = "--commands" in args
+    args = [a for a in args if a != "--commands"]
+    unknown = next((a for a in args if a.startswith("--")), None)
+    if unknown:
+        sys.exit(f"petaltime: unknown option '{unknown}' (petaltime export [csv|json] [FILE] [--commands])")
+    form = args.pop(0).lower() if args and args[0].lower() in ("csv", "json") else None
+    if len(args) > 1:
+        sys.exit("petaltime: one file name, please (petaltime export [csv|json] [FILE] [--commands])")
+    path = args[0] if args else None
+    form = form or ("json" if path and path.lower().endswith(".json") else "csv")
+    try:
+        with urllib.request.urlopen(f"{API}/api/export?format={form}&commands={int(commands)}", timeout=120) as r:
+            data = r.read()
+    except urllib.error.HTTPError:
+        sys.exit("petaltime: the tracker that's running is older than this command. Restart it, then try again.")
+    except OSError:          # tracker not running: read the saved data directly
+        days = store.export_days(store.connect(), hidden=local_rules().is_hidden, commands=commands)
+        data = store.export_text(days, form).encode("utf-8-sig" if form == "csv" else "utf-8")
+    if path == "-":
+        sys.stdout.buffer.write(data)
+        return
+    try:
+        if path:
+            with open(os.path.expanduser(path), "xb") as f:
+                f.write(data)
+        else:
+            base, n = f"petaltime-{dt.date.today().isoformat()}", 1
+            while not path:
+                name = f"{base}{f'-{n}' if n > 1 else ''}.{form}"
+                try:
+                    with open(name, "xb") as f:
+                        f.write(data)
+                    path = name
+                except FileExistsError:
+                    n += 1
+    except FileExistsError:
+        sys.exit(f"petaltime: {path} is already there. Choose another name.")
+    except OSError as e:
+        sys.exit(f"petaltime: couldn't save it: {e.strerror or e}")
+    print(f"Saved your history in {os.path.abspath(os.path.expanduser(path))}")
+    if not commands:
+        print("  Terminal commands aren't in it (add --commands to include them).")
+
+
 def updates_setting(args):
     import core
     if args and args[0].lower() not in ("on", "off"):
@@ -839,6 +946,10 @@ def main():
         return color(sys.argv[2:])
     if arg == "reset":
         return reset((sys.argv[2] if len(sys.argv) > 2 else "").lower())
+    if arg == "history":
+        return history(sys.argv[2:])
+    if arg == "export":
+        return export(sys.argv[2:])
     if arg in ("update", "upgrade"):
         return update(sys.argv[2:])
     if arg in ("updates", "update-check"):

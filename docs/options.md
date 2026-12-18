@@ -18,6 +18,9 @@ Everything you can type, press or set, in one place. Explanations are in the [gu
 | `petaltime apps count NAME` | Count an app that isn't counted: one left out before, or a part of the system (`include` works too) |
 | `petaltime dashboard` | Open the web dashboard (without a desktop, e.g. over SSH, it says how to reach it) |
 | `petaltime reset today` · `week` · `month` | Delete tracked time and commands for that period (asks first) |
+| `petaltime history` | Show how long your time is kept, how far it goes back and how much space it takes |
+| `petaltime history 6 months` | Keep it for `2 months`, `6 months`, `1 year` or `forever`. Asks first if a shorter time would delete something (`--yes` skips the question) |
+| `petaltime export` | Save your whole history as a file in this folder, for spreadsheets (CSV). `petaltime export json` for programs; a file name at the end saves it there (`-` prints it). `--commands` adds terminal commands |
 | `petaltime browser` | Choose your browser and get the extension for it. Or say it right away: `petaltime browser firefox` · `chromium` · `both` · `none` |
 | `petaltime update` | Update to the newest version (keeps your data and settings). Installed with a package, it shows the command for your package manager instead, and copies it to the clipboard |
 | `petaltime setup` | Set Petaltime up for you again: settings file, command timing, GNOME extension, autostart. Takes the same options as `install.sh`. With a package this happens by itself; this is for redoing it |
@@ -63,6 +66,8 @@ code · **Esc**, **c** or **q** to close.
 | Sort the commands (Linux) | the menu next to "Terminal commands": **Longest** or **Shortest first** (total time), **Newest** or **Oldest first** (when it last ran; each day gets its own list and is counted separately), **Most** or **Least used first** (how many times it ran). Your browser remembers it |
 | Copy a command (Linux) | **Copy a command** next to "Terminal commands", then click one. Or choose with the **arrow keys** and press **Enter**. **Esc**, or a click anywhere else, cancels |
 | Browser extension | when no browser has it, "Websites with sound" says so: click **Get the extension**, choose your browser and follow the steps. It's also under **Settings** → **Set up**. On Windows this menu also opens by itself the first time, and from the tray icon → **Get the browser extension** |
+| Keep my history for | **Settings** → **2 months**, **6 months**, **1 year** or **Forever** (see [how long it's kept](guide.md#how-long-its-kept)) |
+| Save a copy of my history | **Settings** → **CSV** or **JSON**, with or without terminal commands |
 | Long lists | the first few lines are shown; **Show all** opens the rest |
 | Less movement | the fades, gliding and smooth scrolling are off when your system is set to reduce animations |
 | Delete tracked time | **Settings** → **Delete tracked time**: today, this week or this month (asks first) |

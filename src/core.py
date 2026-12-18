@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlparse
 import store
 import webext
 
-VERSION = "4.0.1"
+VERSION = "4.1.0"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 LATEST_URL = "https://github.com/fugaiii/petaltime/releases/latest"   # always the newest release
 PORT = 7777
@@ -1017,15 +1017,15 @@ class Tracker:
         store.save_setting("system_apps_cleanup", SYSTEM_CLEANUP)
 
     def prune(self):
-        """Keep only this month and last month. Runs at most once an hour (caller commits)."""
+        """Delete what's older than the history is kept. Runs at most once an hour (caller commits)."""
         if time.time() - self.last_prune < 3600:
             return
         self.last_prune = time.time()
         self.fix_steam_names()
-        cutoff = store.retention_cutoff()
-        deleted = store.prune(self.db, cutoff.timestamp())
+        keep = store.history(self.db)
+        deleted = store.prune(self.db, *store.history_cutoffs(keep))
         if deleted["intervals"] or deleted["commands"]:
-            log(f"retention: removed data from before {cutoff:%d %b %Y}: {deleted}")
+            log(f"history ({store.HISTORY[keep][0]}; commands {store.COMMAND_MONTHS} months): removed {deleted}")
 
     @staticmethod
     def read_cmd_log(path):
@@ -1078,6 +1078,21 @@ class Tracker:
             for k in self.open:
                 self.open[k] = [None, now, now, k]
             return deleted
+
+    def history(self):
+        with self.lock:
+            return store.history_info(self.db)
+
+    def change_history(self, keep, sure=False):
+        with self.lock:
+            self.flush()
+            return store.change_history(self.db, keep, sure)
+
+    def export(self, form, commands=False):
+        with self.lock:
+            self.flush()       # (an interval that's partly saved would be counted from both places)
+            self.rules.refresh()
+            return store.export_text(store.export_days(self.db, hidden=self.rules.is_hidden, commands=commands), form)
 
     def summary(self, rng, sort="time", order="desc"):
         """Report without writing to disk: unsaved intervals and commands come from memory
@@ -1185,13 +1200,15 @@ def make_handler(tracker):
             origin = self.headers.get("Origin") or ""
             return origin if origin.startswith(EXT_ORIGINS) else None
 
-        def _send(self, code, body, ctype="application/json"):
+        def _send(self, code, body, ctype="application/json", filename=None):
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(code)
             if self._ext_origin():
                 self.send_header("Access-Control-Allow-Origin", self._ext_origin())
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
+            if filename:
+                self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(data)
@@ -1243,6 +1260,17 @@ def make_handler(tracker):
                 self._send(200, tracker.summary(rng, sort, order))
             elif url.path == "/api/apps":
                 self._send(200, tracker.app_rules())
+            elif url.path == "/api/history":
+                self._send(200, tracker.history())
+            elif url.path == "/api/export":
+                query = parse_qs(url.query)
+                form = query.get("format", ["csv"])[0]
+                if form not in ("csv", "json"):
+                    return self._send(400, {"error": "bad format"})
+                text = tracker.export(form, commands=query.get("commands", ["0"])[0] == "1")
+                self._send(200, text.encode("utf-8-sig" if form == "csv" else "utf-8"),    # (Excel needs the mark at the start)
+                           "text/csv; charset=utf-8" if form == "csv" else "application/json",
+                           filename=f"petaltime-{time.strftime('%Y-%m-%d')}.{form}")
             else:
                 self._send(404, {"error": "not found"})
 
@@ -1291,6 +1319,13 @@ def make_handler(tracker):
                 if rng not in ("today", "week", "month"):
                     return self._send(400, {"error": "bad range"})
                 self._send(200, {"ok": True, "deleted": tracker.reset(rng)})
+            elif url.path == "/api/history":
+                try:
+                    data = json.loads(body)
+                    out = tracker.change_history(data["keep"], data.get("sure") is True)
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    return self._send(400, {"error": "bad body"})
+                self._send(200, out)      # ("ok": false: it would delete "days" days, so ask first)
             elif url.path == "/api/theme":
                 try:
                     data = json.loads(body)
