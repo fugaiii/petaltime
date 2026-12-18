@@ -3,6 +3,8 @@
 
   petaltime                  live full-screen view (clickable tabs, updates every second)
   petaltime today            print a report (also: yesterday, week, last-week, month, last-month)
+  petaltime recap [PERIOD]   a week, month, half-year or year in a few numbers (add "last" for the one before)
+  petaltime kinds            what kind of app everything is, for recaps (petaltime kinds NAME KIND to correct one)
   petaltime status           what is being tracked right now, and how
   petaltime apps             which apps don't count (petaltime apps hide NAME / count NAME)
   petaltime color [C1 [C2]]  show or change the colours (terminal and dashboard)
@@ -19,17 +21,20 @@
 
 Older time than you keep is deleted automatically (2 months at first; see petaltime history)."""
 import datetime as dt
+import difflib
 import getpass
 import json
 import os
 import shutil
 import subprocess
 import sys
+import textwrap
 import unicodedata
 import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import recap as recaps  # noqa: E402
 import store  # noqa: E402
 import webext  # noqa: E402
 
@@ -382,14 +387,323 @@ def print_report(lines, theme=None):
         print(out.rstrip())
 
 
+# ---------------------------------------------------------------- doing things (the commands and the live view share these)
+class Problem(Exception):
+    """Something didn't work; the text says what, for people."""
+
+
+OLD_TRACKER = "the tracker that's running is older than this command. Restart it, then try again."
+
+
+def ask_tracker(path, data=None, timeout=5):
+    """GET, or POST when there's data. Raises OSError when the tracker isn't running, Problem when it says no."""
+    req = urllib.request.Request(API + path, method="GET" if data is None else "POST",
+                                 data=None if data is None else json.dumps(data).encode(),
+                                 headers={"X-Screentime": "1", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = r.read()
+            return json.loads(body) if r.headers.get_content_type() == "application/json" and "export" not in path else body
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise Problem(OLD_TRACKER) from None
+        raise Problem(f"the tracker said no ({e.code})") from None
+
+
+RESETS = {"today": "today", "week": "this week", "month": "this month"}
+
+
+def delete_time(rng):
+    """Delete everything tracked since the start of today, this week or this month. Returns True."""
+    try:
+        ask_tracker(f"/api/reset?range={rng}", {})     # (the tracker, so it also restarts what it's tracking right now)
+    except OSError:  # tracker not running: edit the saved data directly
+        db = store.connect()
+        with db:
+            store.reset(db, store.range_bounds(rng)[0].timestamp())
+    return True
+
+
+def history_info():
+    """{"keep", "since", "bytes"} (see store.history_info)"""
+    try:
+        return ask_tracker("/api/history")
+    except (OSError, Problem):
+        return store.history_info(store.connect())
+
+
+def set_history(keep, sure=False):
+    """Keep the history longer or shorter. "ok": False means: it would delete "days" days, so ask first."""
+    try:
+        return ask_tracker("/api/history", {"keep": keep, "sure": sure}, timeout=30)
+    except OSError:
+        return store.change_history(store.connect(), keep, sure)
+
+
+def history_lines(info):
+    """How far it goes back, its size, and what happens to commands."""
+    lines = []
+    if info["since"]:
+        size = f"{info['bytes'] / 1e6:.1f} MB" if info["bytes"] >= 50000 else "less than 0.1 MB"
+        lines.append(f"It goes back to {dt.date.fromisoformat(info['since']):%d %B %Y} and takes up {size}.")
+    return lines + [f"Terminal commands are always deleted after {store.COMMAND_MONTHS} months."]
+
+
+def export_data(form, commands=False):
+    """The whole history as a file's contents (bytes)."""
+    try:
+        return ask_tracker(f"/api/export?format={form}&commands={int(commands)}", timeout=120)
+    except OSError:
+        days = store.export_days(store.connect(), hidden=local_rules().is_hidden, commands=commands)
+        return store.export_text(days, form).encode("utf-8-sig" if form == "csv" else "utf-8")
+
+
+def save_export(data, form, path=None, folder="."):
+    """Write it to `path`, or to a new file in `folder`. Never over a file that's already there. Returns the full path."""
+    try:
+        if path:
+            path = os.path.abspath(os.path.expanduser(path))
+            with open(path, "xb") as f:
+                f.write(data)
+            return path
+        base, n = f"petaltime-{dt.date.today().isoformat()}", 1
+        while True:
+            path = os.path.abspath(os.path.join(folder, f"{base}{f'-{n}' if n > 1 else ''}.{form}"))
+            try:
+                with open(path, "xb") as f:
+                    f.write(data)
+                return path
+            except FileExistsError:
+                n += 1
+    except FileExistsError:
+        raise Problem(f"{path} is already there. Choose another name.") from None
+    except OSError as e:
+        raise Problem(f"couldn't save it: {e.strerror or e}") from None
+
+
+# ---------------------------------------------------------------- recaps
+PERIOD_NAMES = {"week": "week", "month": "month", "half": "half", "half-year": "half", "halfyear": "half", "year": "year"}
+
+
+def local_kind_finder():
+    """What kind an app is, worked out here when the tracker isn't running."""
+    import core
+    menu = {}
+    try:
+        import petaltimed
+        names = petaltimed.Names()
+        names.everything()
+        menu = {**names.steam.kinds(), **names.kinds}
+    except (ImportError, SystemExit, OSError):
+        pass
+    return recaps.kind_finder(recaps.read_kinds(core.resource("kinds.conf")), menu, recaps.chosen_kinds())
+
+
+def get_periods(period):
+    """Which recaps there are, newest first: [{"start", "end", "so_far"}], and how long the history is kept."""
+    try:
+        out = ask_tracker(f"/api/recaps?period={period}")
+        return out["periods"], out["keep"]
+    except OSError:
+        db = store.connect()
+        first = db.execute("SELECT MIN(start) FROM intervals").fetchone()[0]
+        return recaps.periods(period, first, store.range_bounds("today")[2]), store.history(db)
+
+
+def get_recap(period, start):
+    """One recap (see recap.recap). start: "2026-11-01"."""
+    try:
+        return ask_tracker(f"/api/recap?period={period}&start={start}", timeout=30)
+    except OSError:
+        return recaps.recap(store.connect(), period, dt.datetime.fromisoformat(start), store.range_bounds("today")[2],
+                            local_kind_finder(), local_rules().is_hidden)
+
+
+def choose_kind(name, kind):
+    """kind None: back to Petaltime's own guess. Returns True."""
+    try:
+        ask_tracker("/api/kinds", {"name": name, "kind": kind})
+    except OSError:
+        recaps.choose_kind(name, kind)
+    return True
+
+
+def day_name(text, weekday=False):
+    """"2026-11-24" -> "24 November" or "Tuesday 24 November" """
+    day = dt.date.fromisoformat(text)
+    return f"{day:%A} {day.day} {day:%B}" if weekday else f"{day.day} {day:%B}"
+
+
+def recap_name(period, start, end, so_far=False):
+    """"November 2026", "14 – 20 December 2026", "January – June 2026" or "2026"."""
+    a, b = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
+    if period == "year":
+        name = str(a.year)
+    elif period == "month":
+        name = f"{a:%B %Y}"
+    elif period == "half":
+        name = f"{a:%B} – {b:%B %Y}"
+    else:
+        name = f"{a.day}{f' {a:%B}' if a.month != b.month else ''} – {b.day} {b:%B %Y}"
+    return name + (" so far" if so_far else "")
+
+
+def recap_before(r):
+    """"in October", "by this point in October", "the week before"..."""
+    if r["period"] == "week":
+        return "by this point last week" if r["so_far"] else "the week before"
+    if r["period"] == "half":
+        return "by this point in the half year before" if r["so_far"] else "in the half year before"
+    start = dt.date.fromisoformat(r["before"]["start"])
+    return ("by this point in " if r["so_far"] else "in ") + (f"{start:%B}" if r["period"] == "month" else str(start.year))
+
+
+def difference(now, was):
+    """"3 h 10 m more", "about the same"... ("" when there's nothing to compare with)"""
+    if was is None:
+        return ""
+    if not was:
+        return "new"
+    return "about the same" if abs(now - was) < 60 else f"{store.fmt(abs(now - was))} {'more' if now > was else 'less'}"
+
+
+def compared(title, items, lay):
+    """Like ranked(), with how much it changed next to the time, when there's room and something to compare with."""
+    if not items or lay.cols < 84 or all(i["before"] is None for i in items):
+        return ranked(title, items, lay)
+    vmax, room = max(i["seconds"] for i in items), max(8, lay.bar - 18)
+    return [[], [(title, "head")]] + [
+        [(f"  {clip(i['name'], lay.name)}  {store.fmt(i['seconds']):>{TIME_W}}   ", None),
+         (f"{difference(i['seconds'], i['before']):<15}   ", "dim"),
+         (bar(i["seconds"], vmax, room), "bar" if n % 2 == 0 else "bar2")] for n, i in enumerate(items)]
+
+
+def recap_lines(r, cols=None, keep=None):
+    """One recap as lines of (text, style), like report()."""
+    lay = Layout(cols or shutil.get_terminal_size((100, 30)).columns)
+    lines = [[(recap_name(r["period"], r["start"], r["end"], r["so_far"]), "bold")]]
+    short = store.HISTORY[keep][0] if keep in ("2", "6") and (r["period"] == "year" or r["period"] == "half" and keep == "2") else None
+    if short:
+        lines.append([(line, "dim") for line in [f"  Petaltime keeps {short} of history right now, so older time is missing here."]])
+    if not r["total"]:
+        return lines + [[], [("  nothing here yet", "dim")]]
+    days = f"{r['days']} {'day' if r['days'] == 1 else 'different days'}"
+    hours = round(r["total"] / 3600)
+    if hours >= 48:
+        rest = f" and {hours % 24} {'hour' if hours % 24 == 1 else 'hours'}" if hours % 24 else ""
+        long = f"That's {hours // 24} days{rest}, on {days}: {store.fmt(r['average'])} a day."
+    else:
+        long = f"That's on {days}: {store.fmt(r['average'])} a day."
+    lines += [[], [("  " + store.fmt(r["total"]), "bold"), (" at the computer", None)]]
+    story = [long]
+    if r["before"] and r["before"]["total"]:
+        change = difference(r["total"], r["before"]["total"])
+        story.append(("About the same as " if change == "about the same" else change + " than ") + recap_before(r) + ".")
+    for text in story:
+        lines += [[("  " + part, None)] for part in textwrap.wrap(text, lay.cols - 4)]
+    kinds = sorted((k for k in r["kinds"] if k["seconds"]), key=lambda k: (k["key"] == "other", -k["seconds"]))
+    lines += compared("What you did", kinds, lay) + compared("Top apps", r["apps"][:10], lay)
+    if r["sites"]:
+        lines += compared("Websites with sound", r["sites"][:5], lay)
+    peak = r["hours"].index(max(r["hours"]))
+    facts = [("Busiest day", f"{day_name(r['busiest']['date'], True)}, {store.fmt(r['busiest']['seconds'])}"),
+             ("Busiest hour", f"{peak:02d}:00 to {(peak + 1) % 24:02d}:00"),
+             ("Longest without a break", f"{store.fmt(r['longest']['seconds'])}, on {day_name(r['longest']['date'])}")]
+    if r["latest"]:
+        facts.append(("Latest night", f"{r['latest']['time']}, on {day_name(r['latest']['date'])}"))
+    if r["new"]:
+        facts.append(("New apps" if len(r["new"]) > 1 else "New app", ", ".join(r["new"])))
+    c = r["commands"]
+    if c:
+        facts += [("Favourite command", f"{c['often']['cmd']}, run {c['often']['runs']} {'time' if c['often']['runs'] == 1 else 'times'}"),
+                  ("Longest command", f"{c['longest']['cmd']}, {store.fmt(c['longest']['seconds'])}"),
+                  ("Commands run", f"{c['count']}" + (f", {c['failed']} failed" if c["failed"] else "")
+                   + ("" if c["complete"] else " (only the last 2 months are kept)"))]
+    lines += [[], [("Little things", "head")]]
+    label = max(len(name) for name, _ in facts)
+    for name, text in facts:
+        lines.append([(f"  {name:<{label}}   ", "dim"), (clip(text, max(10, lay.cols - label - 7)).rstrip(), None)])
+    return lines
+
+
+def recap(args):
+    """petaltime recap [week|month|half-year|year] [last]"""
+    words = [a.lower() for a in args]
+    back = 1 if "last" in words else 0
+    words = [w for w in words if w not in ("last", "this", "a", "the")]
+    period = PERIOD_NAMES.get("".join(words) if words else "month")
+    if not period:
+        sys.exit(f"petaltime: no recap for '{' '.join(args)}'. Use week, month, half-year or year (and \"last\" for the one before).")
+    periods, keep = get_periods(period)
+    if len(periods) <= back:
+        print("There's nothing to look back on yet." if not periods else
+              f"Petaltime has nothing from before {day_name(periods[-1]['start'])} {periods[-1]['start'][:4]}.")
+        return
+    print_report(recap_lines(get_recap(period, periods[back]["start"]), keep=keep))
+    if sys.stdout.isatty() and not args:
+        print("\n  petaltime recap week, half-year or year     another period")
+        print("  petaltime recap month last                  the one before")
+
+
+def all_kinds():
+    """Every app and website in the history with its kind, most used first: [{"name", "kind", "seconds"}]"""
+    found = {}
+    for p in get_periods("year")[0]:
+        r = get_recap("year", p["start"])
+        for i in r["apps"] + r["sites"]:
+            old = found.setdefault(i["name"], {"name": i["name"], "kind": i["kind"], "seconds": 0})
+            old["seconds"] += i["seconds"]
+    return sorted(found.values(), key=lambda i: (-i["seconds"], i["name"]))
+
+
+def kind_key(text):
+    """'games', 'Work and study', 'work'... -> a key of recap.KINDS; "" for "guess"; None if it isn't one."""
+    text = " ".join(text.lower().split())
+    names = {"guess": "", "auto": "", "automatic": "", "game": "games", "video": "videos", "chat": "chatting", "study": "work"}
+    names.update({v.lower(): k for k, v in recaps.KINDS.items()}, **{k: k for k in recaps.KINDS})
+    return names.get(text)
+
+
+def kinds(args):
+    """petaltime kinds [NAME KIND]"""
+    used = all_kinds()
+    if not args:
+        if not used:
+            print("Nothing tracked yet.")
+            return
+        head = ansi_styles()["head"] if sys.stdout.isatty() else ""
+        for key, label in recaps.KINDS.items():
+            names = [i["name"] for i in used if i["kind"] == key]
+            if names:
+                print(f"{head}{label}{chr(27) + '[0m' if head else ''}")
+                print("\n".join(textwrap.wrap(", ".join(names), shutil.get_terminal_size((100, 30)).columns - 2,
+                                               initial_indent="  ", subsequent_indent="  ", break_on_hyphens=False)))
+        print('\nSomething in the wrong place? For example: petaltime kinds Krita creating')
+        print("  (or: " + ", ".join(list(recaps.KINDS)) + "; guess lets Petaltime decide again)")
+        return
+    # The kind can be more than one word ("work and study"), and so can the name.
+    split = next((k for k in range(1, len(args)) if kind_key(" ".join(args[k:])) is not None), None)
+    if split is None:
+        sys.exit("petaltime: say the app and its kind, for example: petaltime kinds Krita creating\n"
+                 "  Kinds: " + ", ".join(recaps.KINDS) + " (or guess)")
+    text, kind = " ".join(args[:split]), kind_key(" ".join(args[split:]))
+    known = {i["name"].lower(): i["name"] for i in used}
+    name = known.get(text.lower())
+    if not name:
+        close = [known[c] for c in difflib.get_close_matches(text.lower(), known, 3, 0.6)]
+        sys.exit(f"petaltime: \"{text}\" isn't in your history." + (f" Did you mean: {', '.join(close)}?" if close else ""))
+    choose_kind(name, kind or None)
+    now = next((i["kind"] for i in all_kinds() if i["name"] == name), kind)
+    print(f"{name} is now: {recaps.KINDS.get(now, now)}" + ("" if kind else " (Petaltime's own guess)"))
+
+
 # ---------------------------------------------------------------- commands
 def reset(rng):
-    if rng not in ("today", "week", "month"):
+    if rng not in RESETS:
         sys.exit("petaltime: reset takes today, week or month")
     since = store.range_bounds(rng)[0]
-    label = {"today": "today", "week": "this week", "month": "this month"}[rng]
     try:
-        answer = input(f"Delete all screen time and commands for {label} "
+        answer = input(f"Delete all screen time and commands for {RESETS[rng]} "
                        f"(since {since:%a %d %b %H:%M})? This can't be undone. [y/N] ")
     except (EOFError, KeyboardInterrupt):     # (Ctrl+D / Ctrl+C: that's a no)
         answer = ""
@@ -398,17 +712,10 @@ def reset(rng):
         print("Nothing deleted.")
         return
     try:
-        # Prefer the daemon, so it also restarts what it's tracking right now.
-        req = urllib.request.Request(f"{API}/api/reset?range={rng}", data=b"{}",
-                                     method="POST", headers={"X-Screentime": "1"})
-        urllib.request.urlopen(req, timeout=5).read()
-    except urllib.error.HTTPError as e:
-        sys.exit(f"petaltime: the tracker refused the reset ({e.code}). Nothing deleted.")
-    except OSError:  # tracker not running: edit the saved data directly
-        db = store.connect()
-        with db:
-            store.reset(db, since.timestamp())
-    print(f"Reset {label}. Counting starts again from now.")
+        delete_time(rng)
+    except Problem as e:
+        sys.exit(f"petaltime: {e}. Nothing deleted.")
+    print(f"Reset {RESETS[rng]}. Counting starts again from now.")
 
 
 def status():
@@ -796,14 +1103,6 @@ def dashboard():
         print(f"From your own computer: ssh -L {PORT}:127.0.0.1:{PORT} {getpass.getuser()}@{host}   then open {API} there")
 
 
-def post(path, data):
-    """Ask the tracker to change something. Raises OSError when it isn't running."""
-    req = urllib.request.Request(API + path, data=json.dumps(data).encode(), method="POST",
-                                 headers={"X-Screentime": "1", "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)
-
-
 def history_key(text):
     """'6', '6 months', '1 year', 'forever'... -> a key of store.HISTORY; None if it isn't one."""
     text = " ".join(text.lower().split())
@@ -821,18 +1120,8 @@ def history(args):
     if text and not keep:
         sys.exit(f"petaltime: can't keep it for '{text}'. Use 2 months, 6 months, 1 year or forever.")
 
-    def change(sure):
-        try:
-            return post("/api/history", {"keep": keep, "sure": sure})
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                sys.exit("petaltime: the tracker that's running is older than this command. Restart it, then try again.")
-            raise
-        except OSError:      # tracker not running: change the saved data directly
-            return store.change_history(store.connect(), keep, sure)
-
     if keep:
-        out = change(yes)
+        out = set_history(keep, yes)
         if not out["ok"]:
             days = f"{out['days']} {'day' if out['days'] == 1 else 'days'}"
             try:
@@ -843,14 +1132,13 @@ def history(args):
             if answer.strip().lower() not in ("y", "yes"):
                 print("Nothing changed, nothing deleted.")
                 return
-            out = change(True)
+            out = set_history(keep, True)
     else:
-        out = store.history_info(store.connect())
+        out = history_info()
     label = store.HISTORY[out["keep"]][0]
     print("Your screen time is kept forever." if out["keep"] == "forever" else f"Your screen time is kept for {label}.")
-    if out["since"]:
-        print(f"  It goes back to {dt.date.fromisoformat(out['since']):%d %B %Y} and takes up {out['bytes'] / 1e6:.1f} MB.")
-    print(f"  Terminal commands are always deleted after {store.COMMAND_MONTHS} months.")
+    for line in history_lines(out):
+        print("  " + line)
     if not keep:
         print("  petaltime history 1 year   to change it (2 months, 6 months, 1 year or forever)")
 
@@ -867,36 +1155,11 @@ def export(args):
         sys.exit("petaltime: one file name, please (petaltime export [csv|json] [FILE] [--commands])")
     path = args[0] if args else None
     form = form or ("json" if path and path.lower().endswith(".json") else "csv")
-    try:
-        with urllib.request.urlopen(f"{API}/api/export?format={form}&commands={int(commands)}", timeout=120) as r:
-            data = r.read()
-    except urllib.error.HTTPError:
-        sys.exit("petaltime: the tracker that's running is older than this command. Restart it, then try again.")
-    except OSError:          # tracker not running: read the saved data directly
-        days = store.export_days(store.connect(), hidden=local_rules().is_hidden, commands=commands)
-        data = store.export_text(days, form).encode("utf-8-sig" if form == "csv" else "utf-8")
+    data = export_data(form, commands)
     if path == "-":
         sys.stdout.buffer.write(data)
         return
-    try:
-        if path:
-            with open(os.path.expanduser(path), "xb") as f:
-                f.write(data)
-        else:
-            base, n = f"petaltime-{dt.date.today().isoformat()}", 1
-            while not path:
-                name = f"{base}{f'-{n}' if n > 1 else ''}.{form}"
-                try:
-                    with open(name, "xb") as f:
-                        f.write(data)
-                    path = name
-                except FileExistsError:
-                    n += 1
-    except FileExistsError:
-        sys.exit(f"petaltime: {path} is already there. Choose another name.")
-    except OSError as e:
-        sys.exit(f"petaltime: couldn't save it: {e.strerror or e}")
-    print(f"Saved your history in {os.path.abspath(os.path.expanduser(path))}")
+    print(f"Saved your history in {save_export(data, form, path)}")
     if not commands:
         print("  Terminal commands aren't in it (add --commands to include them).")
 
@@ -946,6 +1209,10 @@ def main():
         return color(sys.argv[2:])
     if arg == "reset":
         return reset((sys.argv[2] if len(sys.argv) > 2 else "").lower())
+    if arg in ("recap", "recaps"):
+        return recap(sys.argv[2:])
+    if arg in ("kinds", "kind"):
+        return kinds(sys.argv[2:])
     if arg == "history":
         return history(sys.argv[2:])
     if arg == "export":
@@ -965,6 +1232,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except Problem as e:
+        sys.exit(f"petaltime: {e}")
     except KeyboardInterrupt:     # Ctrl+C: stop quietly, without a Python error message
         print()
         sys.exit(130)
