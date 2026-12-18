@@ -203,7 +203,7 @@
     <div class="system on" id="on-windows"><h3>Windows</h3><div class="tile"><ol>
           <li>On the <a href="https://github.com/fugaiii/petaltime/releases/latest">download page</a>, under <b>Assets</b>, get <b>Petaltime-…-windows-x64.exe</b>.</li>
           <li>Double-click it. If Windows says "Windows protected your PC", click <b>More info</b>, then <b>Run anyway</b>: the app isn't signed with a paid certificate.</li>
-          <li>The dashboard opens in your browser, and a pink flower appears next to the clock.</li>
+          <li>The dashboard opens in your browser, and a pink flower appears next to the clock. Can't see it? Click the <b>^</b> arrow there: Windows hides new icons behind it.</li>
         </ol></div></div><div class="system" id="on-debian"><h3>Debian, Ubuntu, Mint</h3><div class="code"><pre>curl -fsSL https://fugaiii.github.io/petaltime/petaltime.gpg | sudo tee /usr/share/keyrings/petaltime.gpg &gt;/dev/null
 echo "deb [signed-by=/usr/share/keyrings/petaltime.gpg] https://fugaiii.github.io/petaltime/deb stable main" | sudo tee /etc/apt/sources.list.d/petaltime.list
 sudo apt update &amp;&amp; sudo apt install petaltime</pre><button class="btn" type="button" data-copy>Copy</button></div></div><div class="system" id="on-fedora"><h3>Fedora</h3><div class="code"><pre>sudo curl -fsSL -o /etc/yum.repos.d/petaltime.repo https://fugaiii.github.io/petaltime/petaltime.repo

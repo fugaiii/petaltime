@@ -1246,6 +1246,15 @@ class RecapTests(unittest.TestCase):
         self.assertEqual(self.get("month", 2026, 12, 1, now=dt.datetime(2027, 1, 5))["before"]["total"], 660 * 60)
         self.assertIsNone(self.get("month", 2026, 11, 1)["before"])      # (nothing was tracked in October)
 
+    def test_missing_commands_are_only_mentioned_when_some_are_missing(self):
+        add = lambda *when: self.db.execute("INSERT INTO commands(start,duration,exit,cwd,cmd) VALUES (?,5,0,'/','make')", (dt.datetime(*when).timestamp(),))
+        add(2026, 12, 2, 10)
+        self.add((2026, 11, 30, 10), 60)
+        self.assertTrue(self.get("year", 2026, 1, 1)["commands"]["complete"])        # (counting since November 30: nothing was deleted)
+        self.add((2026, 8, 1, 10), 60)
+        self.assertFalse(self.get("year", 2026, 1, 1)["commands"]["complete"])
+        self.assertTrue(self.get("month", 2026, 12, 1)["commands"]["complete"])
+
     def test_an_empty_recap(self):
         r = self.get("year", 2026, 1, 1)
         self.assertEqual((r["total"], r["apps"], r["busiest"], r["longest"], r["latest"], r["commands"], r["before"]), (0, [], None, None, None, None, None))

@@ -233,8 +233,9 @@ def recap(db, period, start, now, kind_of, hidden=None, extra_intervals=(), extr
         "longest": longest and {"date": date(longest[0]), "seconds": round(longest[1] - longest[0])},
         "latest": latest and {"date": latest[1].date().isoformat(), "time": latest[1].strftime("%H:%M")},
         "new": [i["name"] for i in apps if i["name"] not in known][:3] if tracked_before else [],
-        # Commands are only kept for two months, so older recaps can't have all of them.
+        # Commands are only kept for two months, so recaps that started before that can't have all of them
+        # (unless Petaltime itself hasn't been counting for longer).
         "commands": count and {"count": count, "failed": failed, "often": {"cmd": often[0], "runs": often[1]},
                                "longest": {"cmd": longest_cmd[0], "seconds": round(longest_cmd[1], 1), "date": date(longest_cmd[2])},
-                               "complete": s >= store.retention_cutoff(now, store.COMMAND_MONTHS).timestamp()} or None,
+                               "complete": max(s, first or s) >= store.retention_cutoff(now, store.COMMAND_MONTHS).timestamp()} or None,
     }
