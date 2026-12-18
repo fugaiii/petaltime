@@ -30,6 +30,7 @@ Everything you can type, press or set, in one place. Explanations are in the [gu
 | `petaltime setup` | Set Petaltime up for you again: settings file, command timing, GNOME extension, autostart. Takes the same options as `install.sh`. With a package this happens by itself; this is for redoing it |
 | `petaltime updates` | Show whether the twice-a-day check for new versions is on |
 | `petaltime updates on` · `off` | Turn the check for new versions on or off |
+| `petaltime reminder on` · `off` | Whether the live view mentions the web version when you quit it |
 | `petaltime --version` | Show the version |
 | `petaltime --help` | Show the command list |
 
@@ -49,6 +50,7 @@ also `grey`, `petal`, `rose`, `violet`, `aqua` and `mint`) or a hex code: `#87af
 | **y**, or click **copy (y)** under "Top commands" | Copy a command: **↑/↓** choose one, **←/→** switch between columns, **Enter** or a click copies it, **Esc** cancels. The numbers pause meanwhile. (Outside KDE this needs `wl-clipboard`, `xclip` or `xsel`) |
 | **p** (in Recaps), or click a period | Week, month, half a year or year |
 | **b** / **n** (in Recaps), or click **earlier** / **later** | The recap before / after this one |
+| **y** (in Recaps), or click a year | Another year, at about the same time of the year |
 | **w** (in Recaps), or click **wrong kind?** | Choose what kind of app something is, when Petaltime guessed wrong |
 | **m** or **,** | Settings: how long your time is kept, saving a copy of it (CSV or JSON, in the folder you started `petaltime` in), and deleting tracked time. Also leads to the colours, which apps count, kinds of apps and the browser extension. Deleting always asks first, with "Keep it" chosen |
 | **c** | Open the colour picker |

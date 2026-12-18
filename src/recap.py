@@ -108,7 +108,7 @@ def periods(period, first, now):
     """Every period with something in it, newest first. first: when the history starts (unix seconds or None)."""
     out = []
     a, b = bounds(period, now)
-    while first is not None and b.timestamp() > first and len(out) < 120:
+    while first is not None and b.timestamp() > first and len(out) < 2000:
         out.append({"start": a.date().isoformat(), "end": (b - dt.timedelta(days=1)).date().isoformat(), "so_far": b > now})
         a, b = before(period, a)
     return out

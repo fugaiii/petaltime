@@ -137,7 +137,7 @@ class Live:
     KEY_HELP = ["1–7 tabs", "←/→ switch", "↑/↓ scroll", "s sort", "o reverse", "y copy a command",
                 "a which apps count", "c colours", "m settings menu", "? help", "q quit"]
     KEY_HELP_SHORT = ["1–7 tabs", "↑/↓ scroll", "y copy", "m menu", "? all keys", "q quit"]
-    RECAP_HELP = ["1–7 tabs", "←/→ switch", "↑/↓ scroll", "p week/month/year", "b earlier", "n later", "w wrong kind",
+    RECAP_HELP = ["1–7 tabs", "←/→ switch", "↑/↓ scroll", "p week/month/year", "b earlier", "n later", "y year", "w wrong kind",
                   "c colours", "m settings menu", "? help", "q quit"]
     RECAP_HELP_SHORT = ["1–7 tabs", "p period", "b earlier", "n later", "m menu", "? all keys", "q quit"]
 
@@ -550,7 +550,9 @@ class Live:
                  ("pick", "Which apps count…", self.open_apps),
                  ("pick", "Kinds of apps, for recaps…", self.open_kinds),
                  ("pick", "Colours…", self.open_picker),
-                 ("pick", "Browser extension…", self.open_ext), ("note", "", None),
+                 ("pick", "Browser extension…", self.open_ext),
+                 ("on" if store.load_settings().get("web_reminder", True) is not False else "off",
+                  "Mention the web version when I quit", self.toggle_reminder), ("note", "", None),
                  ("head", "Delete tracked time (asks first)", None)]
         rows += [("red", label[:1].upper() + label[1:] + "…", lambda rng=rng: self.delete_time(rng)) for rng, label in cli.RESETS.items()]
         if sel is None:
@@ -577,6 +579,10 @@ class Live:
 
     def toggle_commands(self):
         self.with_commands = not self.with_commands
+        self.again()
+
+    def toggle_reminder(self):
+        self.tried(store.save_setting, "web_reminder", store.load_settings().get("web_reminder", True) is False)
         self.again()
 
     def export(self, form):
@@ -673,7 +679,7 @@ class Live:
             ("↑ ↓ j k, mouse wheel", "scroll"), ("PgUp PgDn", "scroll a page"),
             None, ("s", "sort the commands: duration, date or times run"), ("o", "turn that order round"), ("y", "copy a command"),
             ("e", "get the browser extension"), ("u", "copy the update command, when there's a new version"),
-            None, ("p", "Recaps: week, month, half a year or year"), ("b / n", "Recaps: earlier / later"),
+            None, ("p", "Recaps: week, month, half a year or year"), ("b / n", "Recaps: earlier / later"), ("y", "Recaps: another year"),
             ("w", "Recaps: something has the wrong kind"),
             None, ("m", "settings: how long your time is kept, save a copy, delete time"), ("a", "which apps count"), ("c", "colours"),
             ("? q Esc", "this list, quit"), None]
@@ -749,6 +755,10 @@ class Live:
         lines = [[], line] if cli.width("".join(t for t, _ in line + moves)) >= cols else [[], line + moves]
         if len(lines[1]) == len(line):
             lines.append(moves)
+        years = sorted({p["start"][:4] for p in self.periods})
+        if len(years) > 1:
+            here = (self.start or "")[:4]
+            lines.append([("  year (y):   ", "sort")] + [(f" {y} ", ("sort_on" if y == here else "sort", "year:" + y)) for y in years])
         body = cli.recap_lines(self.recap, cols, self.keep) if self.recap else [[("  nothing to look back on yet", "dim")]]
         return lines + [[]] + [[("  ", None)] + body[0]] + body[1:]
 
@@ -758,7 +768,15 @@ class Live:
             self.open_kinds()
             return
         starts = [p["start"] for p in self.periods]
-        if what.startswith("period"):
+        if what.startswith("year"):          # ("year:2025", or "year": the next one) about the same time in that year
+            years = sorted({s[:4] for s in starts})
+            if len(years) < 2:
+                self.say("there's only one year so far")
+                return
+            year = what.partition(":")[2] or years[(years.index(self.start[:4]) + 1) % len(years)]
+            day = lambda s: dt.date.fromisoformat(s).timetuple().tm_yday
+            self.start = min((s for s in starts if s[:4] == year), key=lambda s: abs(day(s) - day(self.start)))
+        elif what.startswith("period"):
             names = list(PERIODS)
             self.period = what.partition(":")[2] or names[(names.index(self.period) + 1) % len(names)]
             self.start = None
@@ -795,7 +813,7 @@ class Live:
             self.lines = self.recap_page(cols)
         else:
             self.lines = cli.report(self.data, self.live, cols=cols, sort_button=True, picks=self.picks,
-                                    hours=self.scr.getmaxyx()[0] >= 30)
+                                    hours=self.scr.getmaxyx()[0] >= 40)
 
     # --- copying a command (the numbers stand still meanwhile, so nothing moves under the cursor)
     def start_copy(self):
@@ -965,6 +983,9 @@ class Live:
                 if key != -1:
                     self.pick_key(key)
                 continue
+            if TABS[self.tab] == "recap" and key == ord("y"):
+                self.recap_do("year")
+                continue
             if key == ord("y"):
                 self.start_copy()
                 continue
@@ -1050,3 +1071,7 @@ def main():
         curses.wrapper(lambda scr: Live(scr).run())
     except KeyboardInterrupt:
         pass
+    text = cli.web_reminder()
+    if text:
+        print(text)
+        print("  (petaltime reminder off: don't say this again)")

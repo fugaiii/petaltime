@@ -16,6 +16,7 @@
   petaltime update           update to the newest version (keeps your data)
   petaltime setup            set Petaltime up for you again (shell hooks, GNOME extension, autostart)
   petaltime updates on|off   turn the twice-a-day check for new versions on or off
+  petaltime reminder on|off  mention the web version after the live view, or not
   petaltime --version        show the version
   petaltime --help           show this help
 
@@ -236,25 +237,10 @@ def stat_lines(stats, cells):
     return out
 
 
-def hour_chart(buckets, lay, rows=5):
-    """A day hour by hour: 24 upright bars with the hours under them."""
-    most = max((b["seconds"] for b in buckets), default=0)
-    if not most:
-        return []
-    top = min(3600, -(-most // 1200) * 1200)          # (20 m, 40 m or 1 h: halfway up is a round number too)
-    cell, edge = max(1, min(7, (lay.cols - 8) // 24)), 8     # (a bar and the gap after it; no gaps in a tiny window)
-    wide = max(1, cell - 1)
-    eighths = [min(rows * 8, max(1, round(b["seconds"] / top * rows * 8))) if b["seconds"] >= 1 else 0 for b in buckets]
-    lines = [[], [("By hour", "head")]]
-    for row in range(rows, 0, -1):
-        label = store.fmt(top).replace(" h 00 m", " h") if row == rows else store.fmt(top // 2) if row == (rows + 1) // 2 else ""
-        line = [(f"{label:>{edge - 2}}  ", "dim")]
-        for hour, n in enumerate(eighths):
-            full = max(0, min(8, n - (row - 1) * 8))
-            line += [(" ▁▂▃▄▅▆▇█"[full] * wide, "bar" if hour % 2 == 0 else "bar2"), (" " * (cell - wide), None)]
-        lines.append(line)
-    hours = "".join(f"{b['label']:<{cell * 3}}" for b in buckets[::3])
-    return lines + [[(" " * edge + hours.rstrip(), "dim")]]
+def hours_used(buckets):
+    """A day's hours from the first to the last one that was used, as lines for ranked()."""
+    used = [n for n, b in enumerate(buckets) if b["seconds"] >= 1]
+    return [{"name": f"{b['label']}:00", "seconds": b["seconds"]} for b in buckets[used[0]: used[-1] + 1]] if used else []
 
 
 def days_grid(top, lay, picks, first_line):
@@ -309,7 +295,7 @@ def report(d, live=True, cols=None, sort_button=False, picks=None, hours=True):
     """sort_button: the live view's clickable "sorted by" line under Top commands.
     picks: a list that gets {"line", "x", "width", "cmd"} for every command shown: where it is in the
     report, and its full text (the live view copies commands with it).
-    hours: draw today or yesterday hour by hour (the live view leaves it out in a low window)."""
+    hours: list today or yesterday hour by hour (the live view leaves it out in a low window)."""
     picks = [] if picks is None else picks
     rng = d["range"]
     lay = Layout(cols or shutil.get_terminal_size((100, 30)).columns)
@@ -341,11 +327,7 @@ def report(d, live=True, cols=None, sort_button=False, picks=None, hours=True):
         lines += month_grid(d, lay)
         lines += [[], header]
     else:
-        # Column header, with the totals on the right. (Under the hours of a day, if those are shown.)
-        chart = [] if daily or not hours else hour_chart(d["buckets"], lay)
-        names = header
-        if chart:
-            left, header = "", []
+        # Column header, with the totals on the right.
         right = "  ·  ".join(stats)
         gap = lay.cols - 1 - width(left) - width(right)
         if gap >= 2:
@@ -353,12 +335,11 @@ def report(d, live=True, cols=None, sort_button=False, picks=None, hours=True):
         else:  # narrow window: totals get their own line
             for text in stat_lines(stats, lay.cols - 3):
                 lines.append([(" " * max(0, lay.cols - 1 - width(text)), None), (text, "bold")])
-            if header:
-                lines.append(header)
-        if chart:
-            lines += chart + [[], names]
+            lines.append(header)
         if daily:
             lines += ranked("By day", [{"name": b["label"], "seconds": b["seconds"]} for b in days_so_far], lay)
+        elif hours and hours_used(d["buckets"]):
+            lines += ranked("By hour", hours_used(d["buckets"]), lay)
     apps = ranked("Apps", d["apps"], lay)
     if not d["apps"] and d.get("desktop") is False:   # (a server: no apps, no windows)
         apps[2:] = [[("  no desktop on this computer, so only terminal commands are counted", "dim")]]
@@ -1195,6 +1176,25 @@ def export(args):
         print("  Terminal commands aren't in it (add --commands to include them).")
 
 
+def web_reminder():
+    """What the live view says when you quit it, or None. (Not over SSH: there the address is another computer's.)"""
+    if store.load_settings().get("web_reminder", True) is False or os.environ.get("SSH_CONNECTION"):
+        return None
+    return f"You can also check out the web version here: {API}"
+
+
+def reminder(args):
+    """petaltime reminder [on|off]"""
+    if args and args[0].lower() not in ("on", "off"):
+        sys.exit(f"petaltime: use 'petaltime reminder on' or 'petaltime reminder off' (not '{args[0]}')")
+    if args:
+        store.save_setting("web_reminder", args[0].lower() == "on")
+    on = store.load_settings().get("web_reminder", True) is not False
+    print(f"The live view {'mentions' if on else 'no longer mentions'} the web version when you quit it.")
+    if not args:
+        print("  petaltime reminder on|off   to change it")
+
+
 def updates_setting(args):
     import core
     if args and args[0].lower() not in ("on", "off"):
@@ -1252,6 +1252,8 @@ def main():
         return update(sys.argv[2:])
     if arg in ("updates", "update-check"):
         return updates_setting(sys.argv[2:])
+    if arg == "reminder":
+        return reminder(sys.argv[2:])
     if arg in ("dashboard", "web", "open"):
         return dashboard()
     if arg not in store.RANGES:

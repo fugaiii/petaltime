@@ -13,8 +13,10 @@ Every version, newest first. The part for each version is also shown at the top 
 - **A picture to share:** save a recap as an image, with only the things on it that you choose. It's made on your computer.
 - Want recaps of half a year or a year? Keep your history for longer in **Settings**: it's 2 months until you change it.
 - **Linux, the terminal can do it all too.** In the live view, **7** shows recaps, and **m** opens the settings: how long
-  your time is kept, saving a copy, and deleting time (it always asks first). Today and yesterday are drawn hour by hour.
+  your time is kept, saving a copy, and deleting time (it always asks first). Today and yesterday are listed hour by hour.
   The keys stay at the bottom, and **?** lists all of them. New commands: `petaltime recap`, `petaltime kinds`.
+- **Linux:** when you quit the live view, it mentions the web version. Turn that off in its settings (**m**) or with
+  `petaltime reminder off`.
 - **Fixed (Linux):** with a menu open in the live view, the grey bars turned white.
 
 ## 4.1.0

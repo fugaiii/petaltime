@@ -1439,25 +1439,28 @@ class LiveViewTests(unittest.TestCase):
                 cli.kinds(args)
 
 
-class HourChartTests(unittest.TestCase):
-    BUCKETS = [{"label": f"{h:02d}", "seconds": {9: 3600, 10: 1800, 11: 5}.get(h, 0), "future": h > 12} for h in range(24)]
+class HourTests(unittest.TestCase):
+    def test_only_the_hours_between_the_first_and_the_last(self):
+        buckets = [{"label": f"{h:02d}", "seconds": {9: 3600, 11: 5}.get(h, 0)} for h in range(24)]
+        self.assertEqual([(i["name"], i["seconds"]) for i in cli.hours_used(buckets)], [("09:00", 3600), ("10:00", 0), ("11:00", 5)])
+        self.assertEqual(cli.hours_used([{"label": "00", "seconds": 0}] * 24), [])
 
-    def text(self, cols):
-        return ["".join(t for t, _ in line) for line in cli.hour_chart(self.BUCKETS, cli.Layout(cols))]
 
-    def test_bars_and_labels_line_up_and_fit(self):
-        for cols in (50, 60, 100, 236):
-            lines = self.text(cols)
-            self.assertLessEqual(max(map(cli.width, lines)), cols)
-            top, bottom, labels = lines[2], lines[6], lines[7]
-            at = labels.index("09")
-            self.assertEqual((top[at], bottom[at]), ("█", "█"), cols)                # (a full hour reaches the top)
-            cell = (labels.index("12") - at) // 3
-            self.assertEqual((top[at + cell], bottom[at + cell], bottom[at + 2 * cell], bottom[at + 3 * cell]), (" ", "█", "▁", " "), cols)
-            self.assertIn("1 h", top)
-
-    def test_nothing_tracked_means_no_chart(self):
-        self.assertEqual(cli.hour_chart([{"label": "00", "seconds": 0}] * 24, cli.Layout(100)), [])
+class WebReminderTests(unittest.TestCase):
+    def test_it_can_be_turned_off_and_stays_quiet_over_ssh(self):
+        try:
+            with mock.patch.dict(os.environ):
+                os.environ.pop("SSH_CONNECTION", None)
+                self.assertIn(cli.API, cli.web_reminder())
+                with mock.patch("builtins.print"):
+                    cli.reminder(["off"])
+                self.assertIsNone(cli.web_reminder())
+                with mock.patch("builtins.print"):
+                    cli.reminder(["on"])
+                os.environ["SSH_CONNECTION"] = "1 2 3 4"
+                self.assertIsNone(cli.web_reminder())
+        finally:
+            store.save_setting("web_reminder", True)
 
 
 class HistoryTests(unittest.TestCase):

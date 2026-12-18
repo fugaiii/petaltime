@@ -194,7 +194,7 @@
 
   /* ---- recaps */
   .recapbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: 2.5rem 0 1rem; position: relative; z-index: 2; }
-  .recapbar .select { margin-right: auto; } .recapbar .select .btn { min-height: 2.75rem; border-radius: 1.375rem; min-width: 15rem; font-size: 1rem; }
+  .recapbar .select .btn { min-height: 2.75rem; border-radius: 1.375rem; min-width: 15rem; font-size: 1rem; } #rcYear { min-width: 7rem; } .recapbar .select:has(#rcYear) { margin-left: auto; }
   .recapbar > .btn { min-height: 2.75rem; border-radius: 1.375rem; }
   .recapbar .menu { max-height: 21rem; overflow-y: auto; overscroll-behavior: contain; }
   .cards { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: .75rem; }
@@ -352,7 +352,7 @@
     #nav { display: grid; grid-template-columns: repeat(3, 1fr); --tall: 2.75rem; --side: .25rem; --text: .9375rem; }
     #nav button:last-of-type, #nav .pill span:last-child { grid-column: 1 / -1; }
     .cards > section { padding: 1.25rem; border-radius: 1.25rem; } .cards > .sum { padding: 1.5rem 1.25rem; } .sum p { font-size: 1.125rem; line-height: 1.625rem; } .sum .flower { width: 18rem; height: 18rem; margin-top: -9rem; right: -7rem; }
-    .recapbar { padding-top: 1.5rem; } .recapbar .select, .recapbar .select .btn, .recapbar > .btn, .recapbar .tabs { width: 100%; } .word { font-size: 2.25rem; line-height: 2.75rem; }
+    .recapbar { padding-top: 1.5rem; } .recapbar .select, .recapbar .select .btn, .recapbar > .btn, .recapbar .tabs { width: 100%; } .recapbar .select:has(#rcYear) { margin: 0; } .word { font-size: 2.25rem; line-height: 2.75rem; }
     .share { grid-template-columns: minmax(0, 1fr); } .share canvas { max-width: 15rem; margin: 0 auto; }
     .overview { padding: 1.5rem .25rem 0; }
     .twig { width: 11.25rem; height: 6.75rem; right: 0; top: .25rem; }
@@ -438,6 +438,8 @@
         <div class="tabs choice" id="rcPeriod" role="group" aria-label="How long a recap"><button data-p="week">Week</button><button data-p="month">Month</button><button data-p="half">Half a year</button><button data-p="year">Year</button></div>
         <div class="select"><button class="btn" id="rcWhen" type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="rcWhenMenu" aria-label="Which recap"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></button>
           <ul class="menu" id="rcWhenMenu" role="listbox" aria-label="Which recap" hidden></ul></div>
+        <div class="select"><button class="btn" id="rcYear" type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="rcYearMenu" aria-label="Year"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></button>
+          <ul class="menu" id="rcYearMenu" role="listbox" aria-label="Year" hidden></ul></div>
         <button class="btn add" id="rcShare">Make a picture</button>
       </div>
       <div class="notice" id="rcNote" hidden><span></span><button class="btn">Keep more</button></div>
@@ -479,7 +481,7 @@
 </dialog>
 <dialog class="ext" id="kindsMenu" aria-label="Kinds of apps">
   <h2>Kinds of apps</h2>
-  <p>Petaltime guesses what everything is. Click one that's wrong, and choose the right kind.</p>
+  <p>Click one to change it.</p>
   <ul class="chips kinds" id="kindsList"></ul>
   <div class="row end"><button class="btn add" data-close>Done</button></div>
 </dialog>
@@ -1027,7 +1029,7 @@ if (new URLSearchParams(location.search).has("browser")) {   // (from the Window
 
 // ---- recaps: a week, month, half a year or year in a few cards
 const kindsMenu = $("kindsMenu"), shareMenu = $("shareMenu");
-let rc = null, rcPeriod = "month", rcStart = "", rcList = [], rcKinds = {}, rcKey = "", rcMove = null, rcTicket = 0;
+let rc = null, rcPeriod = "month", rcStart = "", rcYear = "", rcList = [], rcKinds = {}, rcKey = "", rcMove = null, rcTicket = 0;
 try { rcPeriod = localStorage.getItem("recapPeriod") || "month"; } catch (e) {}
 if (!["week", "month", "half", "year"].includes(rcPeriod)) rcPeriod = "month";
 const dayOf = text => new Date(text + "T00:00"), say = (date, how) => date.toLocaleDateString([], how);
@@ -1057,17 +1059,19 @@ async function loadRecap(smooth) {
   let list, d = null;
   try {
     list = await (await fetch("/api/recaps?period=" + asked)).json();
-    const start = list.periods.some(p => p.start === rcStart) ? rcStart : (list.periods[0] || {}).start;
+    const start = (list.periods.find(p => p.start === rcStart) || list.periods.find(p => p.start.startsWith(rcYear)) || list.periods[0] || {}).start;
     if (start) d = await (await fetch(`/api/recap?period=${asked}&start=${start}`)).json();
   } catch (e) {
     if (ticket === rcTicket && !rc) $("rcCards").innerHTML = `<section class="w12"><p class="fail">Can't reach Petaltime. Is it running?</p></section>`;
     return;
   }
   if (ticket !== rcTicket) return;
-  rcList = list.periods; rcKinds = list.kinds; rcStart = d ? d.start : "";
+  rcList = list.periods; rcKinds = list.kinds; rcStart = d ? d.start : ""; rcYear = rcStart.slice(0, 4);
   const old = rc && rc.total ? recapNow() : null;       // (before anything on the page moves)
   const span = $("rcWhen").firstChild, short = { 2: "2 months", 6: "6 months" }[list.keep], few = asked === "year" && short || asked === "half" && list.keep === "2" && short;
-  span.textContent = d ? rcName(d) + (d.so_far ? " so far" : "") : "Nothing yet";
+  span.textContent = d ? rcInYear(d) : "Nothing yet";
+  $("rcWhen").parentElement.hidden = asked === "year" && !!d;      // (then the year is the choice)
+  $("rcYear").firstChild.textContent = rcYear; $("rcYear").parentElement.hidden = !d;
   $("rcNote").hidden = !few;
   if (few) $("rcNote").firstChild.textContent = `Petaltime keeps your history for ${few} right now, so older time is missing here.`;
   if (d && !d.so_far) seenRecap({ period: d.period, start: d.start });
@@ -1083,15 +1087,25 @@ $("rcPeriod").addEventListener("click", e => {
   try { localStorage.setItem("recapPeriod", p); } catch (err) {}
   load(true);
 });
-const whenMenu = dropDown($("rcWhenMenu"), $("rcWhen"), value => { rcStart = value; load(true); });
-const openWhen = () => { if (rcList.length) whenMenu.show(rcList.map(p => [p.start, rcName(p) + (p.so_far ? " so far" : "")]), rcStart); };
-$("rcWhen").addEventListener("click", () => { $("rcWhen").focus(); whenMenu.open ? whenMenu.close() : openWhen(); });
-$("rcWhen").addEventListener("keydown", e => {
-  if (!["ArrowDown", "ArrowUp", "Enter", " ", "Escape"].includes(e.key) || (!whenMenu.open && !e.key.startsWith("Arrow"))) return;
-  e.preventDefault();
-  if (!whenMenu.open) openWhen();
-  else if (e.key.startsWith("Arrow")) { whenMenu.move(e.key === "ArrowDown" ? 1 : -1); $("rcWhenMenu").children[whenMenu.at]?.scrollIntoView({ block: "nearest" }); }
-  else if (e.key === "Escape") whenMenu.close(); else whenMenu.take();
+// A button with a menu under it. items(): [value, text] pairs; chosen(): the value now.
+function choiceMenu(button, list, items, chosen, pick) {
+  const menu = dropDown(list, button, value => { if (value !== chosen()) pick(value); });
+  const open = () => { if (items().length) { menu.show(items(), chosen()); list.querySelector(".at")?.scrollIntoView({ block: "nearest" }); } };
+  button.addEventListener("click", () => { button.focus(); menu.open ? menu.close() : open(); });
+  button.addEventListener("keydown", e => {
+    if (!["ArrowDown", "ArrowUp", "Enter", " ", "Escape"].includes(e.key) || (!menu.open && !e.key.startsWith("Arrow"))) return;
+    e.preventDefault();
+    if (!menu.open) open();
+    else if (e.key.startsWith("Arrow")) { menu.move(e.key === "ArrowDown" ? 1 : -1); list.children[menu.at]?.scrollIntoView({ block: "nearest" }); }
+    else if (e.key === "Escape") menu.close(); else menu.take();
+  });
+}
+const rcInYear = p => (rcPeriodOf(p) === "half" ? new Intl.DateTimeFormat([], { month: "long" }).formatRange(dayOf(p.start), dayOf(p.end)) : rcName(p, true)) + (p.so_far ? " so far" : "");
+choiceMenu($("rcWhen"), $("rcWhenMenu"), () => rcList.filter(p => p.start.startsWith(rcYear)).map(p => [p.start, rcInYear(p)]), () => rcStart, value => { rcStart = value; load(true); });
+choiceMenu($("rcYear"), $("rcYearMenu"), () => [...new Set(rcList.map(p => p.start.slice(0, 4)))].map(y => [y, y]), () => rcYear, year => {
+  const same = +dayOf(year + rcStart.slice(4).replace("-02-29", "-02-28"));      // (about the same time in that year)
+  rcStart = rcList.filter(p => p.start.startsWith(year)).sort((a, b) => Math.abs(dayOf(a.start) - same) - Math.abs(dayOf(b.start) - same))[0].start;
+  load(true);
 });
 $("rcNote").querySelector("button").addEventListener("click", () => openSettings());
 
@@ -1499,6 +1513,8 @@ function glideTo(y, quick) {
 }
 const openMenu = () => [sure, ext, appsMenu, kindsMenu, shareMenu, settings].find(m => m.open) || null;
 addEventListener("wheel", e => {
+  const list = e.target.closest?.(".menu, .kinds");
+  if (list && list.scrollHeight > list.clientHeight) return;   // (a long list in a menu scrolls by itself)
   const menu = openMenu();
   if (menu) {   // the page behind the menu stands still (in a tiny window, the menu itself scrolls)
     if (!e.ctrlKey && e.cancelable && menu.scrollHeight <= menu.clientHeight) e.preventDefault();
