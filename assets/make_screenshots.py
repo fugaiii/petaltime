@@ -125,7 +125,7 @@ def main():
     core.start_server(core.Tracker(demo.Demo(), store.CONFIG_PATH))
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": DASHBOARD_WIDTH, "height": 1000}, color_scheme="light",
+        page = browser.new_page(viewport={"width": DASHBOARD_WIDTH, "height": 1000}, color_scheme="dark",
                                 reduced_motion="reduce", locale="en-US")
         page.goto("http://127.0.0.1:47777")
         page.get_by_role("button", name="This week").click()
