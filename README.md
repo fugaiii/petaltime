@@ -147,6 +147,8 @@ Open **http://127.0.0.1:7777** in your browser, or on Windows click the tray ico
 | `petaltime` | Live view (press **?** for the keys, **q** to quit) |
 | `petaltime today` | Print a report. Also `yesterday`, `week`, `last-week`, `month`, `last-month` |
 | `petaltime color blue` | Change the colour, here and on the dashboard |
+| `petaltime history 1 year` | How long your time is kept: `2 months`, `6 months`, `1 year` or `forever` |
+| `petaltime export` | Save your history as a file for spreadsheets (`petaltime export json` for programs) |
 | `petaltime status` | What's being counted right now |
 | `petaltime update` | Update, or get the right command for it |
 
