@@ -3,6 +3,19 @@
 Every version, newest first. The part for each version is also shown at the top of its
 [release page](https://github.com/fugaiii/petaltime/releases).
 
+## 4.2.2
+
+- **New: Petaltime tells you when it can't save**, for example because your disk is full. A red note on the dashboard and in
+  the terminal says why, and goes away by itself when saving works again.
+- **Fixed (Linux):** after logging out, the last app you used could keep counting.
+- **Fixed (Linux):** Petaltime could think you were still away after you came back, and not count the time.
+- **Fixed (Windows):** a full disk could stop the tracking until you started Petaltime again.
+- **Fixed:** two settings changed at the same moment could undo each other.
+- **More private (Linux):** other people with an account on the same computer can't open Petaltime's folders anymore.
+- **Fixed (Linux):** terminal commands weren't counted in zsh with `noclobber` turned on, and a shell that outlived your
+  login printed an error after every command.
+- **Faster:** with a long history, showing today or this week takes much less work. A dashboard you can't see rests.
+
 ## 4.2.1
 
 This version is about trust: your numbers should be right even when something goes wrong.

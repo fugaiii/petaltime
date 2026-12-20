@@ -6,7 +6,7 @@
 [[ -n ${__ST_LOADED:-} ]] && return 0
 __ST_LOADED=1
 __st_dir="${XDG_RUNTIME_DIR:-/tmp/petaltime-$UID}/petaltime"
-mkdir -p "$__st_dir" 2>/dev/null
+mkdir -p -m 700 "$__st_dir" 2>/dev/null
 __st_log="$__st_dir/commands.log"
 __st_ready=0 __st_running=0 __st_start=0 __st_first="" __st_lasthist=""
 
@@ -32,7 +32,8 @@ __st_precmd() {
             __st_lasthist=$num
             text=${text//$'\n'/ ; }
             text=${text//$'\t'/ }
-            printf '%s\t%s\t%s\t%s\t%s\n' "$__st_start" "$((end - __st_start))" "$ec" "${PWD//$'\t'/ }" "$text" >> "$__st_log"
+            # (Quiet when the folder is gone, e.g. in a tmux that outlived your login.)
+            { printf '%s\t%s\t%s\t%s\t%s\n' "$__st_start" "$((end - __st_start))" "$ec" "${PWD//$'\t'/ }" "$text" >> "$__st_log"; } 2>/dev/null
         fi
     fi
     return $ec

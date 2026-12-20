@@ -27,6 +27,7 @@ import getpass
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import textwrap
@@ -408,7 +409,8 @@ OLD_TRACKER = "the tracker that's running is older than this command. Restart it
 
 
 def ask_tracker(path, data=None, timeout=5):
-    """GET, or POST when there's data. Raises OSError when the tracker isn't running, Problem when it says no."""
+    """GET, or POST when there's data. Raises OSError when the tracker isn't running, Problem when it says no
+    or doesn't answer. (That's not the same: changing the saved data is only safe when it isn't running.)"""
     req = urllib.request.Request(API + path, method="GET" if data is None else "POST",
                                  data=None if data is None else json.dumps(data).encode(),
                                  headers={"X-Screentime": "1", "Content-Type": "application/json"})
@@ -419,7 +421,13 @@ def ask_tracker(path, data=None, timeout=5):
     except urllib.error.HTTPError as e:
         if e.code == 404:
             raise Problem(OLD_TRACKER) from None
-        raise Problem(f"the tracker said no ({e.code})") from None
+        try:
+            why = json.load(e)["error"]
+        except (ValueError, KeyError, TypeError, OSError):
+            why = f"the tracker said no ({e.code})"
+        raise Problem(why) from None
+    except (TimeoutError, ConnectionResetError) as e:      # (while waiting for the answer)
+        raise Problem("the tracker is running, but it didn't answer. Try again in a moment") from e
 
 
 RESETS = {"today": "today", "week": "this week", "month": "this month"}
@@ -732,9 +740,8 @@ def reset(rng):
 
 def status():
     try:
-        with urllib.request.urlopen(f"{API}/api/status", timeout=2) as r:
-            st = json.load(r)
-    except Exception:
+        st = ask_tracker("/api/status")
+    except OSError:
         sys.exit("petaltime: the tracker isn't running. Start it with: systemctl --user start petaltimed")
     tty = sys.stdout.isatty()
     head = (lambda t: f"{ansi_styles()['head']}{t}\033[0m") if tty else (lambda t: t)
@@ -747,6 +754,8 @@ def status():
     print("  browser extension    " + (", ".join(f"{k} ({v} s ago)" for k, v in ext.items()) or {
         "ok": "installed, not seen yet (is the browser open?)", "downloaded": "downloaded, but not added to a browser yet",
     }.get(st.get("extension"), "not found (petaltime browser)")))
+    if st.get("cant_save"):
+        print("\n".join(textwrap.wrap("! " + st["cant_save"], 90, initial_indent="  ", subsequent_indent="    ")))
     print(head("Right now"))
     state = ("screen locked" if st["locked"] else "away (only music, videos and calls count)" if st.get("away")
              else "idle" if st["idle"] else "active")
@@ -772,11 +781,8 @@ def status():
 def app_rules():
     """{"hidden", "shown", "known", "system"}: from the tracker, or worked out here when it isn't running."""
     try:
-        with urllib.request.urlopen(f"{API}/api/apps", timeout=3) as r:
-            data = json.load(r)
-        data.setdefault("system", [])       # (a tracker older than this command)
-        return data
-    except Exception:
+        return {"system": [], **ask_tracker("/api/apps")}       # (an older tracker doesn't say "system")
+    except (OSError, Problem):
         import core
         hidden, shown = core.app_rule_lines(store.CONFIG_PATH)
         known = local_known()
@@ -786,17 +792,10 @@ def app_rules():
 
 def change_apps(action, text):
     """action "hide" or "count". {"ok", "message", "suggestions", ...}"""
-    body = json.dumps({"action": action, "app": text}).encode()
-    req = urllib.request.Request(f"{API}/api/apps", data=body, method="POST",
-                                 headers={"X-Screentime": "1", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=5) as r:
-            return json.load(r)
-    except urllib.error.HTTPError as e:
-        try:
-            return json.load(e)
-        except ValueError:
-            return {"ok": False, "message": f"the tracker said no ({e.code})", "suggestions": []}
+        return ask_tracker("/api/apps", {"action": action, "app": text})
+    except Problem as e:
+        return {"ok": False, "message": f"That didn't work: {e}.", "suggestions": []}
     except OSError:   # the tracker isn't running: change the file here
         import core
         return core.change_app_rules(local_rules(), action, text, local_known())
@@ -844,26 +843,17 @@ def apps(args):
 
 def get_theme():
     try:
-        with urllib.request.urlopen(f"{API}/api/theme", timeout=2) as r:
-            return json.load(r)
-    except Exception:
+        return ask_tracker("/api/theme")
+    except (OSError, Problem):
         return store.load_theme()
 
 
 def set_theme(primary, secondary=None):
     """Through the tracker if it's running (so the dashboard updates too), else straight to the file."""
-    body = json.dumps({"primary": primary, "secondary": secondary}).encode()
-    req = urllib.request.Request(f"{API}/api/theme", data=body, method="POST",
-                                 headers={"X-Screentime": "1", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=3) as r:
-            return json.load(r)
-    except urllib.error.HTTPError as e:
-        try:
-            why = json.load(e).get("error")
-        except (ValueError, AttributeError):
-            why = None
-        raise ValueError(why or "the tracker didn't take that colour") from None
+        return ask_tracker("/api/theme", {"primary": primary, "secondary": secondary})
+    except Problem as e:
+        raise ValueError(str(e)) from None
     except OSError:
         return store.save_theme(primary, secondary)
 
@@ -1260,12 +1250,17 @@ def main():
         sys.exit(f"petaltime: unknown option '{arg}' (try: petaltime --help)")
     d, live = fetch(arg, store.command_sort(), store.command_order())
     print_report(report(d, live), d.get("theme"))
+    if d.get("cant_save"):
+        print("\n" + "\n".join(textwrap.wrap("! " + d["cant_save"], 90, initial_indent="  ", subsequent_indent="    ")))
 
 
 if __name__ == "__main__":
     try:
         main()
-    except Problem as e:
+        sys.stdout.flush()
+    except BrokenPipeError:       # (petaltime month | head: it has read enough)
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    except (Problem, sqlite3.Error, OSError) as e:
         sys.exit(f"petaltime: {e}")
     except KeyboardInterrupt:     # Ctrl+C: stop quietly, without a Python error message
         print()

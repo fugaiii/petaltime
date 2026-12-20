@@ -4,6 +4,7 @@ import curses
 import datetime as dt
 import locale
 import os
+import sqlite3
 import textwrap
 import time
 
@@ -32,6 +33,8 @@ class Live:
         self.lines, self.live, self.updated = [], True, ""
         self.theme = None
         self.update = None           # {"version", ...} when there's a newer version
+        self.cant_save = None        # what to say when the tracker can't save right now
+        self.alert = 0               # how many of the bottom lines say so
         self.picker = None           # colour picker: {"sel": index, "target": "main"|"accent", "rows": [...]}
         self.ext = None              # browser extension menu: {"sel": 0|1, "steps": [...], "copy", "spans": [...]}
         self.ext_span = None         # (y, x_start, x_end) of its button
@@ -130,7 +133,7 @@ class Live:
 
         # Footer: the key help, a message or a tip (two lines if it needs them), and the time on the right
         for i, line in enumerate(foot):
-            self.put(h - len(foot) + i, 0, line, curses.A_DIM)
+            self.put(h - len(foot) + i, 0, line, self.styles["red"] if i < self.alert else curses.A_DIM)
         self.put(h - 1, max(0, w - len(self.updated) - 2), self.updated, curses.A_DIM)
         scr.refresh()
 
@@ -160,8 +163,14 @@ class Live:
             text = "copy a command: arrow keys choose · Enter or a click copies · Esc cancels"
         else:
             text = self.hints(w)
-        above = []
-        if self.update and self.pick is None and self.scr.getmaxyx()[0] >= 12:
+        above, self.alert = [], 0
+        if self.cant_save and self.pick is None:
+            if self.scr.getmaxyx()[0] < 16:            # (a low window: only what's wrong, on one line)
+                above = [" " + cli.clip("! " + self.cant_save.split(". ")[0], w - 3).rstrip()]
+            else:
+                above = [" " + line for line in textwrap.wrap("! " + self.cant_save, max(20, w - 4))]
+            self.alert = len(above)
+        elif self.update and self.pick is None and self.scr.getmaxyx()[0] >= 12:
             above = [" " + cli.clip(f"Petaltime {self.update['version']} is the newest version: press u to copy the command for it", w - 3).rstrip()]
         elif self.ready_recap() and self.pick is None and TABS[self.tab] != "recap" and self.scr.getmaxyx()[0] >= 12:
             above = [" " + cli.clip(f"Your {self.ready_name()} recap is ready: press 7 to see it", w - 3).rstrip()]
@@ -286,7 +295,8 @@ class Live:
             path = webext.prepare(family)[family]
             store.save_setting("browser", webext.also(family))
         except OSError as e:
-            self.ext, self.message = None, (f"couldn't get the extension ready: {e}", time.monotonic() + 8)
+            self.ext = None
+            self.say(f"couldn't get the extension ready: {e}", 8)
             return
         self.ext.update(sel=i, copy=f"{cli.API}/{webext.XPI}" if family == "firefox" else path,
                         steps=cli.extension_steps(family, path))
@@ -301,22 +311,17 @@ class Live:
             elif key == ord("y"):
                 import core
                 ok = core.copy_to_clipboard(e["copy"])
-                self.message = ("✓ copied" if ok else "couldn't copy: install wl-clipboard (Wayland) or xclip (X11)",
-                                time.monotonic() + 4)
+                self.say("✓ copied" if ok else "couldn't copy: install wl-clipboard (Wayland) or xclip (X11)")
         elif key in (curses.KEY_LEFT, curses.KEY_RIGHT, ord("h"), ord("l"), ord("\t")):
             e["sel"] = 1 - e["sel"]
         elif key in (curses.KEY_ENTER, 10, 13, ord(" ")):
             self.choose_ext(e["sel"])
         elif key == curses.KEY_MOUSE:
-            try:
-                _, mx, my, _, bstate = curses.getmouse()
-            except curses.error:
-                return
-            if bstate & CLICK:
-                for y1, y2, x1, x2, i in e["spans"]:
-                    if y1 <= my < y2 and x1 <= mx < x2:
-                        self.choose_ext(i)
-                        break
+            press, my, mx = self.mouse()
+            for y1, y2, x1, x2, i in e["spans"]:
+                if press == "click" and y1 <= my < y2 and x1 <= mx < x2:
+                    self.choose_ext(i)
+                    break
 
     def ask_hex(self):
         return (self.ask_line(" colour (#rrggbb or a name, Esc cancels): ", list(store.PRESETS), 30) or "").strip()
@@ -375,7 +380,7 @@ class Live:
         if hex_ is None:
             hex_ = store.parse_color(self.ask_hex())
             if not hex_:
-                self.message = ("not a colour — try something like #87afff", time.monotonic() + 4)
+                self.say("not a colour — try something like #87afff")
                 return
         try:
             if self.picker["target"] == "main":
@@ -384,10 +389,10 @@ class Live:
             else:
                 theme = cli.set_theme(self.theme["primary"], None if name == "automatic" else hex_)
         except (ValueError, OSError) as e:
-            self.message = (f"couldn't save: {e}", time.monotonic() + 4)
+            self.say(f"couldn't save: {e}")
             return
         self.apply_theme(theme)
-        self.message = ("colours saved — the dashboard uses them too", time.monotonic() + 4)
+        self.say("colours saved — the dashboard uses them too")
 
     def picker_key(self, key):
         p = self.picker
@@ -404,12 +409,9 @@ class Live:
         elif key in (curses.KEY_ENTER, 10, 13, ord(" ")):
             self.choose(p["sel"])
         elif key == curses.KEY_MOUSE:
-            try:
-                _, mx, my, _, bstate = curses.getmouse()
-            except curses.error:
-                return
+            press, my, _ = self.mouse()
             for y, i in p.get("spans", []):
-                if y == my and bstate & CLICK:
+                if y == my and press == "click":
                     p["sel"] = i
                     self.choose(i)
 
@@ -491,7 +493,7 @@ class Live:
         """Do something that can go wrong, and say so when it does. Returns its answer (None: it didn't work)."""
         try:
             return act(*args)
-        except (cli.Problem, ValueError, OSError) as e:
+        except (cli.Problem, ValueError, OSError, sqlite3.Error) as e:
             self.say(f"✗ {e}", 10)
 
     # --- a question before something is deleted. The safe answer is chosen at first.
@@ -794,12 +796,20 @@ class Live:
         if TABS[self.tab] == "recap":
             self.load_recap()
             try:
-                theme, self.live = cli.ask_tracker("/api/theme"), True
+                now, self.live = cli.ask_tracker("/api/now"), True
             except (OSError, cli.Problem):
-                theme, self.live = store.load_theme(), False
-            self.apply_theme(theme)
+                now, self.live = {"theme": store.load_theme(), "cant_save": None}, False
+            self.cant_save = now["cant_save"]
+            self.apply_theme(now["theme"])
         else:
-            d, self.live = cli.fetch(TABS[self.tab], self.sort, self.order)
+            got = self.tried(cli.fetch, TABS[self.tab], self.sort, self.order)
+            if not got:                  # (no tracker, and the saved data can't be read either: keep what's there)
+                if not self.data:
+                    raise cli.Problem(self.message[0].lstrip("✗ "))
+                self.live = False
+                return
+            d, self.live = got
+            self.cant_save = d.get("cant_save")
             self.apply_theme(d.get("theme") or store.load_theme())
             self.data, self.extension = d, d.get("extension", "ok")
             self.update = d.get("update")
@@ -818,7 +828,7 @@ class Live:
     # --- copying a command (the numbers stand still meanwhile, so nothing moves under the cursor)
     def start_copy(self):
         if not self.picks:
-            self.message = ("commands are on the other tabs" if TABS[self.tab] == "recap" else "no commands to copy yet", time.monotonic() + 3)
+            self.say("commands are on the other tabs" if TABS[self.tab] == "recap" else "no commands to copy yet", 3)
             return
         room = getattr(self, "room", max(1, self.scr.getmaxyx()[0] - 3))
         seen = [i for i, p in enumerate(self.picks) if 0 <= p["line"] - 1 - self.scroll < room]
@@ -849,8 +859,7 @@ class Live:
         import core
         cmd, self.pick = self.picks[self.pick]["cmd"], None
         ok = core.copy_to_clipboard(cmd)
-        self.message = (f"✓ copied: {cmd}" if ok else "couldn't copy: install wl-clipboard (Wayland) or xclip (X11)",
-                        time.monotonic() + 4)
+        self.say(f"✓ copied: {cmd}" if ok else "couldn't copy: install wl-clipboard (Wayland) or xclip (X11)")
 
     def pick_key(self, key):
         moves = {curses.KEY_UP: (0, -1), ord("k"): (0, -1), curses.KEY_DOWN: (0, 1), ord("j"): (0, 1),
@@ -866,15 +875,12 @@ class Live:
             self.layout()               # (same commands in the same order, so the choice stays)
             self.show_pick()
         elif key == curses.KEY_MOUSE:
-            try:
-                _, mx, my, _, bstate = curses.getmouse()
-            except curses.error:
-                return
-            if bstate & WHEEL_UP:
+            press, my, mx = self.mouse()
+            if press == "up":
                 self.scroll -= 3
-            elif bstate & WHEEL_DOWN:
+            elif press == "down":
                 self.scroll += 3
-            elif bstate & CLICK:
+            elif press == "click":
                 if self.on_copy_button(mx, my):
                     self.pick = None
                     return
@@ -914,8 +920,8 @@ class Live:
         except OSError:
             pass
         self.refresh_data()
-        self.message = (f"commands by {store.COMMAND_SORTS[self.sort][0].lower()}, "
-                        f"{store.order_label(self.sort, self.order)}", time.monotonic() + 4)
+        self.say(f"commands by {store.COMMAND_SORTS[self.sort][0].lower()}, "
+                        f"{store.order_label(self.sort, self.order)}")
 
     # --- main loop
     def run(self):
@@ -1017,7 +1023,7 @@ class Live:
                 cmd = cli.update_command()
                 text = (f"copied `{cmd}`: quit (q), paste it (Ctrl+Shift+V) and press Enter"
                         if core.copy_to_clipboard(cmd) else f"couldn't copy: quit (q) and type `{cmd}`")
-                self.message = (text, time.monotonic() + 15)
+                self.say(text, 15)
             if key == ord("s"):
                 sorts = list(store.COMMAND_SORTS)
                 self.sort_by(sorts[(sorts.index(self.sort) + 1) % len(sorts)])
@@ -1036,19 +1042,16 @@ class Live:
             elif key == curses.KEY_PPAGE:
                 self.scroll -= self.scr.getmaxyx()[0] - 4
             elif key == curses.KEY_MOUSE:
-                try:
-                    _, mx, my, _, bstate = curses.getmouse()
-                except curses.error:
-                    continue
-                if bstate & WHEEL_UP:
+                press, my, mx = self.mouse()
+                if press == "up":
                     self.scroll -= 3
-                elif bstate & WHEEL_DOWN:
+                elif press == "down":
                     self.scroll += 3
-                elif my == 0 and bstate & CLICK:
+                elif press == "click" and my == 0:
                     for start, end, i in self.tab_spans:
                         if start <= mx < end:
                             self.select(i)
-                elif bstate & CLICK:
+                elif press == "click":
                     if self.on_copy_button(mx, my):
                         self.start_copy()
                         continue

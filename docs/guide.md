@@ -340,6 +340,8 @@ Windows: open http://127.0.0.1:7777/api/status and look at `open_windows` (e.g. 
 - **Your data:** Linux `~/.local/share/petaltime/petaltime.db`, Windows `%LOCALAPPDATA%\petaltime\petaltime.db`.
   It's a normal SQLite database.
 - **Gentle on your SSD:** tracked time is collected in memory and saved once a minute, not every time something changes.
+- **If saving doesn't work** (a full disk, for example), the dashboard and the terminal say so. Your time stays in memory and is
+  saved as soon as it's possible again, so make some space before you shut down the computer.
   So are terminal commands (on Linux, in `$XDG_RUNTIME_DIR`). [The numbers](#how-much-does-it-write-to-the-ssd) are below.
 
 <details>

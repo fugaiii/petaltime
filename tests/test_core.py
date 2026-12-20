@@ -779,6 +779,161 @@ class FailedSaveTests(unittest.TestCase):
         e.exception.close()
 
 
+    # --- the note while saving fails
+    def test_note_while_saving_fails(self):
+        self.assertIsNone(self.t.cant_save())
+        self.fail_flush("COMMIT")
+        note = self.t.cant_save()
+        self.assertIn("can't save right now: the disk is full", note)
+        self.assertIn("Your time since", note)
+        self.assertEqual(self.t.summary("today")["cant_save"], note)
+        self.assertEqual(self.t.status()["cant_save"], note)
+        self.t.flush()
+        self.assertIsNone(self.t.cant_save())
+
+    def test_reasons_are_for_people(self):
+        for error, why in (("database or disk is full", "the disk is full"), ("database is locked", "another program is using its database"),
+                           ("attempt to write a readonly database", "it isn't allowed to write to its folder"),
+                           ("database disk image is malformed", "its database is damaged"), ("something new", "something new")):
+            with mock.patch.object(core.shutil, "disk_usage", return_value=mock.Mock(free=10 ** 10)):
+                self.assertIn(why, core.save_problem(sqlite3.OperationalError(error))[0])
+        with mock.patch.object(core.shutil, "disk_usage", return_value=mock.Mock(free=0)):     # (a full disk isn't always called that)
+            self.assertEqual(core.save_problem(sqlite3.OperationalError("disk I/O error"))[0], "the disk is full")
+
+    def test_note_in_the_terminal(self):
+        self.fail_flush("COMMIT")
+        scr = mock.Mock()
+        scr.getmaxyx.return_value = (30, 80)
+        live = __import__("petaltime_live").Live(scr)
+        live.cant_save = self.t.cant_save()
+        foot = live.footer(80, 10)
+        self.assertGreater(live.alert, 1)
+        self.assertEqual(" ".join(" ".join(foot[:live.alert]).split()), "! " + self.t.cant_save())      # (all of it)
+        self.assertTrue(all(cli.width(line) < 80 for line in foot))
+        scr.getmaxyx.return_value = (10, 60)
+        live.footer(60, 10)
+        self.assertEqual(live.alert, 1)
+        live.cant_save = None
+        live.footer(60, 10)
+        self.assertEqual(live.alert, 0)
+
+    def test_start_of_the_history_is_looked_up_once(self):
+        self.t.closed = [[None, self.now - 600, self.now - 300, ("focus", "Kate")]]
+        self.t.flush()
+        self.assertEqual(self.t._first(), self.now - 600)
+        with mock.patch.object(self.t, "db", None):
+            self.assertEqual(self.t._first(), self.now - 600)
+        self.t.reset("today")
+        self.assertIsNone(self.t._first())
+
+    def test_logged_out(self):
+        self.t.set_window(["kate"])
+        self.t.set_locked(True)
+        self.t.desktop_gone()
+        self.assertEqual((self.t.focus, self.t.locked, self.t.idle, self.t.open), (None, False, False, {}))
+        self.t.set_window(["kate"])              # (logged in again, the same window)
+        self.assertEqual(self.t.focus, "Kate")
+
+
+class SmallThingsTests(unittest.TestCase):
+    def test_log_on_a_full_disk(self):
+        """On Windows this stopped the tracking for good: the message about the full disk didn't fit on it."""
+        full = mock.Mock()
+        full.write.side_effect = full.flush.side_effect = OSError(28, "No space left on device")
+        with mock.patch.object(core, "_log_file", full):
+            core.log("hello")
+            self.assertTrue(core.safe(lambda: 1 / 0)())
+        with mock.patch.object(core, "_log_file", None), mock.patch.object(core.sys, "stderr", full):
+            core.log("hello")
+
+    def test_settings_saved_at_the_same_moment(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(store, "SETTINGS_PATH", os.path.join(folder, "settings.json")):
+            def save(n):
+                for i in range(20):
+                    store.save_setting(f"{n} {i}", i)
+            threads = [threading.Thread(target=save, args=(n,)) for n in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            self.assertEqual(len(store.load_settings()), 80)
+            store.save_setting("kinds", {"krita": ["odd"], "kate": "coding"})
+            self.assertEqual(recap.chosen_kinds(), {"kate": "coding"})
+
+    @unittest.skipIf(os.name == "nt", "Windows has no such permissions")
+    def test_nobody_else_can_look(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "petaltime")
+            os.mkdir(path)
+            os.chmod(path, 0o755)
+            store.private_folder(path)
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o700)
+
+    def test_tracker_that_says_no_or_nothing(self):
+        answers = {"code": 500}
+
+        class Handler(core.BaseHTTPRequestHandler):
+            def do_POST(self):
+                if answers["code"]:
+                    body = b'{"error": "Petaltime couldn\'t save that: the disk is full"}'
+                    self.send_response(answers["code"])
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    answers["wait"].wait(5)
+
+            def log_message(self, *args):
+                pass
+
+        server = core.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with mock.patch.object(cli, "API", f"http://127.0.0.1:{server.server_port}"):
+            out = cli.change_apps("hide", "Discord")
+            self.assertFalse(out["ok"])
+            self.assertIn("the disk is full", out["message"])
+            # It's running but slow: the saved data mustn't be changed behind its back.
+            answers.update(code=None, wait=threading.Event())
+            with self.assertRaises(cli.Problem):
+                cli.ask_tracker("/api/reset?range=today", {}, timeout=.2)
+            answers["wait"].set()
+
+
+try:
+    import petaltimed
+except (ImportError, SystemExit):
+    petaltimed = None
+
+
+@unittest.skipUnless(petaltimed, "needs the Linux tracker's modules")
+class IdleHelperTests(unittest.TestCase):
+    def idle_after(self, script):
+        with tempfile.TemporaryDirectory() as folder:
+            helper = os.path.join(folder, "helper")
+            with open(helper, "w") as f:
+                f.write("#!/bin/sh\n" + script)
+            os.chmod(helper, 0o755)
+            tracker, loop = mock.Mock(), petaltimed.GLib.MainLoop()
+            with mock.patch.object(petaltimed, "IDLE_BIN", helper), mock.patch.object(petaltimed, "log"):
+                watch = petaltimed.WaylandIdle(tracker)
+                petaltimed.GLib.timeout_add(500, loop.quit)
+                loop.run()
+                watch.proc.kill()
+                watch.proc.wait()
+            return [c.args[0] for c in tracker.set_idle.call_args_list]
+
+    def test_two_lines_at_once(self):
+        self.assertEqual(self.idle_after("printf 'idle\\nactive\\n'; exec sleep 3"), [True, False])
+
+    def test_half_a_line(self):
+        self.assertEqual(self.idle_after("printf 'id'; sleep .1; printf 'le\\n'; exec sleep 3"), [True])
+
+    def test_helper_stops_while_idle(self):
+        self.assertEqual(self.idle_after("echo idle"), [True, False])
+
+
 class PackageTests(unittest.TestCase):
     """Installed with a package manager (.deb/.rpm/.apk/AUR): see `make install` and packaging/."""
 

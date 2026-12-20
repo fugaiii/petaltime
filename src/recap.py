@@ -45,7 +45,7 @@ def read_kinds(path):
 def chosen_kinds():
     """What the person chose themselves: {name in lower case: kind}"""
     saved = store.load_settings().get("kinds")
-    return {str(k).lower(): v for k, v in saved.items() if v in KINDS} if isinstance(saved, dict) else {}
+    return {str(k).lower(): v for k, v in saved.items() if isinstance(v, str) and v in KINDS} if isinstance(saved, dict) else {}
 
 
 def choose_kind(name, kind):

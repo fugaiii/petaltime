@@ -114,6 +114,7 @@
   .update { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: .5rem; padding: .75rem .75rem .75rem 1.5rem; border-radius: 1.5rem; background: var(--tile-2); }
   .update span { flex: 1 1 20rem; } .update a { color: inherit; } .update code { font: .875rem/1.5rem var(--mono); }
   .update .btn { white-space: normal; }
+  .update.warn { flex-wrap: nowrap; background: color-mix(in srgb, var(--danger) 16%, var(--tile)); color: var(--bad); font-weight: 600; } .update.warn span { flex: 1 1 0; }
 
   .part { position: relative; padding: 3rem 0 0; }
   .overview { padding-top: 2.5rem; }
@@ -403,6 +404,7 @@
 </div></header>
 <main>
   <div class="wrap" id="body">
+    <div class="update warn" id="cantSave" role="alert" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 22 20.5H2ZM12 10v4.5M12 17.4v.1"/></svg><span></span></div>
     <div class="update" id="update" hidden></div>
 
     <div id="report">
@@ -521,6 +523,13 @@ function fmt(s) {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
   return h + " h " + String(m).padStart(2, "0") + " m";
 }
+// Ask the tracker something (data: send it). An answer like "that went wrong" is an error here, just like no answer.
+async function ask(path, data) {
+  const r = await fetch(path, data === undefined ? {} : { method: "POST", headers: { "X-Screentime": "1", "Content-Type": "application/json" }, body: JSON.stringify(data) });
+  if (!r.ok) throw Object.assign(new Error(), { why: (await r.json().catch(() => ({}))).error });
+  return r.json();
+}
+const lost = e => e.why ? e.why + "." : "Can't reach Petaltime. Is it running?";
 function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 
 const isDay = r => r === "today" || r === "yesterday";   // (the other tabs cover several days)
@@ -742,7 +751,7 @@ function askFirst(title, text, act) {
 }
 $("sureGo").addEventListener("click", async () => {
   $("sureGo").disabled = true;
-  const error = await sureDo().catch(() => "That didn't work. Is Petaltime running?");
+  const error = await sureDo().catch(lost);
   $("sureGo").disabled = false;
   if (error) { sure.querySelector("[role=alert]").textContent = error; return; }
   shut(sure);
@@ -751,8 +760,7 @@ $("sureGo").addEventListener("click", async () => {
 document.querySelectorAll("[data-reset]").forEach(b => b.addEventListener("click", () => {
   const which = b.dataset.reset, when = LABEL[which];
   askFirst(`Delete ${when}'s time?`, `Everything Petaltime tracked ${when} will be gone for good. You can't undo this.`, async () => {
-    const r = await fetch("/api/reset?range=" + which, { method: "POST", headers: { "X-Screentime": "1" } });
-    if (!r.ok) return "Couldn't delete it. Is Petaltime running?";
+    try { await ask("/api/reset?range=" + which, {}); } catch (e) { return lost(e); }
     $("resetNote").textContent = `Deleted everything from ${when}.`;
     drawKeep();
   });
@@ -762,28 +770,23 @@ document.querySelectorAll("[data-reset]").forEach(b => b.addEventListener("click
 let moveKeepPill = null;
 async function drawKeep(info) {
   moveKeepPill ||= pillRow($("keep"));
-  try { info ||= await (await fetch("/api/history")).json(); } catch (e) { $("keepNote").textContent = "Can't reach Petaltime. Is it running?"; return; }
+  try { info ||= await ask("/api/history"); } catch (e) { $("keepNote").textContent = lost(e); return; }
   for (const b of $("keep").querySelectorAll("button")) b.setAttribute("aria-pressed", b.dataset.keep === info.keep);
   moveKeepPill();
   const since = info.since && new Date(info.since + "T00:00").toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
   $("keepNote").textContent = (since ? `It goes back to ${since} and takes up ${(info.bytes / 1e6).toFixed(1)} MB. ` : "")
     + (last?.commands_supported === false ? "" : "Terminal commands are always deleted after 2 months.");
 }
-async function postKeep(keep, sure) {
-  const r = await fetch("/api/history", { method: "POST", headers: { "X-Screentime": "1", "Content-Type": "application/json" }, body: JSON.stringify({ keep, sure }) });
-  if (!r.ok) throw new Error();
-  return r.json();
-}
 $("keep").addEventListener("click", async e => {
   const b = e.target.closest("button");
   if (!b || b.getAttribute("aria-pressed") === "true") return;
   const keep = b.dataset.keep;
   try {
-    const out = await postKeep(keep, false);
+    const out = await ask("/api/history", { keep, sure: false });
     if (out.ok) return drawKeep(out);
     askFirst(`Keep only ${b.textContent}?`, `That deletes ${out.days} ${out.days === 1 ? "day" : "days"} of older time for good. You can't undo this.`,
-      async () => { drawKeep(await postKeep(keep, true)); });
-  } catch (err) { $("keepNote").textContent = "That didn't work. Is Petaltime running?"; }
+      async () => { drawKeep(await ask("/api/history", { keep, sure: true })); });
+  } catch (err) { $("keepNote").textContent = lost(err); }
 });
 $("exportCmds").addEventListener("change", e => document.querySelectorAll("[data-export]").forEach(a =>
   a.href = `/api/export?format=${a.dataset.export}${e.target.checked ? "&commands=1" : ""}`));
@@ -941,10 +944,7 @@ function keepOpen(menu) {   // opened again while it was closing
 const ext = $("ext"), HELP = "https://github.com/fugaiii/petaltime#add-the-browser-extension";
 const HERE = /Firefox\//.test(navigator.userAgent) ? "firefox" : "chromium";
 let extWatch = 0, extAsked = false, extDone = false;
-function postBrowser(browser, files = true) {   // files: put the extension on the computer
-  return fetch("/api/browser", { method: "POST", headers: { "X-Screentime": "1", "Content-Type": "application/json" },
-                                 body: JSON.stringify({ browser, files }) });
-}
+const postBrowser = (browser, files = true) => ask("/api/browser", { browser, files });   // files: put the extension on the computer
 function drawNotice(state) {   // under "Websites with sound", when no browser has the extension
   const box = $("extNotice"), [text, button] = state === "downloaded"
     ? ["The browser extension is downloaded, but not added to a browser yet.", "Show me how"]
@@ -983,7 +983,7 @@ function extSteps(family, path) {
   clearInterval(extWatch);
   extWatch = setInterval(async () => {   // says so as soon as the extension reports in
     try {
-      const seen = (await (await fetch("/api/status")).json()).browser_extension_seen_secs_ago[family];
+      const seen = (await ask("/api/status")).browser_extension_seen_secs_ago[family];
       const status = ext.querySelector("[role=status]");
       if (seen < 15 && status) { status.textContent = "The extension is working"; clearInterval(extWatch); load(); }
     } catch (e) {}
@@ -1014,12 +1014,11 @@ ext.addEventListener("click", async e => {
     return;
   }
   try {
-    const r = await postBrowser(btn.dataset.b, btn.dataset.b !== "firefox"), answer = await r.json();
-    if (!r.ok) throw new Error(answer.error);
+    const answer = await postBrowser(btn.dataset.b, btn.dataset.b !== "firefox");
     extAsked = false;
     extSteps(btn.dataset.b, answer.paths[btn.dataset.b]);
   } catch (err) {
-    ext.querySelector("[role=alert]").textContent = "That didn't work: " + err.message;
+    ext.querySelector("[role=alert]").textContent = lost(err);
   }
 });
 if (new URLSearchParams(location.search).has("browser")) {   // (from the Windows tray menu)
@@ -1058,11 +1057,11 @@ async function loadRecap(smooth) {
   const ticket = ++rcTicket, asked = rcPeriod;
   let list, d = null;
   try {
-    list = await (await fetch("/api/recaps?period=" + asked)).json();
+    list = await ask("/api/recaps?period=" + asked);
     const start = (list.periods.find(p => p.start === rcStart) || list.periods.find(p => p.start.startsWith(rcYear)) || list.periods[0] || {}).start;
-    if (start) d = await (await fetch(`/api/recap?period=${asked}&start=${start}`)).json();
+    if (start) d = await ask(`/api/recap?period=${asked}&start=${start}`);
   } catch (e) {
-    if (ticket === rcTicket && !rc) $("rcCards").innerHTML = `<section class="w12"><p class="fail">Can't reach Petaltime. Is it running?</p></section>`;
+    if (ticket === rcTicket && !rc) $("rcCards").innerHTML = `<section class="w12"><p class="fail">${esc(lost(e))}</p></section>`;
     return;
   }
   if (ticket !== rcTicket) return;
@@ -1253,14 +1252,13 @@ $("kindsList").addEventListener("click", async e => {
   row.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b === pick));
   row._move();
   try {
-    const answer = await fetch("/api/kinds", { method: "POST", headers: { "X-Screentime": "1", "Content-Type": "application/json" }, body: JSON.stringify({ name: li.dataset.name, kind: pick.dataset.kind }) });
-    if (!answer.ok) throw new Error();
+    await ask("/api/kinds", { name: li.dataset.name, kind: pick.dataset.kind });
     li.querySelector(".k").textContent = rcKinds[pick.dataset.kind];
     rc = { ...rc }; loadRecapQuietly();
   } catch (err) { li.querySelector(".k").textContent = "Couldn't save it"; }
 });
 async function loadRecapQuietly() {   // the spider moves to its new shape behind the menu; nothing else jumps
-  const d = await (await fetch(`/api/recap?period=${rc.period}&start=${rc.start}`)).json();
+  const d = await ask(`/api/recap?period=${rc.period}&start=${rc.start}`);
   rc = d; rcKey = JSON.stringify(d);
   const svg = document.querySelector(".spider"), top = [...d.kinds].filter(k => k.key !== "other").sort((a, b) => b.seconds - a.seconds)[0];
   spider(svg, d, true);
@@ -1394,11 +1392,11 @@ async function load(smooth) {
   let d;
   const asked = range, ticket = ++loadTicket;
   try {
-    d = await (await fetch("/api/summary?range=" + asked + "&sort=" + cmdSort + "&order=" + cmdOrder)).json();
+    d = await ask("/api/summary?range=" + asked + "&sort=" + cmdSort + "&order=" + cmdOrder);
     if (ticket !== loadTicket) return;   // a newer tab was clicked
     if (picked) { loadMissed = true; return; }   // a command is being copied: nothing moves until that's done
   } catch (e) {
-    $("sub").textContent = "Can't reach Petaltime. Is it running?";
+    $("sub").textContent = lost(e);
     $("sub").hidden = false;
     return;
   }
@@ -1710,7 +1708,7 @@ function drawAppsMenu() {
   moveAppPill();
   $("appName").placeholder = appAction === "hide" ? "App name, like Discord" : "App name, or a part of the system";
   // Suggestions: the apps that count now, or the ones that don't (left out, or parts of the system).
-  const off = [...appData.hidden, ...(appData.system || [])], skip = new Set(off.map(n => n.toLowerCase()));
+  const off = [...appData.hidden, ...appData.system], skip = new Set(off.map(n => n.toLowerCase()));
   const names = appAction === "hide" ? appData.known.filter(n => !skip.has(n.toLowerCase())) : off;
   appNames = names;
   const chips = (list, label, action) => list.length ? list.map(n =>
@@ -1740,11 +1738,9 @@ async function openApps() {
   if (!appsMenu.open) appsMenu.showModal();
   document.body.classList.remove("lit");
   try {
-    const r = await fetch("/api/apps");
-    if (!r.ok) throw new Error();
-    appData = await r.json();
+    appData = await ask("/api/apps");
   } catch (e) {
-    sayApps("Can't reach the Petaltime tracker. Is it running?", false);
+    sayApps(lost(e), false);
   }
   drawAppsMenu();
   $("appName").focus();
@@ -1754,15 +1750,12 @@ async function changeApp(action, name) {
   if (!name.trim()) { sayApps("Type the name of an app first.", false); $("appName").focus(); return; }
   appBusy = true; $("appGo").disabled = true;
   try {
-    const r = await fetch("/api/apps", { method: "POST", headers: { "X-Screentime": "1", "Content-Type": "application/json" },
-                                         body: JSON.stringify({ action, app: name }) });
-    let answer;
-    try { answer = await r.json(); } catch (e) { throw new Error("The tracker gave an answer this page doesn't understand."); }
-    if (answer.hidden) appData = { hidden: answer.hidden, shown: answer.shown, known: answer.known, system: answer.system || [] };
-    sayApps(answer.message || answer.error || "Something went wrong.", !!answer.ok, answer.suggestions || []);
+    const answer = await ask("/api/apps", { action, app: name });
+    appData = answer;
+    sayApps(answer.message, answer.ok, answer.suggestions);
     if (answer.ok) { $("appName").value = ""; load(true); }
   } catch (e) {
-    sayApps(e.message && !/fetch|network/i.test(e.message) ? e.message : "Can't reach the Petaltime tracker. Is it running?", false);
+    sayApps(lost(e), false);
   } finally {
     appBusy = false; $("appGo").disabled = false;
     drawAppsMenu();
@@ -1838,7 +1831,16 @@ for (const menu of [settings, sure, kindsMenu, shareMenu]) {
 }
 
 load();
-setInterval(() => load(), 60000);
+// Once a minute while you can see the page (and right away when you come back to it).
+let loadedAt = Date.now();
+function keepFresh() {
+  if (document.hidden || Date.now() - loadedAt < 59000) return;
+  loadedAt = Date.now();
+  load();
+  fetchNow();
+}
+setInterval(keepFresh, 5000);
+document.addEventListener("visibilitychange", keepFresh);
 
 // ---- colours (shared with the terminal: stored by the tracker in theme.json)
 const PRESETS = { pink: "#ffafd7", red: "#ff8787", orange: "#ffaf5f", yellow: "#ffd75f", green: "#87d787",
@@ -1853,13 +1855,16 @@ function applyTheme(t) {
   $("auto").checked = t.auto; $("c2").disabled = t.auto;
   document.querySelectorAll("#swatches button").forEach(b => b.setAttribute("aria-pressed", b.dataset.c === t.primary));
 }
-async function fetchTheme() {
-  try { applyTheme(await (await fetch("/api/theme")).json()); } catch (e) {}
+async function fetchNow() {   // the colours, and whether saving works
+  if (document.hidden) return;
+  try { const now = await ask("/api/now"); applyTheme(now.theme); drawCantSave(now.cant_save); } catch (e) {}
+}
+function drawCantSave(text) {   // (a full disk, for example)
+  put($("cantSave").lastChild, text || "");
+  $("cantSave").hidden = !text;
 }
 async function saveTheme(primary, secondary) {
-  const r = await fetch("/api/theme", { method: "POST", headers: { "X-Screentime": "1", "Content-Type": "application/json" },
-                                        body: JSON.stringify({ primary, secondary }) });
-  if (r.ok) applyTheme(await r.json());
+  try { applyTheme(await ask("/api/theme", { primary, secondary })); } catch (e) {}
 }
 for (const [name, hex] of Object.entries(PRESETS)) {
   const b = document.createElement("button");
@@ -1871,8 +1876,8 @@ $("c1").addEventListener("change", e => saveTheme(e.target.value, theme && !them
 $("c2").addEventListener("change", e => saveTheme(theme.primary, e.target.value));
 $("auto").addEventListener("change", e => saveTheme(theme.primary, e.target.checked ? null : theme.secondary));
 $("resetColors").addEventListener("click", () => saveTheme(PRESETS.pink, null));
-fetchTheme();
-setInterval(fetchTheme, 3000);   // picks up changes made in the terminal
+fetchNow();
+setInterval(fetchNow, 3000);   // picks up changes made in the terminal
 </script>
 <style>
   /* Google Sans (Latin and Cyrillic, weights 400 to 600). Copyright 2025 The Google Sans Project Authors

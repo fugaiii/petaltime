@@ -25,7 +25,7 @@ import recap
 import store
 import webext
 
-VERSION = "4.2.1"
+VERSION = "4.2.2"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 LATEST_URL = "https://github.com/fugaiii/petaltime/releases/latest"   # always the newest release
 PORT = 7777
@@ -209,11 +209,14 @@ _log_file = None
 
 def log(*a):
     msg = " ".join(str(x) for x in a)
-    if _log_file:
-        _log_file.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
-        _log_file.flush()
-    elif sys.stderr:
-        print(msg, file=sys.stderr, flush=True)
+    try:
+        if _log_file:
+            _log_file.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+            _log_file.flush()
+        elif sys.stderr:
+            print(msg, file=sys.stderr, flush=True)
+    except OSError:      # (a full disk: writing about a problem mustn't become the next problem)
+        pass
 
 
 def log_to_file(path):
@@ -224,7 +227,7 @@ def log_to_file(path):
             os.replace(path, path + ".old")
     except OSError:
         pass
-    _log_file = open(path, "a", encoding="utf-8")
+    _log_file = open(path, "a", encoding="utf-8", errors="backslashreplace")
 
 
 # ---------------------------------------------------------------- app rules
@@ -756,6 +759,24 @@ class Platform:
 UNSAVABLE = (UnicodeError, OverflowError, sqlite3.IntegrityError, sqlite3.InterfaceError, sqlite3.ProgrammingError)
 
 
+def save_problem(error):
+    """Why saving failed and what to do about it, for people: (why, what to do)."""
+    text = str(error).lower()
+    try:
+        full = "full" in text or shutil.disk_usage(store.DATA_DIR).free < 1_000_000
+    except OSError:
+        full = False
+    if full:
+        return "the disk is full", "Free up some space before you shut down the computer."
+    if "readonly" in text or "unable to open" in text:
+        return "it isn't allowed to write to its folder", f"The folder is {store.DATA_DIR}."
+    if "locked" in text:
+        return "another program is using its database", "If you opened it in another program, close that one."
+    if "malformed" in text or "not a database" in text:
+        return "its database is damaged", f"The file is {store.DB_PATH}."
+    return f"the database said “{error}”", ""
+
+
 def savable(name):
     """A name without broken characters, which a database can't store (half an emoji in a window's name...)."""
     return name and str(name).encode("utf-8", "replace").decode("utf-8")
@@ -787,6 +808,9 @@ class Tracker:
         self._extension_in_files = False  # whether looking there has ever found it
         self.last_loud = {}         # stream key -> last time it made sound
         self.last_prune = 0.0
+        self.trouble = None         # why the last save failed (an sqlite3.Error)
+        self.saved_at = time.time() # when everything was last saved
+        self.first_start = None     # when the history starts, once looked up (see _first)
         self._last_window = None
         self.started = time.monotonic()
         self.newest_at_start = self.db.execute("SELECT MAX(end) FROM intervals").fetchone()[0]
@@ -817,6 +841,13 @@ class Tracker:
             self.zoom_meeting = bool(zoom)
             self.open_windows = set(state[3])
             self.tick()
+
+    def desktop_gone(self):
+        """You logged out, or the desktop stopped: nothing is focused or locked until it reports again."""
+        with self.lock:
+            self.set_window([])
+            self.set_idle(False)
+            self.set_locked(False)
 
     def set_idle(self, idle):
         with self.lock:
@@ -1010,29 +1041,48 @@ class Tracker:
         everything that wasn't saved is still in memory (or in the command log) for the next flush.
         So nothing is forgotten, and no interval gets its row id, until the commit has succeeded."""
         with self.lock:
-            rowids = []      # (interval, its row id once this is saved)
-            gone = []        # intervals whose row was deleted by someone else
-            with store.transaction(self.db):
-                self.save_cuts()
-                for iv in self.closed + list(self.open.values()):
-                    rowid, a, b, (kind, name) = iv
-                    try:
-                        if rowid is not None:
-                            if not self.db.execute("UPDATE intervals SET end=? WHERE id=?", (b, rowid)).rowcount:
-                                gone.append(iv)
-                        elif b - a >= 1:
-                            rowids.append((iv, self.db.execute(
-                                "INSERT INTO intervals(kind, name, start, end) VALUES (?,?,?,?)",
-                                (kind, name, a, b)).lastrowid))
-                    except UNSAVABLE as e:      # (trying again won't help, and it mustn't hold up the rest)
-                        log(f"can't save {kind} {name!r}, leaving it out:", repr(e))
-            for iv, rowid in rowids:
-                iv[0] = rowid
-            for iv in gone:      # (deleted on purpose: count on from here)
-                iv[0], iv[1] = None, iv[2]
-            self.closed, self.cuts = [], []
-            self.ingest_commands()
+            try:
+                self.save_intervals()
+                self.ingest_commands()
+            except sqlite3.Error as e:
+                self.trouble = e
+                raise
+            self.trouble, self.saved_at, self.first_start = None, time.time(), None
             self.prune()
+
+    def save_intervals(self):
+        rowids = []      # (interval, its row id once this is saved)
+        gone = []        # intervals whose row was deleted by someone else
+        with store.transaction(self.db):
+            self.save_cuts()
+            for iv in self.closed + list(self.open.values()):
+                rowid, a, b, (kind, name) = iv
+                try:
+                    if rowid is not None:
+                        if not self.db.execute("UPDATE intervals SET end=? WHERE id=?", (b, rowid)).rowcount:
+                            gone.append(iv)
+                    elif b - a >= 1:
+                        rowids.append((iv, self.db.execute(
+                            "INSERT INTO intervals(kind, name, start, end) VALUES (?,?,?,?)",
+                            (kind, name, a, b)).lastrowid))
+                except UNSAVABLE as e:      # (trying again won't help, and it mustn't hold up the rest)
+                    log(f"can't save {kind} {name!r}, leaving it out:", repr(e))
+        for iv, rowid in rowids:
+            iv[0] = rowid
+        for iv in gone:      # (deleted on purpose: count on from here)
+            iv[0], iv[1] = None, iv[2]
+        self.closed, self.cuts = [], []
+
+    def cant_save(self):
+        """The note for the dashboard and the terminal while saving fails; None when all is well."""
+        with self.lock:
+            error, since = self.trouble, time.localtime(self.saved_at)
+        if error is None:
+            return None
+        why, todo = save_problem(error)
+        when = time.strftime("%H:%M" if since[:3] == time.localtime()[:3] else "%d %B, %H:%M", since)
+        return (f"Petaltime can't save right now: {why}. Your time since {when} is only in memory, "
+                f"and Petaltime tries again every minute. {todo}").strip()
 
     def fix_steam_names(self):
         """Older versions could save a Steam game as "Steam_app_<id>", and a game that isn't installed
@@ -1085,6 +1135,7 @@ class Tracker:
         with store.transaction(self.db):
             keep = store.history(self.db)
             deleted = store.prune(self.db, *store.history_cutoffs(keep))
+        self.first_start = None
         if deleted["intervals"] or deleted["commands"]:
             log(f"history ({store.HISTORY[keep][0]}; commands {store.COMMAND_MONTHS} months): removed {deleted}")
 
@@ -1150,6 +1201,7 @@ class Tracker:
             since = store.range_bounds(rng)[0].timestamp()
             with store.transaction(self.db):
                 deleted = store.reset(self.db, since)
+            self.first_start = None
             now = time.time()  # anything still open continues as a fresh interval from now
             for k in self.open:
                 self.open[k] = [None, now, now, k]
@@ -1176,8 +1228,11 @@ class Tracker:
         return {"periods": recap.periods(period, self._first(), now), "kinds": recap.KINDS, "keep": self.history()["keep"]}
 
     def _first(self):
+        """When the history starts. (Remembered until the next save: looking it up means reading all of it.)"""
         with self.lock:
-            return self.db.execute("SELECT MIN(start) FROM intervals").fetchone()[0]
+            if self.first_start is None:
+                self.first_start = self.db.execute("SELECT MIN(start) FROM intervals").fetchone()[0]
+            return self.first_start
 
     def recap(self, period, start):
         """On its own connection: a year is a lot to add up, and counting mustn't wait for it."""
@@ -1198,6 +1253,7 @@ class Tracker:
     def change_history(self, keep, sure=False):
         with self.lock:
             self.flush()
+            self.first_start = None
             return store.change_history(self.db, keep, sure)
 
     def export(self, form, commands=False):
@@ -1218,6 +1274,7 @@ class Tracker:
         out["commands_supported"] = self.platform.commands_supported
         out["theme"] = store.load_theme()
         out["update"] = self.update
+        out["cant_save"] = self.cant_save()
         out["extension"] = self.extension_state()
         out["ask_browser"] = (self.platform.asks_on_dashboard and out["extension"] != "ok"
                               and store.browser_choice() is None)
@@ -1288,6 +1345,7 @@ class Tracker:
                 "browser_extension_seen_secs_ago": {f: round(now - seen) for f, (_, seen) in self.web.items()},
                 "extension": extension,
                 "update_available": self.update,
+                "cant_save": self.cant_save(),
                 "config": self.rules.path,
                 "database": store.DB_PATH,
             }
@@ -1342,9 +1400,11 @@ def make_handler(tracker):
         def _answer(self, handle):
             try:
                 handle()
-            except sqlite3.Error as e:      # (a full disk...: say so, instead of just hanging up)
+            except ConnectionError:          # (the page was closed before the answer was finished)
+                self.close_connection = True
+            except (sqlite3.Error, OSError) as e:      # (a full disk...: say so, instead of just hanging up)
                 log(self.command, urlparse(self.path).path, "failed:", repr(e))
-                self._send(500, {"error": f"the database said: {e}"})
+                self._send(500, {"error": "Petaltime couldn't save that: " + save_problem(e)[0]})
 
         def _get(self):
             if not self._host_ok():
@@ -1371,6 +1431,8 @@ def make_handler(tracker):
                     self._send(404, {"error": "not found"})
             elif url.path == "/api/theme":
                 self._send(200, store.load_theme())
+            elif url.path == "/api/now":      # (what open pages and live views ask for every few seconds)
+                self._send(200, {"theme": store.load_theme(), "cant_save": tracker.cant_save()})
             elif url.path == "/api/status":
                 self._send(200, tracker.status())
             elif url.path == "/api/summary":

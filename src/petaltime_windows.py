@@ -373,11 +373,11 @@ class Runner:
                 self.tracker.set_window(ids, pid, zoom, windows)
                 now = time.time()
                 if now - last_tick >= core.TICK:
-                    self.tracker.tick()
                     last_tick = now
+                    self.tracker.tick()
                 if now - last_flush >= core.FLUSH:
+                    last_flush = now         # (first: if saving fails, try again in a minute, not every second)
                     self.tracker.flush()
-                    last_flush = now
             except Exception as e:
                 if repr(e) != last_error:   # don't fill the log with the same error every second
                     log("sampling failed:", repr(e))

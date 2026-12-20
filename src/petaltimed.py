@@ -45,6 +45,7 @@ CMD_LOG = os.path.join(RUNTIME, "commands.log")
 BUS_NAME = "io.github.fugaiii.Screentime"
 BUS_PATH = "/io/github/fugaiii/Screentime"
 POLL = 1            # seconds between focus/idle polls for backends that need polling
+GONE = 10           # polls in a row without an answer: the desktop is gone (you logged out)
 SILENCE = 30        # peak sample level (of 32767) below which a stream counts as silent
 AUDIO_LISTEN = 0.4  # seconds spent listening to each sound stream per sample
 # Sounds that aren't listening to anything: notification dings and clicks, screen readers, test sounds.
@@ -585,27 +586,34 @@ class WaylandIdle:
         self.tracker = tracker
         self.proc = None
         self.failures = 0
+        self.rest = b""      # the beginning of a line that hasn't arrived completely
         self.start()
 
     def start(self):
         try:
-            self.proc = subprocess.Popen([IDLE_BIN, str(core.IDLE_SECS)], stdout=subprocess.PIPE, text=True)
+            self.proc = subprocess.Popen([IDLE_BIN, str(core.IDLE_SECS)], stdout=subprocess.PIPE)
         except OSError as e:
             log("idle helper failed to start:", e, "(run ./install.sh to build it)")
             return
         GLib.io_add_watch(self.proc.stdout, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, self._on_line)
 
     def _on_line(self, src, _cond):
-        line = src.readline()
-        if not line:  # helper exited (compositor restarted, or it lacks the protocol)
+        # (Read past Python's buffer: of two lines arriving together, the second would stay in there unnoticed.)
+        data = os.read(src.fileno(), 4096)
+        if not data:  # helper exited (compositor restarted, or it lacks the protocol)
             self.proc.wait()
+            src.close()
+            self.rest = b""
+            self.tracker.set_idle(False)     # (the next helper only says when that changes)
             self.failures += 1
             delay = min(300, 10 * self.failures)
             log(f"idle helper exited; restarting in {delay}s")
             GLib.timeout_add_seconds(delay, self.start)
             return False
         self.failures = 0
-        self.tracker.set_idle(line.strip() == "idle")
+        *lines, self.rest = (self.rest + data).split(b"\n")
+        for line in lines:
+            self.tracker.set_idle(line.strip() == b"idle")
         return True
 
     def poll(self):
@@ -659,7 +667,7 @@ class Session:
         self.idle = None
         self.x11 = None
         self.warned = False
-        self.started = time.time()
+        self.silent = 0       # how many times in a row the poller got no answer
 
     def _x11(self):
         if self.x11 is None:
@@ -677,10 +685,11 @@ class Session:
         try:
             if wanted == "kwin" or (not wanted and bus_has(self.bus, "org.kde.KWin")):
                 self.focus, kind = "push", "kwin"
-                self.bus.watch_name_owner("org.kde.KWin",
-                                          lambda owner: owner and GLib.idle_add(lambda: load_kwin_script(self.bus)))
+                self.bus.watch_name_owner("org.kde.KWin", lambda owner: GLib.idle_add(load_kwin_script, self.bus)
+                                          if owner else self.tracker.desktop_gone())
             elif wanted == "gnome" or (not wanted and bus_has(self.bus, "org.gnome.Shell")):
                 self.focus, kind = "push", "gnome extension"
+                self.bus.watch_name_owner("org.gnome.Shell", lambda owner: owner or self.tracker.desktop_gone())
                 GLib.timeout_add_seconds(60, self._check_gnome_extension)
             elif wanted == "sway" or (not wanted and env.get("SWAYSOCK") and has("swaymsg")):
                 self.focus = SwayFocus()
@@ -734,8 +743,12 @@ class Session:
                 log("focus poll failed:", e)
                 got = None
             if got is not None:
-                ids, pid, zoom, windows = got
-                self.tracker.set_window(ids, pid, zoom, windows)
+                self.silent = 0
+                self.tracker.set_window(*got)
+            else:
+                self.silent += 1
+                if self.silent == GONE:
+                    self.tracker.desktop_gone()
         if self.idle:
             self.idle.poll()
 
@@ -1021,7 +1034,7 @@ def main():
     if "--version" in sys.argv:
         print("petaltimed", core.VERSION)
         return
-    os.makedirs(RUNTIME, exist_ok=True)
+    store.private_folder(RUNTIME)
     if core.port_in_use():
         sys.exit(f"petaltimed: port {core.PORT} is already in use (is petaltimed already running?)")
     DBusGMainLoop(set_as_default=True)

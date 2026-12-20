@@ -6,7 +6,7 @@
 typeset -g __ST_LOADED=1
 zmodload zsh/datetime 2>/dev/null || return 0
 typeset -g __st_log="${XDG_RUNTIME_DIR:-/tmp/petaltime-$UID}/petaltime/commands.log"
-mkdir -p "${__st_log:h}" 2>/dev/null
+mkdir -p -m 700 "${__st_log:h}" 2>/dev/null
 typeset -g __st_start="" __st_cmd=""
 
 __st_preexec() {
@@ -23,7 +23,8 @@ __st_precmd() {
         end=${end[1,16]}
         local text=${__st_cmd//$'\n'/ ; }
         text=${text//$'\t'/ }
-        print -r -- "$__st_start"$'\t'"$(( end - __st_start ))"$'\t'"$ec"$'\t'"${PWD//$'\t'/ }"$'\t'"$text" >> "$__st_log"
+        # (>>|: also makes the file when you use `setopt noclobber`. Quiet when the folder is gone.)
+        { print -r -- "$__st_start"$'\t'"$(( end - __st_start ))"$'\t'"$ec"$'\t'"${PWD//$'\t'/ }"$'\t'"$text" >>| "$__st_log" } 2>/dev/null
         __st_start=""
     fi
     return $ec

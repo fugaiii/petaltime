@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 import unicodedata
 
 if os.name == "nt":
@@ -69,8 +70,18 @@ SHORT_BREAK = 30      # breaks up to this long (switching windows, the desktop, 
 MIN_APP_SECONDS = 15   # apps and sites used for less than this in a period aren't listed (still in the total)
 
 
+def private_folder(path):
+    """Make a folder (if needed) that only this person can look into: what you did when is nobody else's business."""
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    if os.name != "nt" and os.stat(path).st_mode & 0o077:      # (made by an older version)
+        try:
+            os.chmod(path, 0o700)
+        except OSError:
+            pass
+
+
 def connect():
-    os.makedirs(DATA_DIR, exist_ok=True)
+    private_folder(DATA_DIR)
     db = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA synchronous=NORMAL")
@@ -473,6 +484,7 @@ def exit_note(c):
 
 # ---------------------------------------------------------------- small settings
 SETTINGS_PATH = os.path.join(CONFIG_DIR, "settings.json")
+_saving = threading.Lock()     # (the dashboard can save two things at the same moment)
 
 
 def read_json(path):
@@ -487,9 +499,10 @@ def read_json(path):
 
 def write_json(path, data):
     os.makedirs(CONFIG_DIR, exist_ok=True)
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
-    os.replace(path + ".tmp", path)
+    os.replace(tmp, path)
 
 
 def load_settings():
@@ -497,7 +510,8 @@ def load_settings():
 
 
 def save_setting(key, value):
-    write_json(SETTINGS_PATH, {**load_settings(), key: value})
+    with _saving:
+        write_json(SETTINGS_PATH, {**load_settings(), key: value})
 
 
 BROWSER_CHOICES = {"firefox": ("firefox",), "chromium": ("chromium",), "both": ("firefox", "chromium"), "none": ()}
@@ -575,7 +589,8 @@ def save_theme(primary, secondary=None):
     p, s = parse_color(primary), parse_color(secondary) if secondary else None
     if not p or (secondary and not s):
         raise ValueError("not a colour: " + str(primary if not p else secondary))
-    write_json(THEME_PATH, {"primary": p, "secondary": s})
+    with _saving:
+        write_json(THEME_PATH, {"primary": p, "secondary": s})
     _theme_cache = (None, None)   # file timestamps can be too coarse to notice a quick second save
     return load_theme()
 
