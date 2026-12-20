@@ -104,15 +104,22 @@ def transaction(db):
 def stand_in():
     """For when connect() fails (a full disk, at start): the saved history, read only, if that much works;
     otherwise an empty database in memory. Nothing is ever saved into it. Returns (connection, has the history)."""
+    db = None
     try:
         db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=10, check_same_thread=False)
         db.execute("SELECT 1 FROM intervals LIMIT 1").fetchall()
         db.execute("SELECT 1 FROM commands LIMIT 1").fetchall()
         return db, True
     except sqlite3.Error:
-        db = sqlite3.connect(":memory:", check_same_thread=False)
-        db.executescript(SCHEMA)
-        return db, False
+        if db is not None:
+            db.close()           # (Windows: an open file can't be replaced or deleted)
+        return empty_database(), False
+
+
+def empty_database():
+    db = sqlite3.connect(":memory:", check_same_thread=False)
+    db.executescript(SCHEMA)
+    return db
 
 
 def range_bounds(name, now=None):

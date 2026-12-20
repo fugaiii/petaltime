@@ -790,8 +790,7 @@ class FailedSaveTests(unittest.TestCase):
                 real_connect, stand_in = store.connect, store.stand_in
                 full = sqlite3.OperationalError("database or disk is full")
                 with mock.patch.object(store, "connect", side_effect=full), \
-                        mock.patch.object(store, "stand_in", side_effect=lambda: stand_in() if readable else (stand_in() and None) or
-                                          (lambda db: (db.executescript(store.SCHEMA), (db, False))[1])(sqlite3.connect(":memory:", check_same_thread=False))):
+                        mock.patch.object(store, "stand_in", side_effect=lambda: stand_in() if readable else (store.empty_database(), False)):
                     t = core.Tracker(self.platform, store.CONFIG_PATH)
                     self.assertFalse(t.real)
                     t.closed = [[None, self.now - 600, self.now - 300, ("focus", "Mail")]]
