@@ -1,5 +1,6 @@
 """Shared storage + reporting for petaltime (used by the daemon and the CLI)."""
 import colorsys
+import contextlib
 import csv
 import datetime as dt
 import io
@@ -75,6 +76,18 @@ def connect():
     db.execute("PRAGMA synchronous=NORMAL")
     db.executescript(SCHEMA)
     return db
+
+
+@contextlib.contextmanager
+def transaction(db):
+    """Everything in here is saved, or none of it. (Not just `with db`: before Python 3.11 that leaves
+    a half-done save open when the commit itself fails, and the next save would add everything twice.)"""
+    try:
+        yield
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
 
 
 def range_bounds(name, now=None):
@@ -174,7 +187,7 @@ def change_history(db, keep, sure=False):
     days = days_before(db, cutoffs[0])
     ok = sure or not days
     if ok:
-        with db:
+        with transaction(db):
             save_history(db, keep)
             prune(db, *cutoffs)
     return {"ok": ok, "days": days, **history_info(db)}

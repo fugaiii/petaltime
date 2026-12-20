@@ -11,8 +11,10 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 import zipfile
 from unittest import mock
@@ -580,6 +582,201 @@ class TrackerTests(unittest.TestCase):
         t.flush()
         t.reset("today")
         self.assertEqual(t.summary("today")["apps"], [])
+
+
+class FlakyDB:
+    """A database connection that fails at a statement containing `at`, or at the commit."""
+
+    def __init__(self, db, at):
+        self.db, self.at = db, at
+
+    def _check(self, what):
+        if self.at in what:
+            raise sqlite3.OperationalError("database or disk is full")
+
+    def execute(self, sql, *args):
+        self._check(sql)
+        return self.db.execute(sql, *args)
+
+    def executemany(self, sql, *args):
+        self._check(sql)
+        return self.db.executemany(sql, *args)
+
+    def commit(self):
+        self._check("COMMIT")
+        self.db.commit()
+
+    def rollback(self):
+        self.db.rollback()
+
+
+class FailedSaveTests(unittest.TestCase):
+    """Saving can fail (a full disk, a locked database...). Nothing that was counted may get lost."""
+
+    def setUp(self):
+        for path in (store.DB_PATH, store.DB_PATH + "-wal", store.DB_PATH + "-shm"):
+            if os.path.exists(path):
+                os.unlink(path)
+        self.platform = FakePlatform()
+        for path in (self.platform.cmd_log, self.platform.cmd_log + ".ingest"):
+            if os.path.exists(path):
+                os.unlink(path)
+        self.t = core.Tracker(self.platform, store.CONFIG_PATH)
+        self.addCleanup(self.t.db.close)
+        self.now = time.time()
+        patch = mock.patch.object(core, "log")
+        self.log = patch.start()
+        self.addCleanup(patch.stop)
+
+    def failing(self, at):
+        patch = mock.patch.object(self.t, "db", FlakyDB(self.t.db, at))
+        patch.start()
+        return patch
+
+    def fail_flush(self, at):
+        patch = self.failing(at)
+        with self.assertRaises(sqlite3.OperationalError):
+            self.t.flush()
+        patch.stop()
+
+    def saved(self):
+        return [(name, round(b - a)) for name, a, b in self.t.db.execute("SELECT name, start, end FROM intervals ORDER BY id")]
+
+    def commands(self):
+        return [cmd for (cmd,) in self.t.db.execute("SELECT cmd FROM commands ORDER BY id")]
+
+    def run_command(self, cmd, code="0", start=None):
+        with open(self.platform.cmd_log, "a") as f:
+            f.write(f"{start or int((self.now - 5) * 1e6)}\t1000000\t{code}\t/home\t{cmd}\n")
+
+    def test_closed_intervals_wait_for_the_next_save(self):
+        for at in ("INSERT INTO intervals", "COMMIT"):
+            with self.subTest(at=at):
+                self.t.db.execute("DELETE FROM intervals")
+                self.t.db.commit()
+                self.t.closed = [[None, self.now - 600, self.now - 300, ("focus", "Kate")]]
+                self.fail_flush(at)
+                self.assertEqual(self.saved(), [])
+                self.t.flush()
+                self.t.flush()
+                self.assertEqual(self.saved(), [("Kate", 300)])      # (once, not twice)
+
+    def test_open_interval_gets_no_row_id_from_a_failed_save(self):
+        """It used to keep the id of a row that was never saved: the rest of its time got lost, or went to another app."""
+        game = [None, self.now - 3600, self.now, ("focus", "Game")]
+        self.t.open = {game[3]: game}
+        self.fail_flush("COMMIT")
+        self.assertIsNone(game[0])
+        self.t.open = {("focus", "Mail"): [None, self.now - 60, self.now - 30, ("focus", "Mail")]}
+        self.t.flush()
+        self.t.open[game[3]] = game
+        game[2] += 100
+        self.t.flush()
+        self.assertEqual(sorted(self.saved()), [("Game", 3700), ("Mail", 30)])
+
+    def test_commands_wait_for_the_next_save(self):
+        self.run_command("make")
+        self.t.closed = [[None, self.now - 600, self.now - 300, ("focus", "Kate")]]
+        self.fail_flush("INSERT INTO commands")
+        self.assertEqual(self.saved(), [("Kate", 300)])              # (the apps don't have to wait for them)
+        self.run_command("make install")
+        shown = {c["cmd"] for c in self.t.summary("today")["commands"]["top"]}
+        self.assertEqual(shown, {"make", "make install"})            # still in the reports meanwhile
+        self.fail_flush("INSERT INTO commands")                      # (and a second failure doesn't overwrite the first)
+        self.t.flush()
+        self.assertEqual(self.commands(), ["make", "make install"])
+
+    def test_commands_are_not_saved_twice(self):
+        """Stopped after saving, before the file was deleted."""
+        self.run_command("make")
+        with mock.patch.object(core.os, "unlink", side_effect=PermissionError), self.assertRaises(PermissionError):
+            self.t.flush()
+        self.t.flush()
+        self.assertEqual(self.commands(), ["make"])
+
+    def test_failed_cleanup_loses_nothing(self):
+        self.t.closed = [[None, self.now - 600, self.now - 300, ("focus", "Kate")]]
+        self.fail_flush("DELETE FROM intervals")
+        self.assertEqual(self.saved(), [("Kate", 300)])
+
+    def test_sound_is_trimmed_later(self):
+        self.t.db.execute("INSERT INTO intervals(kind, name, start, end) VALUES ('audio', 'Game', ?, ?)", (self.now - 3000, self.now - 1))
+        self.t.db.commit()
+        self.t.quiet_apps, self.t.idle, self.t.away_since = {"Game"}, True, self.now - 2000
+        patch = self.failing("UPDATE intervals")
+        self.t.tick()                # (mustn't raise: counting goes on)
+        patch.stop()
+        self.t.set_idle(False)       # you're back before it could be saved
+        self.t.flush()
+        self.assertEqual(self.saved(), [("Game", 1000)])
+
+    def test_one_bad_value_doesnt_stop_everything(self):
+        self.t.set_web(["\ud800.com"])
+        self.assertEqual(self.t.web["firefox"][0], {"?.com"})
+        self.run_command("exit code", code="9" * 30)
+        self.run_command("start", start="9" * 400)
+        self.run_command("start", start="9" * 40)
+        self.run_command("fine")
+        self.t.closed = [[None, self.now - 600, self.now - 300, ("focus", name)] for name in ("\ud800", "Kate")]
+        self.t.flush()
+        self.assertEqual(self.saved(), [("Kate", 300)])
+        self.assertEqual(self.commands(), ["fine"])
+        self.assertEqual(self.t.closed, [])
+        self.t.export("csv", commands=True)
+
+    def test_deleted_by_someone_else(self):
+        """The terminal deletes time itself if the tracker doesn't answer: the tracker then counts on from there."""
+        iv = [None, self.now - 600, self.now - 60, ("focus", "Kate")]
+        self.t.open = {iv[3]: iv}
+        self.t.flush()
+        self.t.db.execute("DELETE FROM intervals")
+        self.t.db.commit()
+        self.t.flush()
+        iv[2] = self.now
+        self.t.flush()
+        self.assertEqual(self.saved(), [("Kate", 60)])
+
+    def test_clock_set_back(self):
+        self.t.focus = "Kate"
+        with mock.patch.object(core.time, "time", return_value=self.now):
+            self.t.tick()
+        self.t.open[("focus", "Kate")][1] -= 3000
+        self.t.flush()
+        for later in (0, 10):
+            with mock.patch.object(core.time, "time", return_value=self.now - 7200 + later):
+                self.t.tick()
+                self.t.flush()
+        self.assertEqual(self.saved(), [("Kate", 3000), ("Kate", 10)])
+
+    def test_wrong_date_at_start_deletes_nothing(self):
+        self.t.closed = [[None, self.now - 600, self.now - 300, ("focus", "Kate")]]
+        self.t.flush()
+        t = core.Tracker(self.platform, store.CONFIG_PATH)
+        self.addCleanup(t.db.close)
+        later = self.now + 400 * 86400
+        cutoffs = (later - 60 * 86400, later - 60 * 86400)
+        with mock.patch.object(core.time, "time", return_value=later), \
+                mock.patch.object(core.store, "history_cutoffs", return_value=cutoffs):
+            t.flush()
+            self.assertEqual(self.saved(), [("Kate", 300)])
+            t.started -= 2 * 86400       # still the same date two days later: then it's true
+            t.last_prune = 0
+            t.flush()
+            self.assertEqual(self.saved(), [])
+
+    def test_the_web_page_hears_about_it(self):
+        patch = self.failing("COMMIT")
+        self.addCleanup(patch.stop)
+        server = core.ThreadingHTTPServer(("127.0.0.1", 0), core.make_handler(self.t))
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/api/flush", data=b"",
+                                     headers={"X-Screentime": "1", "Host": f"127.0.0.1:{core.PORT}"})
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req, timeout=5)
+        self.assertEqual(e.exception.code, 500)
+        e.exception.close()
 
 
 class PackageTests(unittest.TestCase):

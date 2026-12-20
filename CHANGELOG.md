@@ -3,6 +3,18 @@
 Every version, newest first. The part for each version is also shown at the top of its
 [release page](https://github.com/fugaiii/petaltime/releases).
 
+## 4.2.1
+
+This version is about trust: your numbers should be right even when something goes wrong.
+
+- **Fixed: time could get lost when saving failed**, for example because the disk was full. Petaltime now keeps
+  everything it hasn't saved yet and tries again every minute. Terminal commands too.
+- **Fixed:** one damaged website name or command could stop everything after it from being saved.
+- **Fixed:** when the computer's clock was set back, the app you were using could lose its time.
+- If the computer starts with a wrong date far in the future, Petaltime no longer deletes your history as "too old".
+  When nothing was tracked for over a month, it waits a day before it deletes anything.
+- **Fixed (Linux):** with a full disk, shutting down could take a minute and a half longer.
+
 ## 4.2.0
 
 - **Recaps!** The new **Recaps** tab sums up a week, a month, half a year or a whole year: your total, your top apps and

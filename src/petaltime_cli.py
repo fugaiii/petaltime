@@ -431,7 +431,7 @@ def delete_time(rng):
         ask_tracker(f"/api/reset?range={rng}", {})     # (the tracker, so it also restarts what it's tracking right now)
     except OSError:  # tracker not running: edit the saved data directly
         db = store.connect()
-        with db:
+        with store.transaction(db):
             store.reset(db, store.range_bounds(rng)[0].timestamp())
     return True
 

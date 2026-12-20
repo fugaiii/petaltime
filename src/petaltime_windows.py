@@ -385,8 +385,8 @@ class Runner:
 
     def stop(self):
         self.stopping.set()
-        self.tracker.tick()
-        self.tracker.flush()
+        core.safe(self.tracker.tick)()       # (a failed save mustn't keep it from stopping)
+        core.safe(self.tracker.flush)()
 
 
 # ---------------------------------------------------------------- start with Windows

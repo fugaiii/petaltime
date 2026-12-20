@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -24,11 +25,13 @@ import recap
 import store
 import webext
 
-VERSION = "4.2.0"
+VERSION = "4.2.1"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 LATEST_URL = "https://github.com/fugaiii/petaltime/releases/latest"   # always the newest release
 PORT = 7777
 TICK = 5            # seconds between samples
+MAX_TIME = 4102444800   # the year 2100 (unix seconds): later times in the command log are damage, not times
+LONG_PAUSE = 30 * 86400 # nothing tracked for longer than this: maybe the clock is wrong (see Tracker.clock_is_odd)
 GAP = 20            # a gap longer than this starts a new interval (e.g. after suspend)
 FLUSH = 60          # seconds between database writes
 IDLE_SECS = 300     # 5 minutes without keyboard/mouse = idle
@@ -749,6 +752,15 @@ class Platform:
 
 
 # ---------------------------------------------------------------- tracker
+# Errors about one value (broken text, a number that's too big), not about the database.
+UNSAVABLE = (UnicodeError, OverflowError, sqlite3.IntegrityError, sqlite3.InterfaceError, sqlite3.ProgrammingError)
+
+
+def savable(name):
+    """A name without broken characters, which a database can't store (half an emoji in a window's name...)."""
+    return name and str(name).encode("utf-8", "replace").decode("utf-8")
+
+
 class Tracker:
     def __init__(self, platform, config_path):
         self.platform = platform
@@ -768,19 +780,22 @@ class Tracker:
         self.zoom_meeting = False
         self.web = {}               # browser family -> (set of sites, last report time)
         self.open = {}              # (kind, name) -> [rowid|None, start, end, (kind, name)]
-        self.closed = []            # intervals closed since last flush
+        self.closed = []            # closed intervals that aren't saved yet
+        self.cuts = []              # trimmed sound that isn't saved yet: (left at, trimmed at, app names)
         self._audio = (0.0, [])
         self._extension = (0.0, "ok")     # when we last looked for the extension in the browsers, and the answer
         self._extension_in_files = False  # whether looking there has ever found it
         self.last_loud = {}         # stream key -> last time it made sound
         self.last_prune = 0.0
         self._last_window = None
-        with self.db:
+        self.started = time.monotonic()
+        self.newest_at_start = self.db.execute("SELECT MAX(end) FROM intervals").fetchone()[0]
+        with store.transaction(self.db):
             self.fix_steam_names()
             self.forget_system_apps()
 
     def name(self, ids, pid=None):
-        return self.rules.rename(*ids) or self.platform.app_name(ids, pid)
+        return savable(self.rules.rename(*ids) or self.platform.app_name(ids, pid))
 
     # --- inputs
     def set_window(self, ids, pid=None, zoom=False, windows=()):
@@ -832,11 +847,11 @@ class Tracker:
     def set_web(self, sites, family="firefox"):
         family = family if family in BROWSERS else "firefox"
         with self.lock:
-            self.web[family] = ({str(s)[:253] for s in sites[:50]
+            self.web[family] = ({savable(s)[:253] for s in sites[:50]
                                  if s and isinstance(s, str) and not self.rules.is_hidden(s)}, time.time())
 
     def web_alive(self, now):
-        return {f for f, (_, seen) in self.web.items() if now - seen < WEB_FRESH}
+        return {f for f, (_, seen) in self.web.items() if abs(now - seen) < WEB_FRESH}   # (abs: the clock can be set back)
 
     def extension_state(self):
         """"ok" if a browser has the extension, else "downloaded" or "missing"."""
@@ -894,7 +909,7 @@ class Tracker:
                     continue
                 if loud is None or loud:
                     self.last_loud[key] = now
-                if now - self.last_loud.get(key, 0) < AUDIO_HOLD:
+                if abs(now - self.last_loud.get(key, 0)) < AUDIO_HOLD:
                     name, family = self.name(ids, pid) or "Unknown", browser_family(*ids)
                     if rules.is_hidden(name):      # (hidden by the name shown in reports)
                         continue
@@ -902,7 +917,7 @@ class Tracker:
                     if not listen:
                         self.quiet_apps.add(name)
                     apps.add((name, family, listen))
-            self.last_loud = {k: t for k, t in self.last_loud.items() if now - t < AUDIO_HOLD}
+            self.last_loud = {k: t for k, t in self.last_loud.items() if abs(now - t) < AUDIO_HOLD}
             changed = set(self._audio[1]) != apps
             self._audio = (now, list(apps))
             if changed:
@@ -951,49 +966,73 @@ class Tracker:
             keys = self.active_keys(now)
             for k in list(self.open):
                 iv = self.open[k]
-                stale = now - iv[2] > GAP
+                # A long gap (suspend), or the clock was set back: what was counted until then stays as it is.
+                stale = not -1 <= now - iv[2] <= GAP
                 if k not in keys or stale:
                     if not stale:
-                        iv[2] = now
+                        iv[2] = max(iv[2], now)
                     self.closed.append(iv)
                     del self.open[k]
             for k in keys:
                 if k in self.open:
-                    self.open[k][2] = now
+                    self.open[k][2] = max(self.open[k][2], now)
                 else:
                     self.open[k] = [None, now, now, k]
 
     def cut_sound(self, cut):
         """You left the computer at `cut`: sound from apps that don't count while you're away
         stops counting from then on, including what was already counted or saved since."""
-        names = sorted(self.quiet_apps)
+        names, now = sorted(self.quiet_apps), time.time()
         if not names:
             return
         for k in [k for k in self.open if k[0] == "audio" and k[1] in self.quiet_apps]:
             self.closed.append(self.open.pop(k))
         for iv in self.closed:
-            if iv[3][0] == "audio" and iv[3][1] in self.quiet_apps and iv[2] > cut:
+            # (one that starts later than now is from before the clock was set back: leave it alone)
+            if iv[3][0] == "audio" and iv[3][1] in self.quiet_apps and iv[1] <= now and iv[2] > cut:
                 iv[2] = max(iv[1], cut)
-        with self.db:
-            marks = ",".join("?" * len(names))
-            self.db.execute(f"UPDATE intervals SET end = max(start, ?) WHERE kind = 'audio' AND end > ? "
-                            f"AND name IN ({marks})", [cut, cut] + names)
+        self.cuts.append((cut, now, names))
+        try:
+            with store.transaction(self.db):
+                self.save_cuts()
+            self.cuts = []
+        except sqlite3.Error as e:      # (counting goes on; the next flush tries again)
+            log("trimming sound failed, trying again later:", repr(e))
+
+    def save_cuts(self):
+        """Trim saved sound (see cut_sound), by the same rules. Caller commits."""
+        for cut, when, names in self.cuts:
+            self.db.execute(f"UPDATE intervals SET end = max(start, ?) WHERE kind = 'audio' AND end > ? AND start <= ? "
+                            f"AND name IN ({','.join('?' * len(names))})", [cut, cut, when] + names)
 
     def flush(self):
+        """Write everything to disk. Saving can fail (a full disk, a locked database...): then this raises, and
+        everything that wasn't saved is still in memory (or in the command log) for the next flush.
+        So nothing is forgotten, and no interval gets its row id, until the commit has succeeded."""
         with self.lock:
-            pending, self.closed = self.closed, []
-            with self.db:
-                for iv in pending + list(self.open.values()):
+            rowids = []      # (interval, its row id once this is saved)
+            gone = []        # intervals whose row was deleted by someone else
+            with store.transaction(self.db):
+                self.save_cuts()
+                for iv in self.closed + list(self.open.values()):
                     rowid, a, b, (kind, name) = iv
-                    if rowid is None:
-                        if b - a >= 1:
-                            iv[0] = self.db.execute(
+                    try:
+                        if rowid is not None:
+                            if not self.db.execute("UPDATE intervals SET end=? WHERE id=?", (b, rowid)).rowcount:
+                                gone.append(iv)
+                        elif b - a >= 1:
+                            rowids.append((iv, self.db.execute(
                                 "INSERT INTO intervals(kind, name, start, end) VALUES (?,?,?,?)",
-                                (kind, name, a, b)).lastrowid
-                    else:
-                        self.db.execute("UPDATE intervals SET end=? WHERE id=?", (b, rowid))
-                self.ingest_commands()
-                self.prune()
+                                (kind, name, a, b)).lastrowid))
+                    except UNSAVABLE as e:      # (trying again won't help, and it mustn't hold up the rest)
+                        log(f"can't save {kind} {name!r}, leaving it out:", repr(e))
+            for iv, rowid in rowids:
+                iv[0] = rowid
+            for iv in gone:      # (deleted on purpose: count on from here)
+                iv[0], iv[1] = None, iv[2]
+            self.closed, self.cuts = [], []
+            self.ingest_commands()
+            self.prune()
 
     def fix_steam_names(self):
         """Older versions could save a Steam game as "Steam_app_<id>", and a game that isn't installed
@@ -1027,15 +1066,25 @@ class Tracker:
             log(f"system parts are no longer listed as apps: {moved} window and {dropped} sound entries tidied")
         store.save_setting("system_apps_cleanup", SYSTEM_CLEANUP)
 
+    def clock_is_odd(self):
+        """The clock says nothing was tracked for over a month. Perhaps that's true (a long holiday), but if the
+        computer started with a wrong date, deleting "old" time now would delete everything. So wait a day."""
+        return (self.newest_at_start is not None and time.time() - self.newest_at_start > LONG_PAUSE
+                and time.monotonic() - self.started < 86400)
+
     def prune(self):
-        """Delete what's older than the history is kept. Runs at most once an hour (caller commits)."""
-        if time.time() - self.last_prune < 3600:
+        """Delete what's older than the history is kept. Runs at most once an hour."""
+        if abs(time.time() - self.last_prune) < 3600:
             return
         self.last_prune = time.time()
-        self.fix_steam_names()
-        self.remember_kinds()
-        keep = store.history(self.db)
-        deleted = store.prune(self.db, *store.history_cutoffs(keep))
+        with store.transaction(self.db):
+            self.fix_steam_names()
+            self.remember_kinds()
+        if self.clock_is_odd():
+            return log("nothing was tracked for over a month: waiting a day before deleting old time, in case the clock is wrong")
+        with store.transaction(self.db):
+            keep = store.history(self.db)
+            deleted = store.prune(self.db, *store.history_cutoffs(keep))
         if deleted["intervals"] or deleted["commands"]:
             log(f"history ({store.HISTORY[keep][0]}; commands {store.COMMAND_MONTHS} months): removed {deleted}")
 
@@ -1052,39 +1101,54 @@ class Tracker:
                         continue
                     try:
                         cmd = store.clean_text(parts[4])
-                        if cmd:
-                            rows.append((int(parts[0]) / 1e6, int(parts[1]) / 1e6, int(parts[2]),
-                                         store.clean_text(parts[3]), cmd))
-                    except ValueError:
+                        start, took, code = int(parts[0]) / 1e6, max(0, int(parts[1]) / 1e6), int(parts[2])
+                    except (ValueError, OverflowError):
                         continue
+                    # (a damaged line must not get into the database, or stop everything else from being saved)
+                    if cmd and 0 < start < MAX_TIME and took < MAX_TIME and abs(code) < 2 ** 32:
+                        rows.append((start, took, code, store.clean_text(parts[3]), cmd))
         except FileNotFoundError:
             pass
+        except OSError as e:      # (e.g. made by a root shell)
+            log("can't read the command log:", repr(e))
         return rows
 
+    def unsaved_commands(self):
+        """Commands that aren't in the database yet, for reports: (command, seconds, exit code, start)"""
+        path = self.platform.cmd_log
+        return [(cmd, took, code, start) for p in ((path + ".ingest", path) if path else ())
+                for start, took, code, _cwd, cmd in self.read_cmd_log(p)]
+
     def ingest_commands(self):
+        """Move the command log into the database. The file is only deleted once its commands are saved."""
         path = self.platform.cmd_log
         if not path:
             return
         tmp = path + ".ingest"
-        rows = self.read_cmd_log(tmp)   # left over if we stopped mid-save last time
-        try:
-            os.replace(path, tmp)
-            rows += self.read_cmd_log(tmp)
-        except FileNotFoundError:
-            if not rows:
-                return
-        self.db.executemany("INSERT INTO commands(start, duration, exit, cwd, cmd) VALUES (?,?,?,?,?)", rows)
-        try:
-            os.unlink(tmp)
-        except FileNotFoundError:
-            pass
+        for leftover in (True, False):      # first what an earlier try couldn't save
+            if not leftover:
+                try:
+                    os.replace(path, tmp)
+                except FileNotFoundError:
+                    return
+            rows = self.read_cmd_log(tmp)
+            if leftover:      # (maybe we were stopped between saving these and deleting the file)
+                rows = [r for r in rows if not self.db.execute(
+                    "SELECT 1 FROM commands WHERE start = ? AND cmd = ?", (r[0], r[4])).fetchone()]
+            if rows:
+                with store.transaction(self.db):
+                    self.db.executemany("INSERT INTO commands(start, duration, exit, cwd, cmd) VALUES (?,?,?,?,?)", rows)
+            try:
+                os.unlink(tmp)
+            except FileNotFoundError:
+                pass
 
     def reset(self, rng):
         """Delete everything tracked since the start of today / this week / this month."""
         with self.lock:
             self.flush()
             since = store.range_bounds(rng)[0].timestamp()
-            with self.db:
+            with store.transaction(self.db):
                 deleted = store.reset(self.db, since)
             now = time.time()  # anything still open continues as a fresh interval from now
             for k in self.open:
@@ -1120,7 +1184,7 @@ class Tracker:
         with self.lock:
             self.rules.refresh()
             extra = [(k[0], k[1], a, b) for _, a, b, k in self.closed + list(self.open.values())]
-            cmds = [(cmd, dur, ex, st) for st, dur, ex, _cwd, cmd in self.read_cmd_log(self.platform.cmd_log)]
+            cmds = self.unsaved_commands()
         db = store.connect()
         try:
             return recap.recap(db, period, start, store.range_bounds("today")[2], self.kind_finder(), self.rules.is_hidden, extra, cmds)
@@ -1148,7 +1212,7 @@ class Tracker:
         with self.lock:
             self.rules.refresh()
             extra = [(k[0], k[1], a, b) for _, a, b, k in self.closed + list(self.open.values())]
-            cmds = [(cmd, dur, ex, st) for st, dur, ex, _cwd, cmd in self.read_cmd_log(self.platform.cmd_log)]
+            cmds = self.unsaved_commands()
             out = store.summarize(self.db, rng, extra_intervals=extra, extra_commands=cmds, sort=sort, order=order,
                                   hidden=self.rules.is_hidden)
         out["commands_supported"] = self.platform.commands_supported
@@ -1270,6 +1334,19 @@ def make_handler(tracker):
             return True
 
         def do_GET(self):
+            self._answer(self._get)
+
+        def do_POST(self):
+            self._answer(self._post)
+
+        def _answer(self, handle):
+            try:
+                handle()
+            except sqlite3.Error as e:      # (a full disk...: say so, instead of just hanging up)
+                log(self.command, urlparse(self.path).path, "failed:", repr(e))
+                self._send(500, {"error": f"the database said: {e}"})
+
+        def _get(self):
             if not self._host_ok():
                 return
             url = urlparse(self.path)
@@ -1352,7 +1429,7 @@ def make_handler(tracker):
             self.send_header("Content-Length", "0")
             self.end_headers()
 
-        def do_POST(self):
+        def _post(self):
             if not self._host_ok():
                 return
             # Custom header: web pages can't send it cross-origin; the extension and CLI can.

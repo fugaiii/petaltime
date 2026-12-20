@@ -1070,8 +1070,8 @@ def main():
     loop = GLib.MainLoop()
 
     def stop(*_):
-        tracker.tick()
-        tracker.flush()
+        core.safe(tracker.tick)()       # (a failed save mustn't keep the computer from shutting down)
+        core.safe(tracker.flush)()
         loop.quit()
         return False
 
