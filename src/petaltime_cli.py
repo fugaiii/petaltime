@@ -27,6 +27,7 @@ import getpass
 import json
 import os
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -426,7 +427,7 @@ def ask_tracker(path, data=None, timeout=5):
         except (ValueError, KeyError, TypeError, OSError):
             why = f"the tracker said no ({e.code})"
         raise Problem(why) from None
-    except (TimeoutError, ConnectionResetError) as e:      # (while waiting for the answer)
+    except (socket.timeout, ConnectionResetError) as e:      # (while waiting for the answer; TimeoutError only from Python 3.10)
         raise Problem("the tracker is running, but it didn't answer. Try again in a moment") from e
 
 
