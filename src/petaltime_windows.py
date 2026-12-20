@@ -442,9 +442,12 @@ def first_run_setup():
         set_autostart(True)
     except OSError as e:
         log("could not enable start with Windows:", e)
-    os.makedirs(store.DATA_DIR, exist_ok=True)
-    with open(marker, "w") as f:
-        f.write(core.VERSION)
+    try:
+        os.makedirs(store.DATA_DIR, exist_ok=True)
+        with open(marker, "w") as f:
+            f.write(core.VERSION)
+    except OSError as e:      # (a full disk: then it's done again next time, which does no harm)
+        log("could not note the first start:", e)
 
 
 # ---------------------------------------------------------------- tray icon
@@ -597,7 +600,10 @@ def main():
         return
     os.makedirs(store.DATA_DIR, exist_ok=True)
     if getattr(sys, "frozen", False) or not sys.stderr:
-        core.log_to_file(os.path.join(store.DATA_DIR, "petaltime.log"))
+        try:
+            core.log_to_file(os.path.join(store.DATA_DIR, "petaltime.log"))
+        except OSError:      # (a full disk: no log, but tracking all the same)
+            pass
     try:
         migrate_old_autostart()
     except OSError as e:

@@ -780,6 +780,42 @@ class FailedSaveTests(unittest.TestCase):
         e.exception.close()
 
 
+    # --- a full disk when Petaltime starts: it can't even open its database
+    def test_starting_when_the_database_cant_be_opened(self):
+        self.t.closed = [[None, self.now - 7200, self.now - 3600, ("focus", "Kate")]]
+        self.t.flush()
+        self.t.db.close()
+        for readable in (True, False):
+            with self.subTest(readable=readable):
+                real_connect, stand_in = store.connect, store.stand_in
+                full = sqlite3.OperationalError("database or disk is full")
+                with mock.patch.object(store, "connect", side_effect=full), \
+                        mock.patch.object(store, "stand_in", side_effect=lambda: stand_in() if readable else (stand_in() and None) or
+                                          (lambda db: (db.executescript(store.SCHEMA), (db, False))[1])(sqlite3.connect(":memory:", check_same_thread=False))):
+                    t = core.Tracker(self.platform, store.CONFIG_PATH)
+                    self.assertFalse(t.real)
+                    t.closed = [[None, self.now - 600, self.now - 300, ("focus", "Mail")]]
+                    apps = {a["name"] for a in t.summary("today")["apps"]}
+                    self.assertEqual(apps, {"Kate", "Mail"} if readable else {"Mail"})     # (the history too, if it can be read)
+                    self.assertIn("the disk is full", t.cant_save())
+                    self.assertEqual("still there" in t.cant_save(), not readable)
+                    t.recap("week", dt.datetime.now())
+                    with self.assertRaises(sqlite3.Error):
+                        t.flush()               # (still full: nothing is lost)
+                    self.assertEqual(len(t.closed), 1)
+                # There's room again.
+                self.assertIs(store.connect, real_connect)
+                t.flush()
+                self.assertTrue(t.real)
+                self.assertIsNone(t.cant_save())
+                self.assertEqual(sorted(n for n, _ in self.saved_of(t)), ["Kate", "Mail"])
+                t.db.execute("DELETE FROM intervals WHERE name = 'Mail'")
+                t.db.commit()
+                t.db.close()
+
+    def saved_of(self, t):
+        return [(name, round(b - a)) for name, a, b in t.db.execute("SELECT name, start, end FROM intervals ORDER BY id")]
+
     # --- the note while saving fails
     def test_note_while_saving_fails(self):
         self.assertIsNone(self.t.cant_save())

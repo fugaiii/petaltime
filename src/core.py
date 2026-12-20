@@ -25,7 +25,7 @@ import recap
 import store
 import webext
 
-VERSION = "4.2.2"
+VERSION = "4.2.3"
 RELEASES_API = "https://api.github.com/repos/fugaiii/petaltime/releases/latest"
 LATEST_URL = "https://github.com/fugaiii/petaltime/releases/latest"   # always the newest release
 PORT = 7777
@@ -786,7 +786,16 @@ class Tracker:
     def __init__(self, platform, config_path):
         self.platform = platform
         self.lock = threading.RLock()
-        self.db = store.connect()
+        self.trouble = None         # why the last save failed (an sqlite3.Error)
+        self.saved_at = time.time() # when everything was last saved
+        self.real = True            # False: the database couldn't be opened, self.db only stands in (see store.stand_in)
+        self.shown = True           # whether self.db has the history in it
+        try:
+            self.db = store.connect()
+        except sqlite3.Error as e:  # (a full disk, at start: count in memory, and keep trying)
+            log("can't open the database, counting in memory and trying again every minute:", repr(e))
+            self.trouble, self.real = e, False
+            self.db, self.shown = store.stand_in()
         self.rules = AppRules(config_path, platform.name)
         self.rules.refresh()
         self.update = None          # what newer_release() found, when there's a newer version
@@ -808,15 +817,30 @@ class Tracker:
         self._extension_in_files = False  # whether looking there has ever found it
         self.last_loud = {}         # stream key -> last time it made sound
         self.last_prune = 0.0
-        self.trouble = None         # why the last save failed (an sqlite3.Error)
-        self.saved_at = time.time() # when everything was last saved
         self.first_start = None     # when the history starts, once looked up (see _first)
         self._last_window = None
         self.started = time.monotonic()
         self.newest_at_start = self.db.execute("SELECT MAX(end) FROM intervals").fetchone()[0]
+        if self.real:
+            self.tidy()
+
+    def tidy(self):
+        """Once at start: older versions' leftovers in the database."""
         with store.transaction(self.db):
             self.fix_steam_names()
             self.forget_system_apps()
+
+    def reconnect(self):
+        """The database couldn't be opened when Petaltime started: try again. Raises sqlite3.Error if it still can't."""
+        if self.real:
+            return
+        db = store.connect()
+        old, self.db, self.real, self.shown = self.db, db, True, True
+        old.close()
+        self.newest_at_start = db.execute("SELECT MAX(end) FROM intervals").fetchone()[0]
+        self.first_start = None
+        log("the database can be opened again")
+        self.tidy()
 
     def name(self, ids, pid=None):
         return savable(self.rules.rename(*ids) or self.platform.app_name(ids, pid))
@@ -1042,6 +1066,7 @@ class Tracker:
         So nothing is forgotten, and no interval gets its row id, until the commit has succeeded."""
         with self.lock:
             try:
+                self.reconnect()
                 self.save_intervals()
                 self.ingest_commands()
             except sqlite3.Error as e:
@@ -1081,8 +1106,9 @@ class Tracker:
             return None
         why, todo = save_problem(error)
         when = time.strftime("%H:%M" if since[:3] == time.localtime()[:3] else "%d %B, %H:%M", since)
+        hidden = "" if self.shown else " Your earlier time isn't shown until then, but it's still there."
         return (f"Petaltime can't save right now: {why}. Your time since {when} is only in memory, "
-                f"and Petaltime tries again every minute. {todo}").strip()
+                f"and Petaltime tries again every minute.{hidden} {todo}").strip()
 
     def fix_steam_names(self):
         """Older versions could save a Steam game as "Steam_app_<id>", and a game that isn't installed
@@ -1114,7 +1140,10 @@ class Tracker:
                 f"AND name IN ({','.join('?' * len(OLD_SYSTEM_SOUNDS))})", sorted(OLD_SYSTEM_SOUNDS)).rowcount
         if moved or dropped:
             log(f"system parts are no longer listed as apps: {moved} window and {dropped} sound entries tidied")
-        store.save_setting("system_apps_cleanup", SYSTEM_CLEANUP)
+        try:
+            store.save_setting("system_apps_cleanup", SYSTEM_CLEANUP)
+        except OSError as e:      # (a full disk: it runs again next time, which does no harm)
+            log("could not note that system parts were tidied:", e)
 
     def clock_is_odd(self):
         """The clock says nothing was tracked for over a month. Perhaps that's true (a long holiday), but if the
@@ -1240,9 +1269,12 @@ class Tracker:
             self.rules.refresh()
             extra = [(k[0], k[1], a, b) for _, a, b, k in self.closed + list(self.open.values())]
             cmds = self.unsaved_commands()
+            here = store.range_bounds("today")[2], self.kind_finder(), self.rules.is_hidden, extra, cmds
+            if not self.real:           # (no database of its own to be had: the stand-in, then)
+                return recap.recap(self.db, period, start, *here)
         db = store.connect()
         try:
-            return recap.recap(db, period, start, store.range_bounds("today")[2], self.kind_finder(), self.rules.is_hidden, extra, cmds)
+            return recap.recap(db, period, start, *here)
         finally:
             db.close()
 

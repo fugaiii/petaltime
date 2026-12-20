@@ -101,6 +101,20 @@ def transaction(db):
         raise
 
 
+def stand_in():
+    """For when connect() fails (a full disk, at start): the saved history, read only, if that much works;
+    otherwise an empty database in memory. Nothing is ever saved into it. Returns (connection, has the history)."""
+    try:
+        db = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=10, check_same_thread=False)
+        db.execute("SELECT 1 FROM intervals LIMIT 1").fetchall()
+        db.execute("SELECT 1 FROM commands LIMIT 1").fetchall()
+        return db, True
+    except sqlite3.Error:
+        db = sqlite3.connect(":memory:", check_same_thread=False)
+        db.executescript(SCHEMA)
+        return db, False
+
+
 def range_bounds(name, now=None):
     """Return (start, end_of_period, now) as local datetimes. For past periods, now = their end."""
     now = now or dt.datetime.now()

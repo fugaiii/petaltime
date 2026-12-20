@@ -3,6 +3,12 @@
 Every version, newest first. The part for each version is also shown at the top of its
 [release page](https://github.com/fugaiii/petaltime/releases).
 
+## 4.2.3
+
+- **Fixed:** when the disk was already full as Petaltime started, it didn't start at all (Linux kept trying in the
+  background; on Windows it stayed off). Now it starts, counts in memory, shows the red note, and saves everything as
+  soon as there's room again.
+
 ## 4.2.2
 
 - **New: Petaltime tells you when it can't save**, for example because your disk is full. A red note on the dashboard and in
