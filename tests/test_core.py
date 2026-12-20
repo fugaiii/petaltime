@@ -614,13 +614,13 @@ class FailedSaveTests(unittest.TestCase):
     """Saving can fail (a full disk, a locked database...). Nothing that was counted may get lost."""
 
     def setUp(self):
-        for path in (store.DB_PATH, store.DB_PATH + "-wal", store.DB_PATH + "-shm"):
-            if os.path.exists(path):
-                os.unlink(path)
+        folder = tempfile.TemporaryDirectory()      # (its own: Windows can't delete a database that another test has open)
+        self.addCleanup(folder.cleanup)
+        path = mock.patch.object(store, "DB_PATH", os.path.join(folder.name, "petaltime.db"))
+        path.start()
+        self.addCleanup(path.stop)
         self.platform = FakePlatform()
-        for path in (self.platform.cmd_log, self.platform.cmd_log + ".ingest"):
-            if os.path.exists(path):
-                os.unlink(path)
+        self.platform.cmd_log = os.path.join(folder.name, "commands.log")
         self.t = core.Tracker(self.platform, store.CONFIG_PATH)
         self.addCleanup(self.t.db.close)
         self.now = time.time()
