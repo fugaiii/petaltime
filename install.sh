@@ -114,6 +114,7 @@ declare -A PKG=(
     [python3]="python3|python3|python3|python|python3|python3"
     [dbus]="python3-dbus|python3-dbus|python3-dbus-python|python-dbus|python3-dbus|py3-dbus"
     [gi]="python3-gi|python3-gobject|python3-gobject|python-gobject|python3-gobject|py3-gobject3"
+    [curses]="python3|python3|python3-curses|python|python3|python3"
     [pw-dump]="pipewire-bin|pipewire-utils|pipewire-tools|pipewire|pipewire|pipewire-tools"
     [parec]="pulseaudio-utils|pulseaudio-utils|pulseaudio-utils|libpulse|pulseaudio-utils|pulseaudio-utils"
     [cc]="gcc|gcc|gcc|gcc|gcc|gcc"
@@ -137,6 +138,7 @@ if [[ $SKIP_DEPS == 0 ]]; then
     need "Python 3.9+"                 'python3 -c "import sys; assert sys.version_info >= (3, 9)"' python3
     need "Python D-Bus module"         'python3 -c "import dbus"' dbus
     need "Python GObject module"       'python3 -c "from gi.repository import GLib"' gi
+    need "Python curses module (the live view)" 'python3 -c "import curses"' curses
     if pgrep -x pipewire >/dev/null 2>&1 || [[ $DEPS_ONLY == 1 ]]; then
         need "pw-dump (PipeWire tools)" 'command -v pw-dump' pw-dump
     fi

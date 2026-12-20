@@ -1203,11 +1203,21 @@ def main():
         setup(["--yes"], first=True)
     if len(sys.argv) == 1 or sys.argv[1].lower() == "live":
         if sys.stdout.isatty() and sys.stdin.isatty():
-            import petaltime_live
-            return petaltime_live.main()
-        if len(sys.argv) > 1:
+            try:
+                import petaltime_live
+            except ModuleNotFoundError as e:
+                if not (e.name or "").endswith("curses"):
+                    raise
+                print("petaltime: the live view needs Python's curses module (on openSUSE: sudo zypper install python3-curses).")
+                print("Here's today instead:\n")
+            except ImportError as e:       # (openSUSE's Python says itself which package is missing)
+                print(f"petaltime: the live view can't start. {e}\nHere's today instead:\n")
+            else:
+                return petaltime_live.main()
+        elif len(sys.argv) > 1:
             sys.exit("petaltime: the live view needs a terminal (try: petaltime today)")
     arg = (sys.argv[1] if len(sys.argv) > 1 else "today").lower()
+    arg = "today" if arg == "live" else arg
     arg = ALIASES.get(arg, arg)
     if arg in ("-h", "--help", "help"):
         print(__doc__.strip())

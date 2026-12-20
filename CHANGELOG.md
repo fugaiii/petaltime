@@ -14,6 +14,7 @@ Every version, newest first. The part for each version is also shown at the top 
 - **More private (Linux):** other people with an account on the same computer can't open Petaltime's folders anymore.
 - **Fixed (Linux):** terminal commands weren't counted in zsh with `noclobber` turned on, and a shell that outlived your
   login printed an error after every command.
+- **Fixed (openSUSE):** `petaltime` didn't start when Python's curses module was missing. The installer adds it now.
 - **Faster:** with a long history, showing today or this week takes much less work. A dashboard you can't see rests.
 
 ## 4.2.1

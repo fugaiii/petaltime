@@ -3,6 +3,7 @@ Run: make test   (or: python3 -m unittest discover -s tests)"""
 import atexit
 import csv
 import datetime as dt
+import io
 import json
 import os
 import re
@@ -801,21 +802,23 @@ class FailedSaveTests(unittest.TestCase):
             self.assertEqual(core.save_problem(sqlite3.OperationalError("disk I/O error"))[0], "the disk is full")
 
     def test_note_in_the_terminal(self):
+        if live is None:
+            self.skipTest("no curses here")
         self.fail_flush("COMMIT")
         scr = mock.Mock()
         scr.getmaxyx.return_value = (30, 80)
-        live = __import__("petaltime_live").Live(scr)
-        live.cant_save = self.t.cant_save()
-        foot = live.footer(80, 10)
-        self.assertGreater(live.alert, 1)
-        self.assertEqual(" ".join(" ".join(foot[:live.alert]).split()), "! " + self.t.cant_save())      # (all of it)
+        view = live.Live(scr)
+        view.cant_save = self.t.cant_save()
+        foot = view.footer(80, 10)
+        self.assertGreater(view.alert, 1)
+        self.assertEqual(" ".join(" ".join(foot[:view.alert]).split()), "! " + self.t.cant_save())      # (all of it)
         self.assertTrue(all(cli.width(line) < 80 for line in foot))
         scr.getmaxyx.return_value = (10, 60)
-        live.footer(60, 10)
-        self.assertEqual(live.alert, 1)
-        live.cant_save = None
-        live.footer(60, 10)
-        self.assertEqual(live.alert, 0)
+        view.footer(60, 10)
+        self.assertEqual(view.alert, 1)
+        view.cant_save = None
+        view.footer(60, 10)
+        self.assertEqual(view.alert, 0)
 
     def test_start_of_the_history_is_looked_up_once(self):
         self.t.closed = [[None, self.now - 600, self.now - 300, ("focus", "Kate")]]
@@ -845,6 +848,18 @@ class SmallThingsTests(unittest.TestCase):
             self.assertTrue(core.safe(lambda: 1 / 0)())
         with mock.patch.object(core, "_log_file", None), mock.patch.object(core.sys, "stderr", full):
             core.log("hello")
+
+    def test_without_curses_there_is_still_a_report(self):
+        """openSUSE's Python comes without it: `petaltime` crashed."""
+        out = io.StringIO()
+        out.isatty = lambda: True
+        without = {name: module for name, module in sys.modules.items() if name != "petaltime_live"}
+        with mock.patch.dict(sys.modules, {**without, "curses": None}, clear=True), mock.patch.object(sys, "argv", ["petaltime"]), \
+                mock.patch.object(sys, "stdin", mock.Mock(isatty=lambda: True)), mock.patch.object(sys, "stdout", out), \
+                mock.patch.object(cli, "needs_setup", return_value=False), mock.patch.object(cli, "API", "http://127.0.0.1:9"):
+            cli.main()
+        self.assertIn("curses module", out.getvalue())
+        self.assertIn("Today", out.getvalue())
 
     def test_settings_saved_at_the_same_moment(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(store, "SETTINGS_PATH", os.path.join(folder, "settings.json")):

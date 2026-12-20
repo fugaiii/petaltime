@@ -143,6 +143,7 @@ The installer installs these for you; this list is for reference.
 | Needed for | Debian / Ubuntu | Fedora | Arch | openSUSE |
 |---|---|---|---|---|
 | Python 3.9 or newer | `python3` | `python3` | `python` | `python3` |
+| The live view in the terminal | (with Python) | (with Python) | (with Python) | `python3-curses` |
 | Talking to the desktop | `python3-dbus` `python3-gi` | `python3-dbus` `python3-gobject` | `python-dbus` `python-gobject` | `python3-dbus-python` `python3-gobject` |
 | Seeing which apps play sound | `pipewire-bin` | `pipewire-utils` | `pipewire` | `pipewire-tools` |
 | Telling sound from silence | `pulseaudio-utils` | `pulseaudio-utils` | `libpulse` | `pulseaudio-utils` |

@@ -66,6 +66,7 @@ overrides:
       - libwayland-client.so.0()(64bit)
     recommends:
       - (pipewire-utils or pipewire-tools)
+      - python3-curses   # (openSUSE: the live view. On Fedora it's part of Python, so this is skipped)
       - libXss.so.1()(64bit)
       - wl-clipboard
   apk:

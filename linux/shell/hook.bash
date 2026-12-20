@@ -6,7 +6,7 @@
 [[ -n ${__ST_LOADED:-} ]] && return 0
 __ST_LOADED=1
 __st_dir="${XDG_RUNTIME_DIR:-/tmp/petaltime-$UID}/petaltime"
-mkdir -p -m 700 "$__st_dir" 2>/dev/null
+(umask 077; mkdir -p "$__st_dir") 2>/dev/null
 __st_log="$__st_dir/commands.log"
 __st_ready=0 __st_running=0 __st_start=0 __st_first="" __st_lasthist=""
 
