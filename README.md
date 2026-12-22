@@ -192,3 +192,5 @@ Just a question? [Ask in Discussions](https://github.com/fugaiii/petaltime/discu
 A security problem? [Tell me privately](SECURITY.md). Want to work on the code? See [For developers](docs/developers.md).
 
 Petaltime is free software under the [GPL-3.0](LICENSE): use it, change it and share it, as long as shared versions stay open source.
+
+Made by fugaiii with Claude Code.
